@@ -15,6 +15,24 @@ const ceil15 = (m: number) => Math.ceil(m / 15) * 15;
 let seq = 0;
 const blockId = () => `b${Date.now().toString(36)}${(seq++).toString(36)}`;
 
+/** A fixed, timed commitment that the plan must schedule study around. */
+interface BusyBlock {
+  start: number; // minutes since midnight
+  end: number;
+  assignmentId: string;
+}
+
+/** Today's timed events become busy windows: [startTime, startTime + length]. */
+export function busyToday(assignments: Assignment[], today: string): BusyBlock[] {
+  return assignments
+    .filter((a) => a.type === 'event' && !a.completed && a.dueDate === today && a.dueTime)
+    .map((a) => {
+      const start = hhmmToMin(a.dueTime!);
+      return { start, end: start + Math.max(a.estimatedMinutes, 15), assignmentId: a.id };
+    })
+    .sort((x, y) => x.start - y.start || x.end - y.end);
+}
+
 /** Step 1–4: decide how many minutes each task gets today. */
 export function allocate(assignments: Assignment[], settings: Settings, today: string, budget: number) {
   const active = assignments
@@ -88,19 +106,57 @@ export function chunk(pieces: PlanSegment[], blockMinutes: number): PlanSegment[
   return blocks;
 }
 
-/** Step 6: add times and breaks. */
-export function layout(studyBlocks: PlanSegment[][], settings: Settings, startMin: number): PlanBlock[] {
+/**
+ * Step 6: add times and breaks, threading study blocks into the gaps around any
+ * fixed events. Study never overlaps an event; when a study block won't fit before
+ * the next event, the event is placed first and study resumes after it. An event
+ * stands in for a break, so no extra break is inserted next to one.
+ */
+export function layout(studyBlocks: PlanSegment[][], settings: Settings, startMin: number, events: BusyBlock[] = []): PlanBlock[] {
   const out: PlanBlock[] = [];
+  const len = (segs: PlanSegment[]) => segs.reduce((s, x) => s + x.minutes, 0);
   let t = startMin;
-  studyBlocks.forEach((segs, i) => {
-    const len = segs.reduce((s, x) => s + x.minutes, 0);
-    out.push({ id: blockId(), start: minToHHMM(t), end: minToHHMM(t + len), kind: 'study', segments: segs, done: false });
-    t += len;
-    if (i < studyBlocks.length - 1) {
-      out.push({ id: blockId(), start: minToHHMM(t), end: minToHHMM(t + settings.breakMinutes), kind: 'break', segments: [], done: false });
-      t += settings.breakMinutes;
+  let bi = 0; // next study block
+  let ei = 0; // next event (events are sorted by start)
+  let needBreak = false; // a break is owed before the next study block
+
+  while (bi < studyBlocks.length || ei < events.length) {
+    const ev = ei < events.length ? events[ei] : null;
+    const sb = bi < studyBlocks.length ? studyBlocks[bi] : null;
+
+    if (sb) {
+      const pre = needBreak ? settings.breakMinutes : 0;
+      const studyMin = len(sb);
+      if (!ev || t + pre + studyMin <= ev.start) {
+        if (needBreak) {
+          out.push({ id: blockId(), start: minToHHMM(t), end: minToHHMM(t + settings.breakMinutes), kind: 'break', segments: [], done: false });
+          t += settings.breakMinutes;
+        }
+        out.push({ id: blockId(), start: minToHHMM(t), end: minToHHMM(t + studyMin), kind: 'study', segments: sb, done: false });
+        t += studyMin;
+        bi++;
+        needBreak = true;
+        continue;
+      }
     }
-  });
+
+    if (ev) {
+      out.push({
+        id: blockId(),
+        start: minToHHMM(ev.start),
+        end: minToHHMM(ev.end),
+        kind: 'event',
+        segments: [{ assignmentId: ev.assignmentId, minutes: ev.end - ev.start }],
+        done: false,
+      });
+      t = Math.max(t, ev.end);
+      ei++;
+      needBreak = false; // the event itself is the break
+      continue;
+    }
+
+    break; // nothing left that fits — safety
+  }
   return out;
 }
 
@@ -115,7 +171,8 @@ export function generatePlan(
   let start = hhmmToMin(settings.studyStartTime);
   if (opts.nowMin !== undefined && opts.nowMin > start) start = ceil15(opts.nowMin);
   if (opts.startAtMin !== undefined) start = Math.max(start, opts.startAtMin);
-  const blocks = layout(chunk(ordered, settings.blockMinutes), settings, start);
+  const events = busyToday(assignments, today).filter((e) => e.end > start);
+  const blocks = layout(chunk(ordered, settings.blockMinutes), settings, start, events);
   return { date: today, blocks, locked: false, overloadMinutes, overload };
 }
 

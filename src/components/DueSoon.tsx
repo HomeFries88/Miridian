@@ -14,7 +14,8 @@ export function DueSoon({ onOpen }: { onOpen: (id: string) => void }) {
   const daily = useStore((s) => s.settings.dailyStudyMinutes);
   const [dismissed, setDismissed] = useState(false);
 
-  const active = assignments.filter((a) => !a.completed).map((a) => ({ a, s: score(a, today, daily, now) }));
+  // Events are fixed commitments (shown on the plan), not actionable work — never "overdue".
+  const active = assignments.filter((a) => !a.completed && a.type !== 'event').map((a) => ({ a, s: score(a, today, daily, now) }));
   const overdue = active.filter((x) => x.s.dd < 0).sort((p, q) => p.s.dd - q.s.dd);
   const dueToday = active.filter((x) => x.s.dd >= 0 && x.s.d === 0).sort((p, q) => p.s.dd - q.s.dd);
   const tomorrow = active.filter((x) => x.s.d === 1).length;

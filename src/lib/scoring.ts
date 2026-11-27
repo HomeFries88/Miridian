@@ -7,7 +7,7 @@ export const TYPE_META: Record<AssignmentType, { label: string; short: string; w
   quiz: { label: 'Quiz', short: 'QUIZ', weight: 4 },
   project: { label: 'Major Project / Essay', short: 'PROJECT', weight: 7 },
   exam: { label: 'Test / Exam', short: 'EXAM', weight: 8 },
-  event: { label: 'Event (no work)', short: 'EVENT', weight: 3 },
+  event: { label: 'Event (blocks time)', short: 'EVENT', weight: 3 },
 };
 
 export const QUADRANT_META: Record<Quadrant, { label: string }> = {

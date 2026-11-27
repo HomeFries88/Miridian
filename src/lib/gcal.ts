@@ -12,7 +12,8 @@ export interface CalCandidate {
   sourceId: string; // 'gcal:<eventId>'
   title: string;
   dueDate: string; // 'YYYY-MM-DD' local
-  estimatedMinutes: number;
+  startTime?: string; // 'HH:mm' local start, for timed events (absent when all-day)
+  estimatedMinutes: number; // the event's real length (end − start)
   type: AssignmentType;
   when: string; // human-readable for the preview
   allDay: boolean;
@@ -81,6 +82,7 @@ interface GoogleEvent {
 function mapEvent(e: GoogleEvent): CalCandidate {
   const allDay = Boolean(e.start?.date);
   let dueDate: string;
+  let startTime: string | undefined;
   let estimatedMinutes = 30;
   let when: string;
 
@@ -91,6 +93,7 @@ function mapEvent(e: GoogleEvent): CalCandidate {
   } else {
     const start = new Date(e.start!.dateTime!);
     dueDate = toLocalISODate(start);
+    startTime = `${pad(start.getHours())}:${pad(start.getMinutes())}`;
     if (e.end?.dateTime) {
       const mins = Math.round((new Date(e.end.dateTime).getTime() - start.getTime()) / 60_000);
       estimatedMinutes = Math.min(Math.max(mins, 15), 600);
@@ -99,5 +102,8 @@ function mapEvent(e: GoogleEvent): CalCandidate {
   }
 
   const title = (e.summary || '(untitled event)').trim();
-  return { sourceId: `gcal:${e.id}`, title, dueDate, estimatedMinutes, type: guessType(title), when, allDay };
+  // A timed calendar entry is a fixed commitment → default to the blocking 'event'
+  // type so the plan schedules around it. All-day entries are more like deadlines.
+  const type: AssignmentType = allDay ? guessType(title) : 'event';
+  return { sourceId: `gcal:${e.id}`, title, dueDate, startTime, estimatedMinutes, type, when, allDay };
 }

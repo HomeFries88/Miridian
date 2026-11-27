@@ -96,6 +96,17 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
                 <time>{fmt12(b.start)}</time>
                 <span>— break {settings.breakMinutes}m —</span>
               </li>
+            ) : b.kind === 'event' ? (
+              <li key={b.id} className="evt">
+                <time>
+                  {fmt12(b.start)}
+                  <small>{fmt12(b.end)}</small>
+                </time>
+                <span className="evt-body">
+                  <span className="evt-tag">EVENT</span>
+                  <span className="evt-title">{titleOf(b.segments[0]?.assignmentId ?? '')}</span>
+                </span>
+              </li>
             ) : (
               <li key={b.id} className={`blk ${b.done ? 'done' : ''}`}>
                 <time>

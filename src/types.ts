@@ -33,7 +33,7 @@ export interface PlanBlock {
   id: string;
   start: string; // 'HH:mm'
   end: string;
-  kind: 'study' | 'break';
+  kind: 'study' | 'break' | 'event'; // 'event' = a fixed commitment the plan schedules around
   segments: PlanSegment[];
   done: boolean;
 }

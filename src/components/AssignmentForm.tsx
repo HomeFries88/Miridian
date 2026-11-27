@@ -36,31 +36,32 @@ export function ScorePreview({ v }: { v: FormValues }) {
 
 export function FormFields(props: { v: FormValues; onChange: (v: FormValues) => void; idPrefix: string; titleRef?: React.Ref<HTMLInputElement> }) {
   const { v, onChange, idPrefix } = props;
+  const isEvent = v.type === 'event';
   return (
     <>
-      <label htmlFor={`${idPrefix}-title`}>Assignment title</label>
+      <label htmlFor={`${idPrefix}-title`}>{isEvent ? 'Event name' : 'Assignment title'}</label>
       <input
         id={`${idPrefix}-title`}
         ref={props.titleRef}
         value={v.title}
         maxLength={120}
-        placeholder="e.g. Chem lab report"
+        placeholder={isEvent ? 'e.g. Soccer practice' : 'e.g. Chem lab report'}
         onChange={(e) => onChange({ ...v, title: e.target.value })}
         autoComplete="off"
       />
       <div className="row2">
         <div>
-          <label htmlFor={`${idPrefix}-due`}>Due date</label>
+          <label htmlFor={`${idPrefix}-due`}>{isEvent ? 'Date' : 'Due date'}</label>
           <input id={`${idPrefix}-due`} type="date" value={v.dueDate} onChange={(e) => onChange({ ...v, dueDate: e.target.value })} />
         </div>
         <div>
           <label htmlFor={`${idPrefix}-time`}>
-            Due time <span className="opt">(optional)</span>
+            {isEvent ? 'Start time' : 'Due time'} <span className="opt">({isEvent ? 'blocks your plan' : 'optional'})</span>
           </label>
           <div className="time-row">
             <input id={`${idPrefix}-time`} type="time" value={v.dueTime} onChange={(e) => onChange({ ...v, dueTime: e.target.value })} />
             {v.dueTime && (
-              <button type="button" className="btn small time-clear" onClick={() => onChange({ ...v, dueTime: '' })} title="Clear time (use end of day)" aria-label="Clear due time">
+              <button type="button" className="btn small time-clear" onClick={() => onChange({ ...v, dueTime: '' })} title={isEvent ? 'Clear start time' : 'Clear time (use end of day)'} aria-label="Clear time">
                 ×
               </button>
             )}
@@ -76,7 +77,7 @@ export function FormFields(props: { v: FormValues; onChange: (v: FormValues) => 
         ))}
       </select>
       <label htmlFor={`${idPrefix}-est`}>
-        Estimated duration <span className="est-val">{Number.isFinite(v.estimatedMinutes) && v.estimatedMinutes > 0 ? fmtMinutes(v.estimatedMinutes) : '—'}</span>
+        {isEvent ? 'Length' : 'Estimated duration'} <span className="est-val">{Number.isFinite(v.estimatedMinutes) && v.estimatedMinutes > 0 ? fmtMinutes(v.estimatedMinutes) : '—'}</span>
       </label>
       <div className="est-row">
         <input

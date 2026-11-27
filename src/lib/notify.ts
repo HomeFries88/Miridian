@@ -30,7 +30,7 @@ export function maybeNotifyDueSoon(assignments: Assignment[], today: string, now
   } catch {
     /* ignore */
   }
-  const active = assignments.filter((a) => !a.completed).map((a) => score(a, today, dailyStudyMinutes, now));
+  const active = assignments.filter((a) => !a.completed && a.type !== 'event').map((a) => score(a, today, dailyStudyMinutes, now));
   const overdue = active.filter((s) => s.dd < 0).length;
   const dueToday = active.filter((s) => s.dd >= 0 && s.d === 0).length;
   if (overdue + dueToday === 0) return;

@@ -86,7 +86,20 @@ export function CalendarButton() {
   const doImport = () => {
     const chosen = cands
       .filter((c) => picked[c.sourceId] && !imported.has(c.sourceId))
-      .map((c) => ({ sourceId: c.sourceId, title: c.title, dueDate: c.dueDate, type: types[c.sourceId] ?? c.type, estimatedMinutes: durMode === 'each' ? durations[c.sourceId] ?? dur : dur }));
+      .map((c) => {
+        const type = types[c.sourceId] ?? c.type;
+        const isEvent = type === 'event';
+        // A blocking event keeps its real start time + length so the plan can
+        // schedule around it; a study-type import uses the estimate slider.
+        return {
+          sourceId: c.sourceId,
+          title: c.title,
+          dueDate: c.dueDate,
+          dueTime: isEvent ? c.startTime : undefined,
+          type,
+          estimatedMinutes: isEvent ? c.estimatedMinutes : durMode === 'each' ? durations[c.sourceId] ?? dur : dur,
+        };
+      });
     actions.importCalendar(chosen);
     setOpen(false);
   };
