@@ -78,7 +78,7 @@ function slice(cx: number, cy: number, r: number, a0: number, a1: number): strin
   return `M${cx},${cy} L${x0.toFixed(2)},${y0.toFixed(2)} A${r},${r} 0 ${large} 1 ${x1.toFixed(2)},${y1.toFixed(2)} Z`;
 }
 
-export function MatrixChart({ onEdit, showCompleted }: { onEdit: (id: string) => void; showCompleted: boolean }) {
+export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: (id: string) => void; showCompleted: boolean; touch?: boolean }) {
   const assignments = useStore((s) => s.assignments);
   const today = useStore((s) => s.today);
   const now = useStore((s) => s.now);
@@ -309,6 +309,7 @@ export function MatrixChart({ onEdit, showCompleted }: { onEdit: (id: string) =>
             onPointerMove={onPanMove}
             onPointerUp={onPanUp}
             onPointerCancel={onPanUp}
+            onClick={() => { if (touch) { setHover(null); actions.hover(null); } }}
           />
           {yTicks.map((v) => (
             <line key={`yg${v}`} x1={M.l} x2={W - M.r} y1={sy(v)} y2={sy(v)} className="grid" />
@@ -331,17 +332,17 @@ export function MatrixChart({ onEdit, showCompleted }: { onEdit: (id: string) =>
                 role="button"
                 tabIndex={0}
                 aria-label={label}
-                onClick={() => onEdit(n.a.id)}
+                onClick={() => (touch ? (setHover({ n, px: n.x, py: n.y }), actions.hover(n.a.id)) : onEdit(n.a.id))}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     onEdit(n.a.id);
                   }
                 }}
-                onMouseEnter={() => { setHover({ n, px: n.x, py: n.y }); actions.hover(n.a.id); }}
-                onMouseLeave={() => { setHover(null); actions.hover(null); }}
+                onMouseEnter={() => { if (!touch) { setHover({ n, px: n.x, py: n.y }); actions.hover(n.a.id); } }}
+                onMouseLeave={() => { if (!touch) { setHover(null); actions.hover(null); } }}
                 onFocus={() => { setHover({ n, px: n.x, py: n.y }); actions.hover(n.a.id); }}
-                onBlur={() => { setHover(null); actions.hover(null); }}
+                onBlur={() => { if (!touch) { setHover(null); actions.hover(null); } }}
               >
                 {isHot && <circle cx={n.x} cy={n.y} r={Math.max(r, 7) + 6} className="node-halo" />}
                 <circle cx={n.x} cy={n.y} r={Math.max(r + 6, 12)} fill="transparent" />
@@ -453,14 +454,27 @@ export function MatrixChart({ onEdit, showCompleted }: { onEdit: (id: string) =>
 
       {hover && !picker && (
         <div
-          className="tip"
+          className={`tip ${touch ? 'tip-touch' : ''}`}
           style={{
             left: Math.min(Math.max(hover.px + 14, 4), W - 230),
-            top: hover.py > H / 2 ? hover.py - 110 : hover.py + 14,
+            top: hover.py > H / 2 ? hover.py - 130 : hover.py + 14,
           }}
           role="tooltip"
         >
           {tipBody(hover.n)}
+          {touch && (
+            <button
+              className="btn small tip-edit"
+              onClick={() => {
+                const id = hover.n.a.id;
+                setHover(null);
+                actions.hover(null);
+                onEdit(id);
+              }}
+            >
+              Edit
+            </button>
+          )}
         </div>
       )}
 

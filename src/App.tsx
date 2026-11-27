@@ -208,7 +208,7 @@ export function App() {
         </label>
       }
     >
-      <MatrixChart onEdit={setEditId} showCompleted={showCompleted} />
+      <MatrixChart onEdit={setEditId} showCompleted={showCompleted} touch={narrow} />
     </Panel>
   );
 

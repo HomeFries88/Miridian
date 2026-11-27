@@ -330,6 +330,8 @@ select {
 }
 .tip span { color: var(--dim); }
 .tip .tip-scores { color: var(--sky); }
+.tip-touch { pointer-events: auto; } /* tap tooltip (mobile) stays until dismissed; Edit button tappable */
+.tip-edit { margin-top: 6px; width: 100%; }
 .picker {
   position: absolute; z-index: 6; width: 240px; background: var(--ink); border: 1px solid var(--sky); display: grid; max-height: 220px; overflow: auto;
 }
@@ -409,9 +411,12 @@ select {
 .mobile-tabs button { flex: 1; min-height: 40px; }
 .mobile-body { flex: 1; min-height: 0; }
 @media (max-width: 600px) {
-  .topbar { gap: 8px; }
-  .top-actions { margin-left: 0; width: 100%; }
-  .save { margin-right: auto; }
+  .topbar { gap: 8px; padding: 8px 10px; }
+  /* actions get their own full-width row that wraps evenly instead of squishing */
+  .top-actions { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 8px; }
+  .top-actions > * { flex: 0 0 auto; } /* keep natural size — don't compress */
+  .top-actions .btn { padding: 6px 10px; }
+  .save { margin-right: 0; padding: 0 2px; }
   .blk, .brk { grid-template-columns: 5.4em 1fr; gap: 8px; }
 }
 
