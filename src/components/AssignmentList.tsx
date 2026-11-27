@@ -1,0 +1,130 @@
+import { forwardRef, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { actions, useStore } from '../store';
+import { dueLabel, fmtMinutes } from '../lib/dates';
+import { TYPE_META, priorityColor, score } from '../lib/scoring';
+
+type Sort = 'priority' | 'due' | 'created';
+type Filter = 'active' | 'completed' | 'all';
+
+export const AssignmentList = forwardRef<HTMLInputElement, { onEdit: (id: string) => void }>(function AssignmentList({ onEdit }, searchRef) {
+  const assignments = useStore((s) => s.assignments);
+  const today = useStore((s) => s.today);
+  const now = useStore((s) => s.now);
+  const daily = useStore((s) => s.settings.dailyStudyMinutes);
+  const theme = useStore((s) => s.settings.theme);
+  const hoverId = useStore((s) => s.hoverId);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [q, setQ] = useState('');
+
+  // When a matrix dot is hovered, bring its row into view (no-op if already visible).
+  useEffect(() => {
+    if (!hoverId) return;
+    listRef.current?.querySelector(`[data-hid="${hoverId}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [hoverId]);
+  const dq = useDeferredValue(q);
+  const [sort, setSort] = useState<Sort>('priority');
+  const [filter, setFilter] = useState<Filter>('active');
+
+  const rows = useMemo(() => {
+    const needle = dq.trim().toLowerCase();
+    return assignments
+      .map((a) => ({ a, s: score(a, today, daily, now) }))
+      .filter(({ a }) => (filter === 'all' ? true : filter === 'active' ? !a.completed : a.completed))
+      .filter(({ a }) => !needle || a.title.toLowerCase().includes(needle))
+      .sort((x, y) => {
+        if (x.a.completed !== y.a.completed) return x.a.completed ? 1 : -1;
+        if (sort === 'priority') return y.s.P - x.s.P;
+        if (sort === 'due') return x.a.dueDate.localeCompare(y.a.dueDate);
+        return y.a.createdAt.localeCompare(x.a.createdAt);
+      });
+  }, [assignments, today, now, daily, dq, sort, filter]);
+
+  const counts = {
+    active: assignments.filter((a) => !a.completed).length,
+    completed: assignments.filter((a) => a.completed).length,
+  };
+
+  return (
+    <div className="list">
+      <div className="list-tools">
+        <input
+          ref={searchRef}
+          className="search"
+          type="search"
+          placeholder="Search assignment…  ( / )"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="Search assignments"
+        />
+        <div className="list-filters">
+          <div className="seg" role="group" aria-label="Filter">
+            {(['active', 'completed', 'all'] as Filter[]).map((f) => (
+              <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)} aria-pressed={filter === f}>
+                {f === 'all' ? 'All' : f === 'active' ? `Active ${counts.active}` : `Done ${counts.completed}`}
+              </button>
+            ))}
+          </div>
+          <label className="sort">
+            <span className="sr">Sort by</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by">
+              <option value="priority">Sort: priority</option>
+              <option value="due">Sort: due date</option>
+              <option value="created">Sort: newest</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <ul className="rows" ref={listRef}>
+        {rows.length === 0 && (
+          <li className="empty">{assignments.length === 0 ? 'No assignments yet. Add one above.' : q ? `No match for “${q}”.` : 'Nothing here.'}</li>
+        )}
+        {rows.map(({ a, s }) => {
+          const pct = Math.min(100, (a.minutesLogged / Math.max(a.estimatedMinutes, 1)) * 100);
+          const readyToFinish = !a.completed && s.remaining === 0;
+          return (
+            <li
+              key={a.id}
+              data-hid={a.id}
+              className={`row ${a.completed ? 'done' : ''} ${a.id === hoverId ? 'is-hot' : ''}`}
+              onMouseEnter={() => actions.hover(a.id)}
+              onMouseLeave={() => actions.hover(null)}
+              onFocus={() => actions.hover(a.id)}
+              onBlur={() => actions.hover(null)}
+            >
+              <input
+                type="checkbox"
+                className="check"
+                checked={a.completed}
+                onChange={() => actions.toggleComplete(a.id)}
+                aria-label={`Mark ${a.title} ${a.completed ? 'not complete' : 'complete'}`}
+              />
+              <button className="row-main" onClick={() => { actions.hover(null); onEdit(a.id); }} title={a.title}>
+                <span className="row-title">
+                  <span className="strike">{a.title}</span>
+                </span>
+                <span className="row-meta">
+                  <span className={`tag tag-${a.type}`}>{TYPE_META[a.type].short}</span>
+                  <span className={`due ${s.d < 0 ? 'overdue' : s.d <= 1 ? 'soon' : ''}`}>{dueLabel(s.d)}</span>
+                  <span className="mins">{fmtMinutes(s.remaining)} left</span>
+                </span>
+                <span className="bars">
+                  <span className="pbar" title={`Priority ${s.P.toFixed(1)}`}>
+                    <i style={{ width: `${s.P * 10}%`, background: priorityColor(s.P, theme) }} />
+                  </span>
+                  <span className="progress" title={`${a.minutesLogged} of ${a.estimatedMinutes} min logged`}>
+                    <i style={{ width: `${pct}%` }} />
+                  </span>
+                </span>
+              </button>
+              {readyToFinish && (
+                <button className="chip done-q" onClick={() => actions.toggleComplete(a.id)}>
+                  Done?
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+});

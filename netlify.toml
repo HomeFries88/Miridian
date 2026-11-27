@@ -1,0 +1,13 @@
+# Netlify build config — used when the site is linked to a Git repo.
+# The three VITE_ env vars are set in the Netlify dashboard (Site configuration →
+# Environment variables), NOT committed here, so no keys live in the repo.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Hash-routed SPA: every path serves index.html. (The app uses #matrix / #plan,
+# so this is just a safety net for deep links.)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

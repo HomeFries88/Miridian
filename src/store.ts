@@ -1,0 +1,406 @@
+import { useSyncExternalStore } from 'react';
+import type { Assignment, AssignmentType, DailyPlan, PersistedState, Settings } from './types';
+import { DEFAULT_SETTINGS } from './types';
+import { addDays, nowMinutes, todayISO } from './lib/dates';
+import { generatePlan, regenerateRemaining } from './lib/scheduler';
+import { connectCloud, connectSupabase, disconnectCloud, hasCloud, loadLocal, save, type SaveStatus } from './lib/platform';
+import { getSupabase, type AuthUser } from './lib/supabase';
+import { connectGoogleInbox } from './lib/googleAuth';
+import type { InboxSource } from './lib/gmail';
+import type { AuthChangeEvent, Session, User as SupabaseUser } from '@supabase/supabase-js';
+
+export interface Toast {
+  id: number;
+  text: string;
+  undo?: () => void;
+}
+
+export interface AppState {
+  assignments: Assignment[];
+  settings: Settings;
+  plan?: DailyPlan;
+  today: string;
+  now: number; // epoch ms, advanced each minute so the matrix updates live
+  user: AuthUser | null; // signed-in account (null = anonymous / local only)
+  googleToken: string | null; // short-lived Google access token for Calendar (in-memory only)
+  gmailAccounts: InboxSource[]; // connected Gmail inboxes (read-only, in-memory tokens)
+  saveStatus: SaveStatus;
+  wipe: number; // bumped on account switch to trigger the sign-in screen wipe
+  hoverId: string | null; // assignment the user is hovering (list ↔ matrix cross-highlight)
+  toast?: Toast;
+}
+
+const uid = () =>
+  (globalThis.crypto && 'randomUUID' in crypto ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+function sampleAssignments(today: string): Assignment[] {
+  const mk = (title: string, type: AssignmentType, est: number, d: number, logged = 0): Assignment => ({
+    id: `sample-${uid()}`,
+    title,
+    type,
+    estimatedMinutes: est,
+    minutesLogged: logged,
+    dueDate: addDays(today, d),
+    completed: false,
+    createdAt: new Date().toISOString(),
+  });
+  return [
+    mk('Chemistry unit 4 exam', 'exam', 180, 3),
+    mk('History essay: causes of WWI', 'project', 360, 4, 60),
+    mk('Spanish vocab set 12', 'daily', 20, 0),
+    mk('Calculus quiz: derivatives', 'quiz', 30, 1),
+    mk('Science fair project', 'project', 600, 12),
+    mk('English reading log', 'daily', 25, 6),
+    mk('Physics lab report', 'project', 120, 9),
+  ];
+}
+
+const today0 = todayISO();
+const saved = loadLocal();
+
+let state: AppState = {
+  assignments: saved?.assignments ?? sampleAssignments(today0),
+  settings: { ...DEFAULT_SETTINGS, ...(saved?.settings ?? {}) },
+  plan: saved?.plan,
+  today: today0,
+  now: Date.now(),
+  user: null,
+  googleToken: null,
+  gmailAccounts: [],
+  saveStatus: 'local',
+  wipe: 0,
+  hoverId: null,
+};
+
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+
+function syncPlan(s: AppState, force = false): AppState {
+  const p = s.plan;
+  const fresh = () => ({ ...s, plan: generatePlan(s.assignments, s.settings, s.today, { nowMin: nowMinutes() }) });
+  if (!p || p.date !== s.today) return fresh();
+  if (p.locked) return force ? { ...s, plan: regenerateRemaining(p, s.assignments, s.settings, nowMinutes()) } : s;
+  return fresh();
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const data: PersistedState = { schemaVersion: 1, assignments: state.assignments, settings: state.settings, plan: state.plan };
+    save(data, (st) => {
+      if (st !== state.saveStatus) {
+        state = { ...state, saveStatus: st };
+        emit();
+      }
+    });
+  }, 400);
+}
+
+function set(next: AppState, opts: { persist?: boolean } = { persist: true }) {
+  state = next;
+  emit();
+  if (opts.persist !== false) persist();
+}
+
+state = syncPlan(state);
+
+let toastSeq = 0;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+type ImportCand = { sourceId: string; title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number };
+
+/** Add imported items as assignments, skipping any whose sourceId is already present. */
+function commitImported(cands: ImportCand[], sourceLabel: string, noun: string): number {
+  const seen = new Set(state.assignments.map((a) => a.sourceId).filter(Boolean));
+  const toAdd: Assignment[] = cands
+    .filter((c) => !seen.has(c.sourceId))
+    .map((c) => ({
+      id: uid(),
+      title: c.title,
+      dueDate: c.dueDate,
+      dueTime: c.dueTime,
+      type: c.type,
+      estimatedMinutes: c.estimatedMinutes,
+      minutesLogged: 0,
+      completed: false,
+      createdAt: new Date().toISOString(),
+      sourceId: c.sourceId,
+    }));
+  if (!toAdd.length) {
+    actions.toast(`Nothing new to import — those ${noun}s are already in your list.`);
+    return 0;
+  }
+  set(syncPlan({ ...state, assignments: [...state.assignments, ...toAdd] }));
+  actions.toast(`Imported ${toAdd.length} ${noun}${toAdd.length > 1 ? 's' : ''} from ${sourceLabel}`);
+  return toAdd.length;
+}
+
+export const actions = {
+  toast(text: string, undo?: () => void, ms = 4000) {
+    clearTimeout(toastTimer);
+    const t = { id: ++toastSeq, text, undo };
+    set({ ...state, toast: t }, { persist: false });
+    toastTimer = setTimeout(() => {
+      if (state.toast?.id === t.id) set({ ...state, toast: undefined }, { persist: false });
+    }, ms);
+  },
+  dismissToast() {
+    set({ ...state, toast: undefined }, { persist: false });
+  },
+  /** Cross-highlight: which assignment is hovered (list ↔ matrix). Not persisted. */
+  hover(id: string | null) {
+    if (state.hoverId === id) return;
+    set({ ...state, hoverId: id }, { persist: false });
+  },
+  add(input: { title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number }) {
+    const a: Assignment = { id: uid(), ...input, minutesLogged: 0, completed: false, createdAt: new Date().toISOString() };
+    set(syncPlan({ ...state, assignments: [...state.assignments, a] }));
+  },
+  update(id: string, patch: Partial<Assignment>) {
+    const assignments = state.assignments.map((a) => (a.id === id ? { ...a, ...patch } : a));
+    set(syncPlan({ ...state, assignments }));
+  },
+  remove(id: string) {
+    const idx = state.assignments.findIndex((a) => a.id === id);
+    if (idx < 0) return;
+    const removed = state.assignments[idx];
+    const assignments = state.assignments.filter((a) => a.id !== id);
+    set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
+    actions.toast(`Deleted “${removed.title}”`, () => {
+      const list = [...state.assignments];
+      list.splice(Math.min(idx, list.length), 0, removed);
+      set(syncPlan({ ...state, assignments: list, toast: undefined }, !!state.plan?.locked));
+    }, 6000);
+  },
+  toggleComplete(id: string) {
+    const assignments = state.assignments.map((a) =>
+      a.id === id ? { ...a, completed: !a.completed, completedAt: !a.completed ? new Date().toISOString() : undefined } : a,
+    );
+    set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
+  },
+  toggleBlock(blockId: string) {
+    const plan = state.plan;
+    if (!plan) return;
+    const block = plan.blocks.find((b) => b.id === blockId);
+    if (!block || block.kind !== 'study') return;
+    const sign = block.done ? -1 : 1;
+    const assignments = state.assignments.map((a) => {
+      const seg = block.segments.filter((s) => s.assignmentId === a.id).reduce((t, s) => t + s.minutes, 0);
+      return seg ? { ...a, minutesLogged: Math.max(a.minutesLogged + sign * seg, 0) } : a;
+    });
+    const blocks = plan.blocks.map((b) => (b.id === blockId ? { ...b, done: !b.done } : b));
+    const locked = blocks.some((b) => b.kind === 'study' && b.done);
+    set({ ...state, assignments, plan: { ...plan, blocks, locked } });
+  },
+  regenerate() {
+    set(syncPlan(state, true));
+    actions.toast('Plan regenerated');
+  },
+  setSettings(patch: Partial<Settings>) {
+    set(syncPlan({ ...state, settings: { ...state.settings, ...patch } }, !!state.plan?.locked));
+  },
+  setToday(iso: string) {
+    if (iso !== state.today) set(syncPlan({ ...state, today: iso }));
+  },
+  /** Advance the live clock (and roll the day over if needed). Not persisted. */
+  tick() {
+    const now = Date.now();
+    const iso = todayISO();
+    if (iso !== state.today) {
+      // Day rolled over: refresh `today` and regenerate the plan as usual.
+      set(syncPlan({ ...state, today: iso, now }), { persist: false });
+    } else {
+      set({ ...state, now }, { persist: false });
+    }
+  },
+  clearSamples() {
+    set(syncPlan({ ...state, assignments: state.assignments.filter((a) => !a.id.startsWith('sample-')) }, !!state.plan?.locked));
+  },
+  clearAll() {
+    set(syncPlan({ ...state, assignments: [], plan: undefined }));
+  },
+  replaceAll(data: PersistedState) {
+    set(syncPlan({ ...state, assignments: data.assignments, settings: { ...DEFAULT_SETTINGS, ...data.settings }, plan: data.plan }));
+  },
+  snapshot(): PersistedState {
+    return { schemaVersion: 1, assignments: state.assignments, settings: state.settings, plan: state.plan };
+  },
+  /**
+   * Redirect to Google to sign in. Requests the Calendar read scope too, so the
+   * same sign-in yields a token we can use to import events. The session (and the
+   * Google access token) return via the URL on the way back.
+   */
+  async signInGoogle() {
+    const sb = getSupabase();
+    if (!sb) return;
+    const { error } = await sb.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+        scopes: 'https://www.googleapis.com/auth/calendar.readonly',
+      },
+    });
+    if (error) actions.toast(`Sign-in failed: ${error.message}`);
+  },
+  /** Re-run Google auth to (re)obtain a Calendar token, then reopen the import dialog. */
+  async connectCalendar() {
+    try {
+      sessionStorage.setItem('eisen.openImport', '1');
+    } catch {
+      /* ignore */
+    }
+    await actions.signInGoogle();
+  },
+  /** Connect (or reconnect) a Google inbox via a popup; adds it to the source list. */
+  async connectGmailInbox(): Promise<{ ok: boolean; email?: string; error?: string }> {
+    try {
+      const { email, token } = await connectGoogleInbox();
+      const rest = state.gmailAccounts.filter((a) => a.email !== email);
+      set({ ...state, gmailAccounts: [...rest, { email, token }] }, { persist: false });
+      return { ok: true, email };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : 'Could not connect that inbox.' };
+    }
+  },
+  /** Forget a connected inbox (does not revoke the Google grant). */
+  removeGmailAccount(email: string) {
+    set({ ...state, gmailAccounts: state.gmailAccounts.filter((a) => a.email !== email) }, { persist: false });
+  },
+  /** Add selected calendar events as assignments, skipping any already imported. */
+  importCalendar(cands: ImportCand[]) {
+    return commitImported(cands, 'Google Calendar', 'event');
+  },
+  /** Add selected emails as assignments, skipping any already imported. */
+  importEmails(cands: ImportCand[]) {
+    return commitImported(cands, 'Gmail', 'email');
+  },
+  /** Add assignments pasted from Google Classroom, skipping any already imported. */
+  importPasted(cands: ImportCand[]) {
+    return commitImported(cands, 'Classroom', 'assignment');
+  },
+  /** Email magic-link sign-in — a no-setup way to test accounts before Google is wired. */
+  async signInEmail(email: string): Promise<{ ok: boolean; error?: string }> {
+    const sb = getSupabase();
+    if (!sb) return { ok: false, error: 'Supabase is not configured' };
+    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  },
+  async signOut() {
+    const sb = getSupabase();
+    if (!sb) return;
+    await sb.auth.signOut(); // fires onAuthStateChange → handleSignedOut
+  },
+};
+
+const toAuthUser = (u: SupabaseUser): AuthUser => ({
+  id: u.id,
+  email: u.email ?? null,
+  name: (u.user_metadata?.full_name as string) ?? (u.user_metadata?.name as string) ?? null,
+});
+
+/** Load the signed-in user's private row; seed it from local data on first sign-in. */
+async function handleSignedIn(user: AuthUser) {
+  // Already synced as this user — ignore token refreshes to avoid clobbering edits.
+  if (state.user?.id === user.id && hasCloud()) return;
+  const res = await connectSupabase(user.id);
+  if (!res) {
+    set({ ...state, user, saveStatus: 'error' }, { persist: false });
+    actions.toast(`Signed in as ${user.email ?? 'your account'}, but syncing failed — check the database setup.`, undefined, 6000);
+    return;
+  }
+  actions.toast(`Signed in as ${user.email ?? user.name ?? 'your account'}`);
+  if (res.remote) {
+    // Their account already has data — it becomes the source of truth.
+    set(
+      syncPlan({
+        ...state,
+        assignments: res.remote.assignments,
+        settings: { ...DEFAULT_SETTINGS, ...res.remote.settings },
+        plan: res.remote.plan,
+        user,
+        saveStatus: 'cloud',
+        wipe: state.wipe + 1,
+      }),
+      { persist: false },
+    );
+  } else {
+    // First sign-in: push whatever they have locally up into their new account.
+    set({ ...state, user, saveStatus: 'cloud', wipe: state.wipe + 1 });
+  }
+}
+
+function handleSignedOut() {
+  // Only animate if we're actually leaving a signed-in session — the initial
+  // "no session" event on load must not trigger a wipe.
+  const wasSignedIn = state.user != null;
+  disconnectCloud();
+  const local = loadLocal();
+  set(
+    syncPlan({
+      ...state,
+      user: null,
+      assignments: local?.assignments ?? [],
+      settings: { ...DEFAULT_SETTINGS, ...(local?.settings ?? {}) },
+      plan: local?.plan,
+      saveStatus: 'local',
+      gmailAccounts: [],
+      wipe: wasSignedIn ? state.wipe + 1 : state.wipe,
+    }),
+    { persist: false },
+  );
+}
+
+export const getState = () => state;
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+export function useStore<T>(sel: (s: AppState) => T): T {
+  return useSyncExternalStore(subscribe, () => sel(state));
+}
+
+/**
+ * Wire up persistence beyond localStorage:
+ *  - Inside a published Claude artifact: the artifact's per-viewer store.
+ *  - On a web deploy with Supabase configured: Google / email accounts, with
+ *    each user's data isolated server-side (see supabase/schema.sql).
+ * Falls back to local-only when neither is available.
+ */
+export async function initAuth() {
+  // 1) Claude artifact per-viewer store, if we're running inside one.
+  const res = await connectCloud();
+  if (res) {
+    if (res.remote) {
+      state = syncPlan({
+        ...state,
+        assignments: res.remote.assignments,
+        settings: { ...DEFAULT_SETTINGS, ...res.remote.settings },
+        plan: res.remote.plan,
+        saveStatus: 'cloud',
+      });
+      emit();
+    } else {
+      persist();
+    }
+    return; // claude store wins; don't also attach Supabase
+  }
+
+  // 2) Supabase accounts, if configured for this build.
+  const sb = getSupabase();
+  if (!sb) return;
+  sb.auth.onAuthStateChange((_event: AuthChangeEvent, session: Session | null) => {
+    // Google access token (for Calendar) is only present right after an OAuth
+    // sign-in; keep it in memory so an import can use it this session.
+    if (session?.provider_token) state = { ...state, googleToken: session.provider_token };
+    if (session?.user) void handleSignedIn(toAuthUser(session.user));
+    else {
+      state = { ...state, googleToken: null };
+      handleSignedOut();
+    }
+  });
+}
+
+/** @deprecated use initAuth */
+export const initCloud = initAuth;

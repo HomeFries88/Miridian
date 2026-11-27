@@ -1,0 +1,319 @@
+import { useEffect, useRef, useState } from 'react';
+import { actions, getState, initAuth, useStore } from './store';
+import { printableHTML, toCSV, toJSON, toTXT } from './lib/export';
+import { canPrint, downloadFile } from './lib/platform';
+import { applyTheme } from './lib/themes';
+import { Panel, Split } from './components/Split';
+import { AssignmentForm } from './components/AssignmentForm';
+import { AuthControl } from './components/AuthControl';
+import { CalendarButton } from './components/CalendarImport';
+import { EmailButton } from './components/EmailImport';
+import { PasteButton } from './components/PasteImport';
+import { AssignmentList } from './components/AssignmentList';
+import { MatrixChart } from './components/MatrixChart';
+import { EditModal } from './components/EditModal';
+import { DailyPlan } from './components/DailyPlan';
+import { SettingsDrawer } from './components/SettingsDrawer';
+import { DueSoon } from './components/DueSoon';
+import { maybeNotifyDueSoon } from './lib/notify';
+
+type Win = 'matrix' | 'plan';
+
+// Are we loading straight into a signed-in session? True when returning from an
+// OAuth / magic-link redirect, or when a Supabase session is already stored.
+// Used to drop the sign-in wipe over the screen before the workspace paints.
+function signInIncoming(): boolean {
+  try {
+    if (/[#&?](access_token|refresh_token|code)=/.test(window.location.href)) return true;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && /^sb-.*-auth-token$/.test(k)) return true;
+    }
+  } catch {
+    /* storage blocked */
+  }
+  return false;
+}
+
+function useNarrow(px = 900) {
+  const q = `(max-width: ${px}px)`;
+  const [n, setN] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setN(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, [q]);
+  return n;
+}
+
+export function App() {
+  const [win, setWin] = useState<Win>(() => (location.hash === '#plan' ? 'plan' : 'matrix'));
+  const [editId, setEditId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'input' | 'list' | 'matrix'>('matrix');
+  const narrow = useNarrow();
+  const titleRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const toast = useStore((s) => s.toast);
+  const saveStatus = useStore((s) => s.saveStatus);
+  const hasSamples = useStore((s) => s.assignments.some((a) => a.id.startsWith('sample-')));
+  const wipe = useStore((s) => s.wipe);
+  const theme = useStore((s) => s.settings.theme);
+  const remindersEnabled = useStore((s) => s.settings.remindersEnabled);
+  const today = useStore((s) => s.today);
+  const assignmentCount = useStore((s) => s.assignments.length);
+  // null = no overlay; 'cover' = holding the screen before data loads;
+  // 'reveal' = sweeping away to show the (new) workspace.
+  const [wipePhase, setWipePhase] = useState<'cover' | 'reveal' | null>(() => (signInIncoming() ? 'cover' : null));
+
+  useEffect(() => {
+    initAuth();
+  }, []);
+
+  // Once-a-day due/overdue summary notification (opt-in). Re-checks when the day
+  // rolls over or the data loads; maybeNotifyDueSoon itself dedupes to once/day.
+  useEffect(() => {
+    if (!remindersEnabled) return;
+    const s = getState();
+    maybeNotifyDueSoon(s.assignments, s.today, s.now, s.settings.dailyStudyMinutes);
+  }, [remindersEnabled, today, assignmentCount]);
+
+  // Recolor the whole app when the theme changes (also applies a signed-in
+  // user's synced theme once their settings load).
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  // Sign-in / sign-out swaps the whole dataset at once; without the wipe it
+  // looks like the UI glitches. The account event bumps `wipe` → start the
+  // sweep. (On a sign-in redirect the overlay is already covering the screen.)
+  useEffect(() => {
+    if (wipe === 0) return;
+    setWipePhase('reveal');
+  }, [wipe]);
+
+  // Once the sweep starts, remove the overlay after it finishes.
+  useEffect(() => {
+    if (wipePhase !== 'reveal') return;
+    const t = setTimeout(() => setWipePhase(null), 820);
+    return () => clearTimeout(t);
+  }, [wipePhase]);
+
+  // Safety net: if we're holding the cover but no account event arrives (e.g. a
+  // stored session turned out to be expired), reveal anyway so it can't stick.
+  useEffect(() => {
+    if (wipePhase !== 'cover') return;
+    const t = setTimeout(() => setWipePhase('reveal'), 2500);
+    return () => clearTimeout(t);
+  }, [wipePhase]);
+
+  // Window <-> hash. Don't touch the URL while an auth redirect is still in it —
+  // the magic-link / OAuth session comes back in the hash (#access_token=…) and
+  // Supabase must read it first; it cleans the URL up itself afterward.
+  useEffect(() => {
+    if (/[#&?](access_token|refresh_token|code|error)=/.test(window.location.href)) return;
+    try {
+      history.replaceState(null, '', win === 'plan' ? '#plan' : '#matrix');
+    } catch {
+      /* sandboxed */
+    }
+  }, [win]);
+
+  // Live clock: advance every minute (and roll the day over) so matrix dots
+  // creep toward "now" in real time; also refresh on focus / tab return.
+  useEffect(() => {
+    const check = () => actions.tick();
+    const t = setInterval(check, 60_000);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, []);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (t.closest('input, select, textarea, [contenteditable="true"]') || document.querySelector('.scrim')) return;
+      if (e.key === '1') setWin('matrix');
+      else if (e.key === '2') setWin('plan');
+      else if (e.key === 'n' || e.key === 'N') {
+        setWin('matrix');
+        setMobileTab('input');
+        setTimeout(() => titleRef.current?.focus(), 30);
+      } else if (e.key === '/') {
+        setWin('matrix');
+        setMobileTab('list');
+        setTimeout(() => searchRef.current?.focus(), 30);
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const close = (e: MouseEvent) => !(e.target as HTMLElement).closest('.export') && setExportOpen(false);
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [exportOpen]);
+
+  const doExport = async (kind: 'csv' | 'txt' | 'json') => {
+    setExportOpen(false);
+    const s = getState();
+    const name = `assignments-${s.today}.${kind}`;
+    const data =
+      kind === 'csv' ? toCSV(s.assignments, s.settings, s.today) : kind === 'txt' ? toTXT(s.assignments, s.settings, s.today, s.plan) : toJSON(actions.snapshot());
+    actions.toast(await downloadFile(name, data));
+  };
+
+  const doPrint = async () => {
+    setWin('plan');
+    if (canPrint()) {
+      requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
+    } else {
+      const s = getState();
+      const msg = await downloadFile(`daily-plan-${s.today}.html`, printableHTML(s.plan, s.assignments));
+      actions.toast(msg.startsWith('Saved') ? `${msg} — open it to print or save as PDF` : msg, undefined, 6000);
+    }
+  };
+
+  const input = (
+    <Panel title="INPUT">
+      <AssignmentForm ref={titleRef} />
+      <CalendarButton />
+      <EmailButton />
+      <PasteButton />
+    </Panel>
+  );
+  const list = (
+    <Panel title="ASSIGNMENTS">
+      <AssignmentList ref={searchRef} onEdit={setEditId} />
+    </Panel>
+  );
+  const matrix = (
+    <Panel
+      title="MATRIX"
+      right={
+        <label className="toggle">
+          <input type="checkbox" checked={showCompleted} onChange={(e) => setShowCompleted(e.target.checked)} /> show done
+        </label>
+      }
+    >
+      <MatrixChart onEdit={setEditId} showCompleted={showCompleted} />
+    </Panel>
+  );
+
+  return (
+    <div className="app">
+      <header className="topbar no-print">
+        <div className="brand">
+          <span className="logo" aria-hidden>
+            ▚
+          </span>
+          <span>Miridian</span>
+        </div>
+        <nav className="tabs" role="tablist" aria-label="Windows">
+          <button role="tab" aria-selected={win === 'matrix'} className={win === 'matrix' ? 'on' : ''} onClick={() => setWin('matrix')}>
+            [ MATRIX ] <kbd>1</kbd>
+          </button>
+          <button role="tab" aria-selected={win === 'plan'} className={win === 'plan' ? 'on' : ''} onClick={() => setWin('plan')}>
+            [ PLAN ] <kbd>2</kbd>
+          </button>
+        </nav>
+        <div className="top-actions">
+          <span className={`save save-${saveStatus}`} title={saveStatus === 'cloud' ? 'Saved to your account' : saveStatus === 'local' ? 'Saved in this browser' : 'Could not save'}>
+            {saveStatus === 'cloud' ? '● synced' : saveStatus === 'local' ? '● saved' : '▲ not saved'}
+          </span>
+          <div className="export">
+            <button className="btn" aria-haspopup="menu" aria-expanded={exportOpen} onClick={() => setExportOpen((o) => !o)}>
+              Export ▾
+            </button>
+            {exportOpen && (
+              <div className="menu" role="menu">
+                <button role="menuitem" onClick={() => doExport('csv')}>CSV (.csv)</button>
+                <button role="menuitem" onClick={() => doExport('txt')}>Text (.txt)</button>
+                <button role="menuitem" onClick={() => doExport('json')}>Backup (.json)</button>
+              </div>
+            )}
+          </div>
+          <button className="btn" onClick={doPrint} title="Print or save today's plan as PDF">
+            Print plan
+          </button>
+          <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Settings" title="Settings">
+            ⚙
+          </button>
+          <AuthControl />
+        </div>
+      </header>
+
+      {hasSamples && win === 'matrix' && (
+        <div className="sample-note no-print">
+          Showing sample assignments so you can see how it works.
+          <button className="linkish" onClick={() => actions.clearSamples()}>
+            Clear samples
+          </button>
+        </div>
+      )}
+
+      <DueSoon onOpen={setEditId} />
+
+      <main className="main">
+        {win === 'matrix' ? (
+          narrow ? (
+            <div className="mobile">
+              <div className="seg mobile-tabs" role="tablist">
+                {(['input', 'list', 'matrix'] as const).map((t) => (
+                  <button key={t} role="tab" aria-selected={mobileTab === t} className={mobileTab === t ? 'on' : ''} onClick={() => setMobileTab(t)}>
+                    {t.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <div className="mobile-body">{mobileTab === 'input' ? input : mobileTab === 'list' ? list : matrix}</div>
+            </div>
+          ) : (
+            <Split id="cols" direction="horizontal" defaultSize={32} min={[22, 40]}>
+              <Split id="left" direction="vertical" defaultSize={44} min={[25, 20]}>
+                {input}
+                {list}
+              </Split>
+              {matrix}
+            </Split>
+          )
+        ) : (
+          <DailyPlan onOpenMatrix={() => setWin('matrix')} onOpenSettings={() => setSettingsOpen(true)} />
+        )}
+      </main>
+
+      {wipePhase && (
+        <div className={`wipe ${wipePhase}`} aria-hidden>
+          <span className="wipe-brand">▚ Miridian</span>
+        </div>
+      )}
+
+      {editId && <EditModal id={editId} onClose={() => setEditId(null)} />}
+      {settingsOpen && <SettingsDrawer onClose={() => setSettingsOpen(false)} />}
+      {toast && (
+        <div className="toast no-print" role="status">
+          <span>{toast.text}</span>
+          {toast.undo && (
+            <button className="linkish" onClick={toast.undo}>
+              Undo
+            </button>
+          )}
+          <button className="x" onClick={() => actions.dismissToast()} aria-label="Dismiss">
+            ×
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

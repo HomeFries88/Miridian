@@ -1,0 +1,168 @@
+import { useRef, useState } from 'react';
+import { actions, getState, useStore } from '../store';
+import { downloadFile, hasCloud, migrate } from '../lib/platform';
+import { toJSON } from '../lib/export';
+import { THEMES } from '../lib/themes';
+import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
+import { Modal } from './EditModal';
+
+export function SettingsDrawer({ onClose }: { onClose: () => void }) {
+  const settings = useStore((s) => s.settings);
+  const today = useStore((s) => s.today);
+  const hasSamples = useStore((s) => s.assignments.some((a) => a.id.startsWith('sample-')));
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [restore, setRestore] = useState<{ msg: string; data?: ReturnType<typeof migrate> } | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+
+  const num = (k: 'dailyStudyMinutes' | 'blockMinutes' | 'breakMinutes' | 'matrixMaxDays', lo: number, hi: number) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const v = e.target.valueAsNumber;
+    if (Number.isFinite(v)) actions.setSettings({ [k]: Math.min(Math.max(Math.round(v), lo), hi) });
+  };
+
+  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const data = migrate(JSON.parse(await f.text()));
+      if (!data) throw new Error('bad');
+      setRestore({ msg: `Replace your current data with ${data.assignments.length} assignments from “${f.name}”?`, data });
+    } catch {
+      setRestore({ msg: 'That file is not a valid backup.' });
+    }
+  };
+
+  return (
+    <Modal title="SETTINGS" onClose={onClose} wide>
+      <div className="settings">
+        <fieldset>
+          <legend>Scheduler</legend>
+          <div className="row2">
+            <div>
+              <label htmlFor="s-budget">Daily study budget (min)</label>
+              <input id="s-budget" type="number" min={15} max={720} step={15} value={settings.dailyStudyMinutes} onChange={num('dailyStudyMinutes', 15, 720)} />
+            </div>
+            <div>
+              <label htmlFor="s-start">Study start time</label>
+              <input id="s-start" type="time" value={settings.studyStartTime} onChange={(e) => e.target.value && actions.setSettings({ studyStartTime: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="s-block">Study block (min)</label>
+              <input id="s-block" type="number" min={15} max={120} step={5} value={settings.blockMinutes} onChange={num('blockMinutes', 15, 120)} />
+            </div>
+            <div>
+              <label htmlFor="s-break">Break (min)</label>
+              <input id="s-break" type="number" min={0} max={60} step={5} value={settings.breakMinutes} onChange={num('breakMinutes', 0, 60)} />
+            </div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Theme</legend>
+          <div className="theme-grid">
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`theme-card ${settings.theme === t.id ? 'on' : ''}`}
+                onClick={() => actions.setSettings({ theme: t.id })}
+                aria-pressed={settings.theme === t.id}
+                title={t.name}
+              >
+                <span className="theme-swatches" aria-hidden>
+                  {t.swatch.map((c, i) => (
+                    <span key={i} style={{ background: c }} />
+                  ))}
+                </span>
+                <span className="theme-name">{t.name}</span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Matrix</legend>
+          <label htmlFor="s-days">Days shown on X-axis</label>
+          <input id="s-days" type="number" min={7} max={60} value={settings.matrixMaxDays} onChange={num('matrixMaxDays', 7, 60)} />
+          <button className="btn" onClick={() => window.dispatchEvent(new Event('eisen-layout-reset'))}>
+            Reset panel layout
+          </button>
+        </fieldset>
+        <fieldset>
+          <legend>Reminders</legend>
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={settings.remindersEnabled}
+              disabled={!notifySupported()}
+              onChange={async (e) => {
+                if (e.target.checked) {
+                  const ok = await requestNotify();
+                  actions.setSettings({ remindersEnabled: ok });
+                  actions.toast(ok ? 'Reminders on — a daily due/overdue summary.' : 'Allow notifications in your browser to turn this on.');
+                } else {
+                  actions.setSettings({ remindersEnabled: false });
+                }
+              }}
+            />{' '}
+            Remind me about due &amp; overdue work
+          </label>
+          <p className="dim small">
+            {!notifySupported()
+              ? 'This browser does not support notifications.'
+              : notifyPermission() === 'denied'
+                ? 'Notifications are blocked — allow them for this site in your browser settings.'
+                : 'A once-a-day browser summary when you open Miridian. The “Due soon” bar always shows your overdue & due-today work regardless.'}
+          </p>
+        </fieldset>
+        <fieldset>
+          <legend>Data</legend>
+          <p className="dim small">{hasCloud() ? 'Saved privately to your account and in this browser.' : 'Saved in this browser. Make a backup now and then.'}</p>
+          <div className="btn-row">
+            <button className="btn" onClick={async () => actions.toast(await downloadFile(`eisen-backup-${today}.json`, toJSON(actions.snapshot())))}>
+              Download backup (.json)
+            </button>
+            <button className="btn" onClick={() => file.current?.click()}>
+              Restore from backup
+            </button>
+            <input ref={file} type="file" accept=".json,application/json" hidden onChange={onFile} />
+            {hasSamples && (
+              <button className="btn" onClick={() => actions.clearSamples()}>
+                Remove sample assignments
+              </button>
+            )}
+          </div>
+          {restore && (
+            <div className="confirm">
+              <span>{restore.msg}</span>
+              {restore.data && (
+                <button className="btn primary small" onClick={() => { actions.replaceAll(restore.data!); setRestore(null); actions.toast('Backup restored'); }}>
+                  Replace
+                </button>
+              )}
+              <button className="btn small" onClick={() => setRestore(null)}>
+                {restore.data ? 'Cancel' : 'OK'}
+              </button>
+            </div>
+          )}
+          {!confirmClear ? (
+            <button className="btn danger" onClick={() => setConfirmClear(true)}>
+              Delete all assignments…
+            </button>
+          ) : (
+            <div className="confirm">
+              <span>Delete all {getState().assignments.length} assignments? This can't be undone.</span>
+              <button className="btn danger small" onClick={() => { actions.clearAll(); setConfirmClear(false); }}>
+                Delete all
+              </button>
+              <button className="btn small" onClick={() => setConfirmClear(false)}>
+                Cancel
+              </button>
+            </div>
+          )}
+        </fieldset>
+        <p className="dim small">
+          Shortcuts: <kbd>1</kbd> Matrix · <kbd>2</kbd> Plan · <kbd>N</kbd> new assignment · <kbd>/</kbd> search · <kbd>Esc</kbd> close
+        </p>
+      </div>
+    </Modal>
+  );
+}

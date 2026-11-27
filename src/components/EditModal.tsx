@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from 'react';
+import { actions, useStore } from '../store';
+import { FormFields, ScorePreview, validate, type FormValues } from './AssignmentForm';
+
+export function Modal(props: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    const el = box.current;
+    const focusables = () =>
+      Array.from(el?.querySelectorAll<HTMLElement>('button, input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? []).filter(
+        (x) => !x.hasAttribute('disabled'),
+      );
+    (focusables().find((x) => x.tagName === 'INPUT') ?? focusables()[0])?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        props.onClose();
+      }
+      if (e.key === 'Tab') {
+        const f = focusables();
+        if (!f.length) return;
+        const first = f[0];
+        const last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      prev?.focus?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
+      <div className={`modal ${props.wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={props.title} ref={box}>
+        <header className="panel-head">
+          <h2>[ {props.title} ]</h2>
+          <button className="x" onClick={props.onClose} aria-label="Close">
+            ×
+          </button>
+        </header>
+        <div className="modal-body">{props.children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function EditModal({ id, onClose }: { id: string; onClose: () => void }) {
+  const a = useStore((s) => s.assignments.find((x) => x.id === id));
+  const [v, setV] = useState<FormValues | null>(
+    a ? { title: a.title, dueDate: a.dueDate, dueTime: a.dueTime ?? '', type: a.type, estimatedMinutes: a.estimatedMinutes } : null,
+  );
+  const [err, setErr] = useState<string | null>(null);
+  if (!a || !v) return null;
+
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    const problem = validate(v);
+    if (problem) return setErr(problem);
+    actions.update(a.id, { ...v, title: v.title.trim(), dueTime: v.dueTime || undefined });
+    onClose();
+  };
+
+  return (
+    <Modal title="EDIT ASSIGNMENT" onClose={onClose}>
+      <form className="form" onSubmit={save} noValidate>
+        <FormFields v={v} onChange={(nv) => { setV(nv); setErr(null); }} idPrefix="edit" />
+        <label htmlFor="edit-logged">Minutes logged</label>
+        <input
+          id="edit-logged"
+          type="number"
+          min={0}
+          max={5000}
+          step={5}
+          value={a.minutesLogged}
+          onChange={(e) => actions.update(a.id, { minutesLogged: Math.max(0, e.target.valueAsNumber || 0) })}
+        />
+        <ScorePreview v={v} />
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="modal-actions">
+          <button type="button" className="btn danger" onClick={() => { actions.remove(a.id); onClose(); }}>
+            Delete
+          </button>
+          <span className="grow" />
+          <button type="button" className="btn" onClick={() => { actions.toggleComplete(a.id); onClose(); }}>
+            {a.completed ? 'Mark active' : 'Mark complete'}
+          </button>
+          <button type="submit" className="btn primary">Save</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

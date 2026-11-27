@@ -1,0 +1,78 @@
+export type AssignmentType = 'daily' | 'quiz' | 'project' | 'exam' | 'event';
+
+export interface Assignment {
+  id: string;
+  title: string;
+  dueDate: string; // 'YYYY-MM-DD', local date
+  dueTime?: string; // optional 'HH:mm' deadline time; absent = end of the due day
+  type: AssignmentType;
+  estimatedMinutes: number;
+  minutesLogged: number;
+  completed: boolean;
+  completedAt?: string;
+  createdAt: string;
+  sourceId?: string; // e.g. 'gcal:<eventId>' — set for imported items, used to avoid duplicates
+}
+
+export interface Settings {
+  dailyStudyMinutes: number;
+  studyStartTime: string; // 'HH:mm'
+  blockMinutes: number;
+  breakMinutes: number;
+  matrixMaxDays: number;
+  theme: string; // color theme id (see lib/themes.ts)
+  remindersEnabled: boolean; // once-a-day browser notification for due/overdue work
+}
+
+export interface PlanSegment {
+  assignmentId: string;
+  minutes: number;
+}
+
+export interface PlanBlock {
+  id: string;
+  start: string; // 'HH:mm'
+  end: string;
+  kind: 'study' | 'break';
+  segments: PlanSegment[];
+  done: boolean;
+}
+
+export interface DailyPlan {
+  date: string;
+  blocks: PlanBlock[];
+  locked: boolean;
+  overloadMinutes: number;
+  overload: PlanSegment[];
+}
+
+export interface PersistedState {
+  schemaVersion: 1;
+  assignments: Assignment[];
+  settings: Settings;
+  plan?: DailyPlan;
+}
+
+export type Quadrant = 'do' | 'plan' | 'quick' | 'later';
+
+export interface Scores {
+  d: number; // whole calendar days remaining (negative = overdue), for text labels
+  dd: number; // continuous days until end of due day (per-hour precision), for position/urgency
+  remaining: number; // minutes
+  I: number; // base importance (type + size) — used for scoring, scheduling, the list
+  Ieff: number; // effective importance for the matrix: climbs toward a cap as the deadline nears
+  U: number;
+  P: number;
+  quadrant: Quadrant;
+  overdue: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  dailyStudyMinutes: 180,
+  studyStartTime: '16:00',
+  blockMinutes: 45,
+  breakMinutes: 10,
+  matrixMaxDays: 21,
+  theme: 'ocean',
+  remindersEnabled: false,
+};
