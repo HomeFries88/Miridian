@@ -1,4 +1,4 @@
-export type AssignmentType = 'daily' | 'quiz' | 'project' | 'exam' | 'event';
+export type AssignmentType = 'daily' | 'quiz' | 'project' | 'exam' | 'task' | 'event';
 
 export interface Assignment {
   id: string;

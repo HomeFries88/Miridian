@@ -36,7 +36,7 @@ export function busyToday(assignments: Assignment[], today: string): BusyBlock[]
 /** Step 1–4: decide how many minutes each task gets today. */
 export function allocate(assignments: Assignment[], settings: Settings, today: string, budget: number) {
   const active = assignments
-    .filter((a) => !a.completed && a.type !== 'event') // events are commitments, not study work
+    .filter((a) => !a.completed && a.type !== 'event' && a.type !== 'task') // events are commitments, tasks are 0-time markers — neither is study work
     .map((a) => ({ a, s: score(a, today, settings.dailyStudyMinutes) }))
     .filter((x) => x.s.remaining > 0)
     .sort((x, y) => y.s.P - x.s.P || x.a.dueDate.localeCompare(y.a.dueDate));

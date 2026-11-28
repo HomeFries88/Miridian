@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Assignment, Scores } from '../types';
 import { actions, useStore } from '../store';
-import { dueLabel, fmt12, fmtMinutes, prettyDate } from '../lib/dates';
+import { dueLabel, fmt12, fmtMinutes, hhmmToMin, minToHHMM, prettyDate } from '../lib/dates';
 import { IMPORTANT_THRESHOLD, QUADRANT_META, TYPE_META, URGENT_DAYS, nodeRadius, priorityColor, quadrantOf, score } from '../lib/scoring';
 
 interface Node {
@@ -15,6 +15,13 @@ interface Cluster {
   x: number;
   y: number;
   items: Node[];
+}
+/** A time-blocking event, drawn as a full-height vertical band across its time window. */
+interface EventBar {
+  a: Assignment;
+  s: Scores;
+  xL: number; // left pixel (window end — nearer the deadline)
+  xR: number; // right pixel (window start)
 }
 type View = { x0: number; x1: number; y0: number; y1: number };
 
@@ -117,9 +124,22 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
   const sx = (d: number) => M.l + ((clamp(d, 0, maxDays) - vx0) / (vx1 - vx0 || 1)) * iw;
   const sy = (v: number) => M.t + (1 - (v - vy0) / (vy1 - vy0 || 1)) * ih;
 
-  const { singles, pies } = useMemo(() => {
-    const nodes: Node[] = assignments
-      .filter((a) => showCompleted || !a.completed)
+  const { singles, pies, eventBars } = useMemo(() => {
+    const visible = assignments.filter((a) => showCompleted || !a.completed);
+    // Timed events become vertical bars; everything else (incl. timeless events) is a dot/diamond.
+    const isTimedEvent = (a: Assignment) => a.type === 'event' && !!a.dueTime;
+    const eventBars: EventBar[] = visible
+      .filter(isTimedEvent)
+      .map((a) => {
+        const s = score(a, today, daily, now);
+        const startDays = s.dd; // days until the event starts
+        const endDays = startDays - a.estimatedMinutes / 1440; // nearer the deadline
+        const x0 = sx(startDays);
+        const x1 = sx(endDays);
+        return { a, s, xL: Math.min(x0, x1), xR: Math.max(x0, x1) };
+      });
+    const nodes: Node[] = visible
+      .filter((a) => !isTimedEvent(a))
       .map((a) => {
         const s = score(a, today, daily, now);
         return { a, s, x: sx(s.dd), y: sy(s.Ieff) };
@@ -142,7 +162,7 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
       }
     });
     singles.sort((p, q) => p.s.P - q.s.P); // highest priority drawn on top
-    return { singles, pies };
+    return { singles, pies, eventBars };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assignments, today, now, daily, maxDays, showCompleted, W, H, vx0, vx1, vy0, vy1]);
 
@@ -250,20 +270,38 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
   };
 
   // Shared tooltip body — used by the dot hover and the picker-row hover.
-  const tipBody = (n: Node) => (
-    <>
-      <b>{n.a.title}</b>
-      <span>
-        {TYPE_META[n.a.type].label} · due {prettyDate(n.a.dueDate)}{n.a.dueTime ? ` at ${fmt12(n.a.dueTime)}` : ''} ({dueLabel(n.s.d)})
-      </span>
-      <span>
-        {fmtMinutes(n.s.remaining)} left of {fmtMinutes(n.a.estimatedMinutes)}
-      </span>
-      <span className="tip-scores">
-        I {n.s.Ieff.toFixed(1)} · U {n.s.U.toFixed(1)} · P {n.s.P.toFixed(1)} · {QUADRANT_META[quadrantOf(n.s.Ieff, n.s.dd)].label}
-      </span>
-    </>
-  );
+  const tipBody = (n: Node) => {
+    if (n.a.type === 'event') {
+      const end = n.a.dueTime ? minToHHMM(hhmmToMin(n.a.dueTime) + n.a.estimatedMinutes) : null;
+      return (
+        <>
+          <b>{n.a.title}</b>
+          <span>
+            Event · {prettyDate(n.a.dueDate)} ({dueLabel(n.s.d)})
+          </span>
+          <span>
+            {n.a.dueTime ? `${fmt12(n.a.dueTime)} – ${fmt12(end!)} · blocks ${fmtMinutes(n.a.estimatedMinutes)}` : 'No start time — add one to block your plan'}
+          </span>
+        </>
+      );
+    }
+    return (
+      <>
+        <b>{n.a.title}</b>
+        <span>
+          {TYPE_META[n.a.type].label} · due {prettyDate(n.a.dueDate)}{n.a.dueTime ? ` at ${fmt12(n.a.dueTime)}` : ''} ({dueLabel(n.s.d)})
+        </span>
+        {n.a.type !== 'task' && (
+          <span>
+            {fmtMinutes(n.s.remaining)} left of {fmtMinutes(n.a.estimatedMinutes)}
+          </span>
+        )}
+        <span className="tip-scores">
+          I {n.s.Ieff.toFixed(1)} · U {n.s.U.toFixed(1)} · P {n.s.P.toFixed(1)} · {QUADRANT_META[quadrantOf(n.s.Ieff, n.s.dd)].label}
+        </span>
+      </>
+    );
+  };
 
   const pickerLeft = picker ? Math.min(picker.x + 16, W - 250) : 0;
   const pickerTop = picker ? Math.min(picker.y, H - 200) : 0;
@@ -320,10 +358,38 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
           {inX(URGENT_DAYS) && <line x1={qx} x2={qx} y1={M.t} y2={H - M.b} className="qline" />}
           {inY(IMPORTANT_THRESHOLD) && <line x1={M.l} x2={W - M.r} y1={qy} y2={qy} className="qline" />}
 
+          {eventBars.map((e) => {
+            const mid = (e.xL + e.xR) / 2;
+            const bw = Math.max(e.xR - e.xL, 4);
+            const bx = mid - bw / 2;
+            const isHot = e.a.id === hoverId;
+            const bn: Node = { a: e.a, s: e.s, x: mid, y: M.t + ih / 2 };
+            return (
+              <g
+                key={e.a.id}
+                className={`evt-bar ${e.a.completed ? 'node-done' : ''} ${isHot ? 'is-hot' : ''}`}
+                role="button"
+                tabIndex={0}
+                aria-label={`${e.a.title}, event, ${e.a.dueTime ? fmt12(e.a.dueTime) : ''} for ${fmtMinutes(e.a.estimatedMinutes)}`}
+                onClick={() => (touch ? (setHover({ n: bn, px: mid, py: M.t + 40 }), actions.hover(e.a.id)) : onEdit(e.a.id))}
+                onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onEdit(e.a.id); } }}
+                onMouseEnter={() => { if (!touch) { setHover({ n: bn, px: mid, py: M.t + 40 }); actions.hover(e.a.id); } }}
+                onMouseLeave={() => { if (!touch) { setHover(null); actions.hover(null); } }}
+                onFocus={() => { setHover({ n: bn, px: mid, py: M.t + 40 }); actions.hover(e.a.id); }}
+                onBlur={() => { if (!touch) { setHover(null); actions.hover(null); } }}
+              >
+                <rect x={bx} y={M.t} width={bw} height={ih} className="evt-bar-fill" />
+                <text x={mid} y={M.t + 8} transform={`rotate(90 ${mid} ${M.t + 8})`} className="evt-bar-label">
+                  {e.a.title}
+                </text>
+              </g>
+            );
+          })}
+
           {(hoverId ? [...singles].sort((p, q) => Number(p.a.id === hoverId) - Number(q.a.id === hoverId)) : singles).map((n) => {
             const r = nodeRadius(n.a.estimatedMinutes);
             const isHot = n.a.id === hoverId;
-            const isEvent = n.a.type === 'event';
+            const isDiamond = n.a.type === 'task' || n.a.type === 'event'; // 0-time markers
             const label = `${n.a.title}, ${TYPE_META[n.a.type].short.toLowerCase()}, ${n.s.d < 0 ? `overdue by ${-n.s.d} days` : `due in ${n.s.d} days`}, priority ${n.s.P.toFixed(1)}`;
             return (
               <g
@@ -346,7 +412,7 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
               >
                 {isHot && <circle cx={n.x} cy={n.y} r={Math.max(r, 7) + 6} className="node-halo" />}
                 <circle cx={n.x} cy={n.y} r={Math.max(r + 6, 12)} fill="transparent" />
-                {isEvent ? (
+                {isDiamond ? (
                   <path
                     d={diamond(n.x, n.y, r * 1.2)}
                     style={{ fill: n.a.completed ? 'transparent' : 'var(--sky)' }}
