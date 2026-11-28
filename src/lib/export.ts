@@ -52,6 +52,20 @@ export function toTXT(assignments: Assignment[], settings: Settings, today: stri
 
 export const toJSON = (state: PersistedState) => JSON.stringify(state, null, 2);
 
+/** All data as one copy-pasteable save code (base64 of the JSON backup). UTF-8 safe. */
+export const toCode = (state: PersistedState): string => btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+
+/** Decode a save code back to its JSON text, or null if it isn't a valid code. */
+export const parseCode = (code: string): string | null => {
+  try {
+    const json = decodeURIComponent(escape(atob(code.trim().replace(/\s+/g, ''))));
+    JSON.parse(json); // validate it's JSON before handing back
+    return json;
+  } catch {
+    return null;
+  }
+};
+
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** Light, print-ready page of the daily plan (used where window.print is unavailable). */

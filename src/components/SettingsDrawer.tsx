@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { actions, getState, useStore } from '../store';
 import { downloadFile, hasCloud, migrate } from '../lib/platform';
-import { toJSON } from '../lib/export';
+import { parseCode, toCode, toJSON } from '../lib/export';
 import { THEMES } from '../lib/themes';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
@@ -9,10 +9,37 @@ import { Modal } from './EditModal';
 export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const settings = useStore((s) => s.settings);
   const today = useStore((s) => s.today);
+  const assignments = useStore((s) => s.assignments);
   const hasSamples = useStore((s) => s.assignments.some((a) => a.id.startsWith('sample-')));
   const [confirmClear, setConfirmClear] = useState(false);
   const [restore, setRestore] = useState<{ msg: string; data?: ReturnType<typeof migrate> } | null>(null);
+  const [pasteCode, setPasteCode] = useState('');
+  const [copied, setCopied] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+
+  // Recompute whenever the data changes so the code always reflects the latest.
+  void assignments;
+  const code = toCode(actions.snapshot());
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      actions.toast('Could not copy — select the code and copy it manually.');
+    }
+  };
+
+  const restoreFromCode = () => {
+    const json = parseCode(pasteCode);
+    const data = json ? migrate(JSON.parse(json)) : null;
+    if (!data) {
+      setRestore({ msg: 'That save code is not valid.' });
+      return;
+    }
+    setRestore({ msg: `Replace your current data with ${data.assignments.length} assignments from this code?`, data });
+  };
 
   const num = (k: 'dailyStudyMinutes' | 'blockMinutes' | 'breakMinutes' | 'matrixMaxDays', lo: number, hi: number) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const v = e.target.valueAsNumber;
@@ -129,6 +156,20 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 Remove sample assignments
               </button>
             )}
+          </div>
+
+          <div className="code-backup">
+            <label htmlFor="save-code">Save code</label>
+            <p className="dim small">Copy this and keep it somewhere (a note or doc). Paste it back anytime to restore everything — handy when the app can't save on its own, like an HTML file opened on a Chromebook.</p>
+            <textarea id="save-code" className="code-box" readOnly rows={3} value={code} onFocus={(e) => e.currentTarget.select()} aria-label="Your save code" />
+            <div className="btn-row">
+              <button className="btn" onClick={copyCode}>{copied ? 'Copied ✓' : 'Copy save code'}</button>
+            </div>
+            <label htmlFor="load-code">Restore from a code</label>
+            <textarea id="load-code" className="code-box" rows={3} value={pasteCode} placeholder="Paste a save code here…" onChange={(e) => setPasteCode(e.target.value)} aria-label="Paste a save code to restore" />
+            <div className="btn-row">
+              <button className="btn" disabled={!pasteCode.trim()} onClick={restoreFromCode}>Restore from code</button>
+            </div>
           </div>
           {restore && (
             <div className="confirm">
