@@ -55,3 +55,52 @@ drop trigger if exists user_state_touch on public.user_state;
 create trigger user_state_touch
   before update on public.user_state
   for each row execute function public.touch_updated_at();
+
+
+-- ────────────────────────────────────────────────────────────────────────────
+-- Cross-device sync (no sign-in): one row per secret "sync code". Anyone with
+-- the code can read/write that row, so codes must be long and random.
+create table if not exists public.sync_states (
+  code       text primary key,
+  data       jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.sync_states enable row level security;
+drop policy if exists "sync select" on public.sync_states;
+create policy "sync select" on public.sync_states for select using (true);
+drop policy if exists "sync insert" on public.sync_states;
+create policy "sync insert" on public.sync_states for insert with check (true);
+drop policy if exists "sync update" on public.sync_states;
+create policy "sync update" on public.sync_states for update using (true) with check (true);
+
+-- ────────────────────────────────────────────────────────────────────────────
+-- Presence: one row per open app, refreshed by a periodic heartbeat. No select
+-- policy — the rows are only ever counted inside get_stats() below.
+create table if not exists public.presence (
+  session_id uuid primary key,
+  seen_at    timestamptz not null default now()
+);
+alter table public.presence enable row level security;
+drop policy if exists "presence insert" on public.presence;
+create policy "presence insert" on public.presence for insert with check (true);
+drop policy if exists "presence update" on public.presence;
+create policy "presence update" on public.presence for update using (true) with check (true);
+
+-- Aggregate community stats. SECURITY DEFINER so it can count across all rows,
+-- but it returns ONLY counts — never any user's data.
+create or replace function public.get_stats()
+returns json language sql security definer set search_path = public as $$
+  select json_build_object(
+    'users',
+      (select count(*) from public.user_state)
+      + (select count(*) from public.sync_states),
+    'assignments',
+      coalesce((select sum(jsonb_array_length(state->'assignments')) from public.user_state
+                where jsonb_typeof(state->'assignments') = 'array'), 0)
+      + coalesce((select sum(jsonb_array_length(data->'assignments')) from public.sync_states
+                where jsonb_typeof(data->'assignments') = 'array'), 0),
+    'online',
+      (select count(*) from public.presence where seen_at > now() - interval '45 seconds')
+  );
+$$;
+grant execute on function public.get_stats() to anon, authenticated;

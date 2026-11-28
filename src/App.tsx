@@ -16,6 +16,7 @@ import { DailyPlan } from './components/DailyPlan';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { DueSoon } from './components/DueSoon';
 import { maybeNotifyDueSoon } from './lib/notify';
+import { heartbeat } from './lib/sync';
 
 type Win = 'matrix' | 'plan';
 
@@ -137,6 +138,14 @@ export function App() {
   }, []);
 
   // Keyboard shortcuts
+  // Presence: let the server know this app is open (drives the "online now" count).
+  // Aggregate-only — just a random session id + timestamp, no personal data.
+  useEffect(() => {
+    void heartbeat();
+    const t = setInterval(() => void heartbeat(), 25_000);
+    return () => clearInterval(t);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;

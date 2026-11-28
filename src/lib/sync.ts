@@ -71,6 +71,46 @@ export async function cloudPull(code: string): Promise<PersistedState | null> {
   return rows?.[0]?.data ?? null;
 }
 
+// ── Community stats + presence ────────────────────────────────────────────────
+// Aggregate, privacy-safe: a server function returns only COUNTS across everyone
+// (never anyone's data), and presence is a random session id + timestamp.
+
+export interface AppStats {
+  users: number;
+  assignments: number;
+  online: number;
+}
+
+let sessionId = '';
+const session = () => (sessionId ||= crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+/** Mark this device as online (called periodically while the app is open). */
+export async function heartbeat(): Promise<void> {
+  if (!syncConfigured()) return;
+  try {
+    await fetch(`${SYNC_URL}/rest/v1/presence?on_conflict=session_id`, {
+      method: 'POST',
+      headers: headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify({ session_id: session(), seen_at: new Date().toISOString() }),
+    });
+  } catch {
+    /* best-effort; ignore */
+  }
+}
+
+/** Aggregate community counts — just numbers, no one's data. Null if unavailable. */
+export async function getStats(): Promise<AppStats | null> {
+  if (!syncConfigured()) return null;
+  try {
+    const res = await fetch(`${SYNC_URL}/rest/v1/rpc/get_stats`, { method: 'POST', headers: headers(), body: '{}' });
+    if (!res.ok) return null;
+    const s = (await res.json()) as Partial<AppStats>;
+    return { users: Number(s?.users) || 0, assignments: Number(s?.assignments) || 0, online: Number(s?.online) || 0 };
+  } catch {
+    return null;
+  }
+}
+
 async function friendlyError(res: Response): Promise<string> {
   if (res.status === 404 || res.status === 400) return 'Sync table not set up yet — run the one-time SQL in Supabase (see setup).';
   if (res.status === 401 || res.status === 403) return 'The cloud rejected the request — check the sync table policies.';
