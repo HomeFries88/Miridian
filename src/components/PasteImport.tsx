@@ -5,6 +5,8 @@ import { addDays } from '../lib/dates';
 import { TYPE_META } from '../lib/scoring';
 import { guessType } from '../lib/gcal';
 import { DurationCell, DurationControls } from './DurationSlider';
+import { RecurrenceControls } from './RecurrenceControls';
+import { NO_RECUR, expandCand, type RecurValue } from '../lib/recurrence';
 import type { AssignmentType } from '../types';
 
 const TYPES = Object.keys(TYPE_META) as AssignmentType[];
@@ -28,6 +30,7 @@ export function PasteButton() {
   const [dur, setDur] = useState(30);
   const [durMode, setDurMode] = useState<'all' | 'each'>('all');
   const [durations, setDurations] = useState<Record<string, number>>({});
+  const [recur, setRecur] = useState<RecurValue>(NO_RECUR);
 
   const imported = new Set(existing.map((a) => a.sourceId).filter(Boolean) as string[]);
 
@@ -89,7 +92,8 @@ export function PasteButton() {
           type: types[a.sourceId] ?? guessType(title),
           estimatedMinutes: durMode === 'each' ? durations[a.sourceId] ?? dur : dur,
         };
-      });
+      })
+      .flatMap((c) => expandCand(c, recur));
     if (chosen.length) actions.importPasted(chosen);
     close();
   };
@@ -164,6 +168,7 @@ export function PasteButton() {
                         value={dur}
                         onChange={setDur}
                       />
+                      <RecurrenceControls value={recur} onChange={setRecur} idPrefix="paste" label="Repeat each" />
                       <ul className="cal-list">
                         {list.map((a) => {
                           const already = imported.has(a.sourceId);

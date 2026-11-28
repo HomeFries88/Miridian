@@ -5,6 +5,8 @@ import { gmailConnectConfigured } from '../lib/googleAuth';
 import { addDays } from '../lib/dates';
 import { TYPE_META } from '../lib/scoring';
 import { DurationCell, DurationControls } from './DurationSlider';
+import { RecurrenceControls } from './RecurrenceControls';
+import { NO_RECUR, expandCand, type RecurValue } from '../lib/recurrence';
 import type { AssignmentType } from '../types';
 
 const TYPES = Object.keys(TYPE_META) as AssignmentType[];
@@ -32,6 +34,7 @@ export function EmailButton() {
   const [durMode, setDurMode] = useState<'all' | 'each'>('all');
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [count, setCount] = useState(10); // how many newest emails to pull per inbox
+  const [recur, setRecur] = useState<RecurValue>(NO_RECUR);
   const reqId = useRef(0);
 
   const imported = new Set(existing.map((a) => a.sourceId).filter(Boolean) as string[]);
@@ -80,7 +83,8 @@ export function EmailButton() {
   const doImport = () => {
     const chosen = selectable
       .filter((c) => picked[c.sourceId])
-      .map((c) => ({ sourceId: c.sourceId, title: c.title, dueDate: due, type: types[c.sourceId] ?? c.type, estimatedMinutes: durMode === 'each' ? durations[c.sourceId] ?? dur : dur }));
+      .map((c) => ({ sourceId: c.sourceId, title: c.title, dueDate: due, type: types[c.sourceId] ?? c.type, estimatedMinutes: durMode === 'each' ? durations[c.sourceId] ?? dur : dur }))
+      .flatMap((c) => expandCand(c, recur));
     if (chosen.length) actions.importEmails(chosen);
     setOpen(false);
   };
@@ -163,6 +167,7 @@ export function EmailButton() {
                     value={dur}
                     onChange={setDur}
                   />
+                  <RecurrenceControls value={recur} onChange={setRecur} idPrefix="eml" label="Repeat each" />
                   <ul className="cal-list">
                     {cands.map((c) => {
                       const already = imported.has(c.sourceId);

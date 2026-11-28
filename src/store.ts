@@ -108,7 +108,7 @@ state = syncPlan(state);
 let toastSeq = 0;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-type ImportCand = { sourceId: string; title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number };
+type ImportCand = { sourceId: string; title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; recurrenceId?: string };
 
 /** Add imported items as assignments, skipping any whose sourceId is already present. */
 function commitImported(cands: ImportCand[], sourceLabel: string, noun: string): number {
@@ -126,6 +126,7 @@ function commitImported(cands: ImportCand[], sourceLabel: string, noun: string):
       completed: false,
       createdAt: new Date().toISOString(),
       sourceId: c.sourceId,
+      recurrenceId: c.recurrenceId,
     }));
   if (!toAdd.length) {
     actions.toast(`Nothing new to import — those ${noun}s are already in your list.`);
@@ -156,6 +157,23 @@ export const actions = {
   add(input: { title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number }) {
     const a: Assignment = { id: uid(), ...input, minutesLogged: 0, completed: false, createdAt: new Date().toISOString() };
     set(syncPlan({ ...state, assignments: [...state.assignments, a] }));
+  },
+  /** Add several assignments at once (e.g. the occurrences of a recurring entry). */
+  addMany(inputs: Array<{ title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; recurrenceId?: string }>) {
+    if (!inputs.length) return;
+    const now = new Date().toISOString();
+    const toAdd: Assignment[] = inputs.map((i) => ({ id: uid(), ...i, minutesLogged: 0, completed: false, createdAt: now }));
+    set(syncPlan({ ...state, assignments: [...state.assignments, ...toAdd] }));
+  },
+  /** Delete every occurrence sharing a recurrenceId (with undo). */
+  removeSeries(recurrenceId: string) {
+    const members = state.assignments.filter((a) => a.recurrenceId === recurrenceId);
+    if (!members.length) return;
+    const assignments = state.assignments.filter((a) => a.recurrenceId !== recurrenceId);
+    set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
+    actions.toast(`Deleted ${members.length} occurrences`, () => {
+      set(syncPlan({ ...state, assignments: [...state.assignments, ...members], toast: undefined }, !!state.plan?.locked));
+    }, 6000);
   },
   update(id: string, patch: Partial<Assignment>) {
     const assignments = state.assignments.map((a) => (a.id === id ? { ...a, ...patch } : a));

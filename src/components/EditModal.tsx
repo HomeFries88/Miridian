@@ -55,6 +55,7 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
 
 export function EditModal({ id, onClose }: { id: string; onClose: () => void }) {
   const a = useStore((s) => s.assignments.find((x) => x.id === id));
+  const seriesCount = useStore((s) => (a?.recurrenceId ? s.assignments.filter((x) => x.recurrenceId === a.recurrenceId).length : 0));
   const [v, setV] = useState<FormValues | null>(
     a ? { title: a.title, dueDate: a.dueDate, dueTime: a.dueTime ?? '', type: a.type, estimatedMinutes: a.estimatedMinutes } : null,
   );
@@ -85,10 +86,18 @@ export function EditModal({ id, onClose }: { id: string; onClose: () => void }) 
         />
         <ScorePreview v={v} />
         {err && <p className="err" role="alert">{err}</p>}
+        {a.recurrenceId && seriesCount > 1 && (
+          <p className="dim small" style={{ margin: 0 }}>Part of a repeating series of {seriesCount}. Editing here changes only this one.</p>
+        )}
         <div className="modal-actions">
           <button type="button" className="btn danger" onClick={() => { actions.remove(a.id); onClose(); }}>
             Delete
           </button>
+          {a.recurrenceId && seriesCount > 1 && (
+            <button type="button" className="btn danger" onClick={() => { actions.removeSeries(a.recurrenceId!); onClose(); }} title="Delete every occurrence in this series">
+              Delete all {seriesCount}
+            </button>
+          )}
           <span className="grow" />
           <button type="button" className="btn" onClick={() => { actions.toggleComplete(a.id); onClose(); }}>
             {a.completed ? 'Mark active' : 'Mark complete'}

@@ -3,6 +3,8 @@ import { actions, useStore } from '../store';
 import { fetchCalendarCandidates, CalendarError, type CalCandidate } from '../lib/gcal';
 import { TYPE_META } from '../lib/scoring';
 import { DurationCell, DurationControls } from './DurationSlider';
+import { RecurrenceControls } from './RecurrenceControls';
+import { NO_RECUR, expandCand, type RecurValue } from '../lib/recurrence';
 import type { AssignmentType } from '../types';
 
 const TYPES = Object.keys(TYPE_META) as AssignmentType[];
@@ -21,6 +23,7 @@ export function CalendarButton() {
   const [dur, setDur] = useState(60);
   const [durMode, setDurMode] = useState<'all' | 'each'>('all');
   const [durations, setDurations] = useState<Record<string, number>>({});
+  const [recur, setRecur] = useState<RecurValue>(NO_RECUR);
   const triggeredOpen = useRef(false);
 
   const imported = new Set(existing.map((a) => a.sourceId).filter(Boolean) as string[]);
@@ -99,7 +102,8 @@ export function CalendarButton() {
           type,
           estimatedMinutes: isEvent ? c.estimatedMinutes : durMode === 'each' ? durations[c.sourceId] ?? dur : dur,
         };
-      });
+      })
+      .flatMap((c) => expandCand(c, recur));
     actions.importCalendar(chosen);
     setOpen(false);
   };
@@ -155,6 +159,7 @@ export function CalendarButton() {
                     value={dur}
                     onChange={setDur}
                   />
+                  <RecurrenceControls value={recur} onChange={setRecur} idPrefix="cal" label="Repeat each" />
                   <ul className="cal-list">
                     {cands.map((c) => {
                       const already = imported.has(c.sourceId);

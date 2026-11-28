@@ -12,6 +12,7 @@ export interface Assignment {
   completedAt?: string;
   createdAt: string;
   sourceId?: string; // e.g. 'gcal:<eventId>' — set for imported items, used to avoid duplicates
+  recurrenceId?: string; // shared by all occurrences created from one recurring entry
 }
 
 export interface Settings {

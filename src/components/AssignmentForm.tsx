@@ -3,6 +3,8 @@ import type { AssignmentType } from '../types';
 import { actions, useStore } from '../store';
 import { addDays, daysBetween, fmtMinutes } from '../lib/dates';
 import { QUADRANT_META, TYPE_META, importance, quadrantOf, urgency } from '../lib/scoring';
+import { NO_RECUR, recurDates, seriesId, type RecurValue } from '../lib/recurrence';
+import { RecurrenceControls } from './RecurrenceControls';
 
 export interface FormValues {
   title: string;
@@ -111,6 +113,7 @@ export const AssignmentForm = forwardRef<HTMLInputElement>(function AssignmentFo
   const today = useStore((s) => s.today);
   const blank = (): FormValues => ({ title: '', dueDate: addDays(today, 3), dueTime: '', type: 'daily', estimatedMinutes: 30 });
   const [v, setV] = useState<FormValues>(blank);
+  const [recur, setRecur] = useState<RecurValue>(NO_RECUR);
   const [err, setErr] = useState<string | null>(null);
 
   const submit = (e: React.FormEvent) => {
@@ -120,19 +123,31 @@ export const AssignmentForm = forwardRef<HTMLInputElement>(function AssignmentFo
       setErr(problem);
       return;
     }
-    actions.add({ ...v, title: v.title.trim(), dueTime: v.dueTime || undefined });
-    actions.toast(`Added “${v.title.trim()}”`);
+    const title = v.title.trim();
+    const base = { title, dueTime: v.dueTime || undefined, type: v.type, estimatedMinutes: v.estimatedMinutes };
+    const dates = recurDates(v.dueDate, recur.freq, recur.count);
+    if (dates.length > 1) {
+      const rid = seriesId();
+      actions.addMany(dates.map((dueDate) => ({ ...base, dueDate, recurrenceId: rid })));
+      actions.toast(`Added ${dates.length} × “${title}”`);
+    } else {
+      actions.add({ ...base, dueDate: v.dueDate });
+      actions.toast(`Added “${title}”`);
+    }
     setV({ ...blank(), type: v.type, dueDate: v.dueDate });
     setErr(null);
     (titleRef as React.RefObject<HTMLInputElement>)?.current?.focus();
   };
 
+  const count = recurDates(v.dueDate, recur.freq, recur.count).length;
+
   return (
     <form className="form" onSubmit={submit} noValidate>
       <FormFields v={v} onChange={(nv) => { setV(nv); setErr(null); }} idPrefix="new" titleRef={titleRef} />
+      <RecurrenceControls value={recur} onChange={setRecur} idPrefix="new" />
       <ScorePreview v={v} />
       {err && <p className="err" role="alert">{err}</p>}
-      <button type="submit" className="btn primary wide">+ Add assignment</button>
+      <button type="submit" className="btn primary wide">{count > 1 ? `+ Add ${count} occurrences` : '+ Add assignment'}</button>
     </form>
   );
 });
