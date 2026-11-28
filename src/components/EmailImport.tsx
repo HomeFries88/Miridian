@@ -83,7 +83,10 @@ export function EmailButton() {
   const doImport = () => {
     const chosen = selectable
       .filter((c) => picked[c.sourceId])
-      .map((c) => ({ sourceId: c.sourceId, title: c.title, dueDate: due, type: types[c.sourceId] ?? c.type, estimatedMinutes: durMode === 'each' ? durations[c.sourceId] ?? dur : dur }))
+      .map((c) => {
+        const type = types[c.sourceId] ?? c.type;
+        return { sourceId: c.sourceId, title: c.title, dueDate: due, type, estimatedMinutes: type === 'task' ? 0 : durMode === 'each' ? durations[c.sourceId] ?? dur : dur };
+      })
       .flatMap((c) => expandCand(c, recur));
     if (chosen.length) actions.importEmails(chosen);
     setOpen(false);
@@ -189,7 +192,7 @@ export function EmailButton() {
                             </span>
                             {c.snippet && <span className="cal-snip">{c.snippet}</span>}
                           </div>
-                          {durMode === 'each' && (
+                          {durMode === 'each' && (types[c.sourceId] ?? c.type) !== 'task' && (
                             <DurationCell value={durations[c.sourceId] ?? dur} onChange={(v) => setDurations((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
                           )}
                           <select

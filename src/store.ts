@@ -154,12 +154,12 @@ export const actions = {
     if (state.hoverId === id) return;
     set({ ...state, hoverId: id }, { persist: false });
   },
-  add(input: { title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number }) {
+  add(input: { title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number }) {
     const a: Assignment = { id: uid(), ...input, minutesLogged: 0, completed: false, createdAt: new Date().toISOString() };
     set(syncPlan({ ...state, assignments: [...state.assignments, a] }));
   },
   /** Add several assignments at once (e.g. the occurrences of a recurring entry). */
-  addMany(inputs: Array<{ title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; recurrenceId?: string }>) {
+  addMany(inputs: Array<{ title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number; recurrenceId?: string }>) {
     if (!inputs.length) return;
     const now = new Date().toISOString();
     const toAdd: Assignment[] = inputs.map((i) => ({ id: uid(), ...i, minutesLogged: 0, completed: false, createdAt: now }));

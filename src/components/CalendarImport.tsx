@@ -92,15 +92,16 @@ export function CalendarButton() {
       .map((c) => {
         const type = types[c.sourceId] ?? c.type;
         const isEvent = type === 'event';
+        const isTask = type === 'task';
         // A blocking event keeps its real start time + length so the plan can
-        // schedule around it; a study-type import uses the estimate slider.
+        // schedule around it; a task takes 0 time; a study-type import uses the slider.
         return {
           sourceId: c.sourceId,
           title: c.title,
           dueDate: c.dueDate,
           dueTime: isEvent ? c.startTime : undefined,
           type,
-          estimatedMinutes: isEvent ? c.estimatedMinutes : durMode === 'each' ? durations[c.sourceId] ?? dur : dur,
+          estimatedMinutes: isTask ? 0 : isEvent ? c.estimatedMinutes : durMode === 'each' ? durations[c.sourceId] ?? dur : dur,
         };
       })
       .flatMap((c) => expandCand(c, recur));
@@ -177,7 +178,7 @@ export function CalendarButton() {
                             <span className="cal-title">{c.title}</span>
                             <span className="dim small">{c.when}{already ? ' · already imported' : ''}</span>
                           </div>
-                          {durMode === 'each' && (
+                          {durMode === 'each' && (types[c.sourceId] ?? c.type) !== 'task' && (types[c.sourceId] ?? c.type) !== 'event' && (
                             <DurationCell value={durations[c.sourceId] ?? dur} onChange={(v) => setDurations((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
                           )}
                           <select

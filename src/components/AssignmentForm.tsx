@@ -2,7 +2,7 @@ import { forwardRef, useState } from 'react';
 import type { AssignmentType } from '../types';
 import { actions, useStore } from '../store';
 import { addDays, daysBetween, fmtMinutes } from '../lib/dates';
-import { QUADRANT_META, TYPE_META, importance, quadrantOf, urgency } from '../lib/scoring';
+import { IMPORTANCE_LEVELS, QUADRANT_META, TYPE_META, importance, quadrantOf, urgency } from '../lib/scoring';
 import { NO_RECUR, recurDates, seriesId, type RecurValue } from '../lib/recurrence';
 import { RecurrenceControls } from './RecurrenceControls';
 
@@ -12,23 +12,27 @@ export interface FormValues {
   dueTime: string; // '' = none (deadline is end of the due day)
   type: AssignmentType;
   estimatedMinutes: number;
+  importanceBoost: number;
 }
 
 export function validate(v: FormValues): string | null {
   if (!v.title.trim()) return 'Title is required';
   if (v.title.length > 120) return 'Title is too long (max 120)';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v.dueDate)) return 'Pick a due date';
-  if (!(v.estimatedMinutes >= 5 && v.estimatedMinutes <= 1200)) return 'Duration must be 5–1200 minutes';
+  // Tasks take 0 time, so the duration doesn't apply to them.
+  if (v.type !== 'task' && !(v.estimatedMinutes >= 5 && v.estimatedMinutes <= 1200)) return 'Duration must be 5–1200 minutes';
   return null;
 }
 
 export function ScorePreview({ v }: { v: FormValues }) {
   const today = useStore((s) => s.today);
   const daily = useStore((s) => s.settings.dailyStudyMinutes);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v.dueDate) || !(v.estimatedMinutes > 0)) return <p className="preview">&gt; awaiting input_</p>;
+  const isTask = v.type === 'task';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v.dueDate) || (!isTask && !(v.estimatedMinutes > 0))) return <p className="preview">&gt; awaiting input_</p>;
+  const est = isTask ? 0 : v.estimatedMinutes;
   const d = daysBetween(today, v.dueDate);
-  const I = importance(v.type, v.estimatedMinutes);
-  const U = urgency(d, v.estimatedMinutes, daily);
+  const I = importance(v.type, est, v.importanceBoost);
+  const U = urgency(d, est, daily);
   return (
     <p className="preview" aria-live="polite">
       &gt; I {I.toFixed(1)} · U {U.toFixed(1)} → <b>{QUADRANT_META[quadrantOf(I, d)].label}</b>
@@ -39,6 +43,7 @@ export function ScorePreview({ v }: { v: FormValues }) {
 export function FormFields(props: { v: FormValues; onChange: (v: FormValues) => void; idPrefix: string; titleRef?: React.Ref<HTMLInputElement> }) {
   const { v, onChange, idPrefix } = props;
   const isEvent = v.type === 'event';
+  const isTask = v.type === 'task';
   return (
     <>
       <label htmlFor={`${idPrefix}-title`}>{isEvent ? 'Event name' : 'Assignment title'}</label>
@@ -71,47 +76,68 @@ export function FormFields(props: { v: FormValues; onChange: (v: FormValues) => 
         </div>
       </div>
       <label htmlFor={`${idPrefix}-type`}>Type</label>
-      <select id={`${idPrefix}-type`} value={v.type} onChange={(e) => onChange({ ...v, type: e.target.value as AssignmentType })}>
+      <select
+        id={`${idPrefix}-type`}
+        value={v.type}
+        onChange={(e) => {
+          const type = e.target.value as AssignmentType;
+          // Tasks carry no duration; restore a sensible default when leaving the task type.
+          const estimatedMinutes = type === 'task' ? 0 : v.estimatedMinutes > 0 ? v.estimatedMinutes : 30;
+          onChange({ ...v, type, estimatedMinutes });
+        }}
+      >
         {(Object.keys(TYPE_META) as AssignmentType[]).map((t) => (
           <option key={t} value={t}>
             {TYPE_META[t].label}
           </option>
         ))}
       </select>
-      <label htmlFor={`${idPrefix}-est`}>
-        {isEvent ? 'Length' : 'Estimated duration'} <span className="est-val">{Number.isFinite(v.estimatedMinutes) && v.estimatedMinutes > 0 ? fmtMinutes(v.estimatedMinutes) : '—'}</span>
-      </label>
-      <div className="est-row">
-        <input
-          className="est-slider"
-          type="range"
-          min={5}
-          max={480}
-          step={5}
-          value={Number.isFinite(v.estimatedMinutes) ? Math.min(Math.max(v.estimatedMinutes, 5), 480) : 30}
-          onChange={(e) => onChange({ ...v, estimatedMinutes: e.target.valueAsNumber })}
-          aria-label="Estimated duration (slider)"
-        />
-        <input
-          id={`${idPrefix}-est`}
-          className="est-num"
-          type="number"
-          min={5}
-          max={1200}
-          step={5}
-          value={Number.isFinite(v.estimatedMinutes) ? v.estimatedMinutes : ''}
-          onChange={(e) => onChange({ ...v, estimatedMinutes: e.target.valueAsNumber })}
-          aria-label="Estimated duration (minutes)"
-        />
-        <span className="dim small">min</span>
-      </div>
+      <label htmlFor={`${idPrefix}-imp`}>Importance</label>
+      <select id={`${idPrefix}-imp`} value={v.importanceBoost} onChange={(e) => onChange({ ...v, importanceBoost: Number(e.target.value) })}>
+        {IMPORTANCE_LEVELS.map((lvl) => (
+          <option key={lvl.label} value={lvl.boost}>
+            {lvl.label}
+          </option>
+        ))}
+      </select>
+      {!isTask && (
+        <>
+          <label htmlFor={`${idPrefix}-est`}>
+            {isEvent ? 'Length' : 'Estimated duration'} <span className="est-val">{Number.isFinite(v.estimatedMinutes) && v.estimatedMinutes > 0 ? fmtMinutes(v.estimatedMinutes) : '—'}</span>
+          </label>
+          <div className="est-row">
+            <input
+              className="est-slider"
+              type="range"
+              min={5}
+              max={480}
+              step={5}
+              value={Number.isFinite(v.estimatedMinutes) ? Math.min(Math.max(v.estimatedMinutes, 5), 480) : 30}
+              onChange={(e) => onChange({ ...v, estimatedMinutes: e.target.valueAsNumber })}
+              aria-label="Estimated duration (slider)"
+            />
+            <input
+              id={`${idPrefix}-est`}
+              className="est-num"
+              type="number"
+              min={5}
+              max={1200}
+              step={5}
+              value={Number.isFinite(v.estimatedMinutes) ? v.estimatedMinutes : ''}
+              onChange={(e) => onChange({ ...v, estimatedMinutes: e.target.valueAsNumber })}
+              aria-label="Estimated duration (minutes)"
+            />
+            <span className="dim small">min</span>
+          </div>
+        </>
+      )}
     </>
   );
 }
 
 export const AssignmentForm = forwardRef<HTMLInputElement>(function AssignmentForm(_props, titleRef) {
   const today = useStore((s) => s.today);
-  const blank = (): FormValues => ({ title: '', dueDate: addDays(today, 3), dueTime: '', type: 'daily', estimatedMinutes: 30 });
+  const blank = (): FormValues => ({ title: '', dueDate: addDays(today, 3), dueTime: '', type: 'daily', estimatedMinutes: 30, importanceBoost: 0 });
   const [v, setV] = useState<FormValues>(blank);
   const [recur, setRecur] = useState<RecurValue>(NO_RECUR);
   const [err, setErr] = useState<string | null>(null);
@@ -124,7 +150,7 @@ export const AssignmentForm = forwardRef<HTMLInputElement>(function AssignmentFo
       return;
     }
     const title = v.title.trim();
-    const base = { title, dueTime: v.dueTime || undefined, type: v.type, estimatedMinutes: v.estimatedMinutes };
+    const base = { title, dueTime: v.dueTime || undefined, type: v.type, estimatedMinutes: v.type === 'task' ? 0 : v.estimatedMinutes, importanceBoost: v.importanceBoost || undefined };
     const dates = recurDates(v.dueDate, recur.freq, recur.count);
     if (dates.length > 1) {
       const rid = seriesId();

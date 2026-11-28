@@ -57,7 +57,7 @@ export function EditModal({ id, onClose }: { id: string; onClose: () => void }) 
   const a = useStore((s) => s.assignments.find((x) => x.id === id));
   const seriesCount = useStore((s) => (a?.recurrenceId ? s.assignments.filter((x) => x.recurrenceId === a.recurrenceId).length : 0));
   const [v, setV] = useState<FormValues | null>(
-    a ? { title: a.title, dueDate: a.dueDate, dueTime: a.dueTime ?? '', type: a.type, estimatedMinutes: a.estimatedMinutes } : null,
+    a ? { title: a.title, dueDate: a.dueDate, dueTime: a.dueTime ?? '', type: a.type, estimatedMinutes: a.estimatedMinutes, importanceBoost: a.importanceBoost ?? 0 } : null,
   );
   const [err, setErr] = useState<string | null>(null);
   if (!a || !v) return null;
@@ -66,7 +66,13 @@ export function EditModal({ id, onClose }: { id: string; onClose: () => void }) 
     e.preventDefault();
     const problem = validate(v);
     if (problem) return setErr(problem);
-    actions.update(a.id, { ...v, title: v.title.trim(), dueTime: v.dueTime || undefined });
+    actions.update(a.id, {
+      ...v,
+      title: v.title.trim(),
+      dueTime: v.dueTime || undefined,
+      estimatedMinutes: v.type === 'task' ? 0 : v.estimatedMinutes,
+      importanceBoost: v.importanceBoost || undefined,
+    });
     onClose();
   };
 

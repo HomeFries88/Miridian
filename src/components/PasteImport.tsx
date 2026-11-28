@@ -85,12 +85,13 @@ export function PasteButton() {
       .filter((a) => picked[a.sourceId])
       .map((a) => {
         const title = (titles[a.sourceId] ?? a.title).trim() || a.title;
+        const type = types[a.sourceId] ?? guessType(title);
         return {
           sourceId: a.sourceId,
           title,
           dueDate: dates[a.sourceId] || batchDate, // undated → the batch default
-          type: types[a.sourceId] ?? guessType(title),
-          estimatedMinutes: durMode === 'each' ? durations[a.sourceId] ?? dur : dur,
+          type,
+          estimatedMinutes: type === 'task' ? 0 : durMode === 'each' ? durations[a.sourceId] ?? dur : dur,
         };
       })
       .flatMap((c) => expandCand(c, recur));
@@ -200,7 +201,7 @@ export function PasteButton() {
                                 onChange={(e) => setDates((d) => ({ ...d, [a.sourceId]: e.target.value }))}
                                 aria-label={`Due date for ${a.title}`}
                               />
-                              {durMode === 'each' && (
+                              {durMode === 'each' && (types[a.sourceId] ?? 'daily') !== 'task' && (
                                 <DurationCell value={durations[a.sourceId] ?? dur} onChange={(v) => setDurations((d) => ({ ...d, [a.sourceId]: v }))} disabled={already} />
                               )}
                               <select

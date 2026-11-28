@@ -23,10 +23,24 @@ export const URGENT_DAYS = 2;
 const TAU = 3; // urgency time constant, days
 const IMPORTANCE_CLIMB = 2; // how much importance can rise as a deadline approaches (matrix only)
 
+/** Manual importance nudge applied on top of the type/size base, for any assignment. */
+export const IMPORTANCE_LEVELS: { label: string; boost: number }[] = [
+  { label: 'Low', boost: -2 },
+  { label: 'Normal', boost: 0 },
+  { label: 'High', boost: 2 },
+  { label: 'Critical', boost: 4 },
+];
+
 export const remainingMinutes = (a: Assignment) => Math.max(a.estimatedMinutes - a.minutesLogged, 0);
 
-export function importance(type: AssignmentType, estimatedMinutes: number): number {
-  return TYPE_META[type].weight + (2 * Math.min(Math.max(estimatedMinutes, 0), 300)) / 300;
+/**
+ * Base importance from type + size, then a manual `boost` the user can set per
+ * item (so a 0-minute task like a note check can be marked more important than
+ * another). Clamped to the 0–10 scale.
+ */
+export function importance(type: AssignmentType, estimatedMinutes: number, boost = 0): number {
+  const base = TYPE_META[type].weight + (2 * Math.min(Math.max(estimatedMinutes, 0), 300)) / 300;
+  return Math.min(Math.max(base + boost, 0), 10);
 }
 
 export function urgency(d: number, remaining: number, dailyStudyMinutes: number): number {
@@ -51,7 +65,7 @@ export function score(a: Assignment, today: string, dailyStudyMinutes: number, n
   // optional per-task due time.
   const dd = nowMs == null ? d : daysUntilDue(a.dueDate, nowMs, a.dueTime);
   const remaining = remainingMinutes(a);
-  const I = importance(a.type, a.estimatedMinutes);
+  const I = importance(a.type, a.estimatedMinutes, a.importanceBoost ?? 0);
   const U = urgency(dd, remaining, dailyStudyMinutes);
   const P = 0.5 * I + 0.5 * U;
   // On the matrix, let importance climb toward a cap as the deadline nears (driven by

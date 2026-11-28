@@ -6,7 +6,8 @@ export interface Assignment {
   dueDate: string; // 'YYYY-MM-DD', local date
   dueTime?: string; // optional 'HH:mm' deadline time; absent = end of the due day
   type: AssignmentType;
-  estimatedMinutes: number;
+  estimatedMinutes: number; // 0 for tasks (no work); the event length for events
+  importanceBoost?: number; // manual importance nudge added to the type/size base (default 0)
   minutesLogged: number;
   completed: boolean;
   completedAt?: string;
