@@ -343,8 +343,8 @@ select {
 .node-halo { fill: none; stroke: var(--white); stroke-width: 2; pointer-events: none; animation: halo-pulse 1.2s ease-in-out infinite; }
 @keyframes halo-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.95; } }
 @media (prefers-reduced-motion: reduce) { .node-halo { animation: none; opacity: 0.85; } }
-.node-done .dot { stroke-dasharray: 3 2; stroke-width: 1.5; opacity: 0.5; }
-.node-done:hover .dot, .node-done:focus-visible .dot { opacity: 0.85; }
+.node-done .dot { stroke-dasharray: none; stroke-width: 1.5; opacity: 0.6; }
+.node-done:hover .dot, .node-done:focus-visible .dot { opacity: 0.9; }
 /* time-blocking event: a full-height vertical band across its time window */
 .evt-bar { cursor: pointer; }
 .evt-bar-fill { fill: var(--signal); fill-opacity: 0.16; stroke: var(--signal); stroke-opacity: 0.7; stroke-width: 1; stroke-dasharray: 4 3; transition: fill-opacity 0.15s; }

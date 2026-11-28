@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "tsx tests/logic.test.ts",
-    "build:single": "node tools/build-artifact.mjs"
+    "build:single": "node tools/build-artifact.mjs",
+    "build:html": "node tools/build-artifact.mjs && cp dist-artifact/index.html dist-artifact/Miridian.html && echo \"\\n✓ dist-artifact/Miridian.html ready — upload it to Drive\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
