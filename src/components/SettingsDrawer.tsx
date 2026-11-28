@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { actions, getState, useStore } from '../store';
 import { downloadFile, hasCloud, migrate } from '../lib/platform';
 import { parseCode, toCode, toJSON } from '../lib/export';
+import { cloudPull, cloudPush, getSyncCode, newSyncCode, setSyncCode, syncConfigured } from '../lib/sync';
 import { THEMES } from '../lib/themes';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
@@ -15,6 +16,9 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [restore, setRestore] = useState<{ msg: string; data?: ReturnType<typeof migrate> } | null>(null);
   const [pasteCode, setPasteCode] = useState('');
   const [copied, setCopied] = useState(false);
+  const [syncCode, setSyncCodeInput] = useState(getSyncCode());
+  const [syncBusy, setSyncBusy] = useState<'' | 'push' | 'pull'>('');
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
   // Recompute whenever the data changes so the code always reflects the latest.
@@ -39,6 +43,47 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
       return;
     }
     setRestore({ msg: `Replace your current data with ${data.assignments.length} assignments from this code?`, data });
+  };
+
+  const updateSyncCode = (code: string) => {
+    setSyncCodeInput(code);
+    setSyncCode(code.trim());
+    setSyncMsg(null);
+  };
+
+  const cloudSave = async () => {
+    const code = syncCode.trim();
+    if (!code) return setSyncMsg('Enter or generate a sync code first.');
+    setSyncBusy('push');
+    setSyncMsg(null);
+    try {
+      await cloudPush(code, actions.snapshot());
+      setSyncMsg('Saved to the cloud ✓');
+    } catch (e) {
+      setSyncMsg((e as Error).message);
+    } finally {
+      setSyncBusy('');
+    }
+  };
+
+  const cloudLoad = async () => {
+    const code = syncCode.trim();
+    if (!code) return setSyncMsg('Enter your sync code first.');
+    setSyncBusy('pull');
+    setSyncMsg(null);
+    try {
+      const raw = await cloudPull(code);
+      const data = raw ? migrate(raw) : null;
+      if (!data) {
+        setSyncMsg('Nothing saved under that code yet.');
+        return;
+      }
+      setRestore({ msg: `Replace your current data with ${data.assignments.length} assignments from the cloud?`, data });
+    } catch (e) {
+      setSyncMsg((e as Error).message);
+    } finally {
+      setSyncBusy('');
+    }
   };
 
   const num = (k: 'dailyStudyMinutes' | 'blockMinutes' | 'breakMinutes' | 'matrixMaxDays', lo: number, hi: number) => (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -140,6 +185,27 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 : 'A once-a-day browser summary when you open Miridian. The “Due soon” bar always shows your overdue & due-today work regardless.'}
           </p>
         </fieldset>
+        {syncConfigured() && (
+          <fieldset>
+            <legend>Sync across devices</legend>
+            <p className="dim small">Use one secret code on each device — Save to the cloud on one, Load on the other. No sign-in, so it works on a school Chromebook.</p>
+            <div className="row2">
+              <div>
+                <label htmlFor="s-synccode">Sync code</label>
+                <input id="s-synccode" value={syncCode} placeholder="pick a secret code" onChange={(e) => updateSyncCode(e.target.value)} autoComplete="off" spellCheck={false} />
+              </div>
+              <div className="sync-gen">
+                <button className="btn" type="button" onClick={() => updateSyncCode(newSyncCode())}>Generate</button>
+              </div>
+            </div>
+            <div className="btn-row">
+              <button className="btn" disabled={!!syncBusy} onClick={cloudSave}>{syncBusy === 'push' ? 'Saving…' : 'Save to cloud'}</button>
+              <button className="btn" disabled={!!syncBusy} onClick={cloudLoad}>{syncBusy === 'pull' ? 'Loading…' : 'Load from cloud'}</button>
+            </div>
+            {syncMsg && <p className="dim small" role="status">{syncMsg}</p>}
+            <p className="dim small">Anyone who knows your code can read or overwrite this data, so keep it private. Loading replaces everything on this device (newest device wins).</p>
+          </fieldset>
+        )}
         <fieldset>
           <legend>Data</legend>
           <p className="dim small">{hasCloud() ? 'Saved privately to your account and in this browser.' : 'Saved in this browser. Make a backup now and then.'}</p>
