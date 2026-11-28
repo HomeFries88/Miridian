@@ -132,11 +132,9 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
       .filter(isTimedEvent)
       .map((a) => {
         const s = score(a, today, daily, now);
-        const startDays = s.dd; // days until the event starts
-        const endDays = startDays - a.estimatedMinutes / 1440; // nearer the deadline
-        const x0 = sx(startDays);
-        const x1 = sx(endDays);
-        return { a, s, xL: Math.min(x0, x1), xR: Math.max(x0, x1) };
+        const startDays = s.dd; // days until the event starts (left edge)
+        const endDays = startDays + a.estimatedMinutes / 1440; // the end is later → more days remaining (right edge)
+        return { a, s, xL: sx(startDays), xR: sx(endDays) };
       });
     const nodes: Node[] = visible
       .filter((a) => !isTimedEvent(a))
@@ -359,9 +357,9 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
           {inY(IMPORTANT_THRESHOLD) && <line x1={M.l} x2={W - M.r} y1={qy} y2={qy} className="qline" />}
 
           {eventBars.map((e) => {
-            const mid = (e.xL + e.xR) / 2;
+            const bx = e.xL; // left edge sits at the start time; the block extends right to the end
             const bw = Math.max(e.xR - e.xL, 4);
-            const bx = mid - bw / 2;
+            const mid = bx + bw / 2;
             const isHot = e.a.id === hoverId;
             const bn: Node = { a: e.a, s: e.s, x: mid, y: M.t + ih / 2 };
             return (

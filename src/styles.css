@@ -180,6 +180,8 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 .email-due { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); margin: 0; }
 .email-due input { width: auto; min-height: 30px; padding: 3px 6px; font-size: 13px; }
 .inbox-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.email-count { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); margin: 0 0 10px; }
+.email-count select { width: auto; min-height: 30px; padding: 3px 24px 3px 8px; font-size: 13px; }
 .inbox-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; font-size: 12px; border: 1px solid var(--cerulean); background: rgb(0 168 232 / 0.08); color: var(--dim); }
 .inbox-chip .x { font-size: 14px; line-height: 1; padding: 0 2px; }
 .inbox-tag { display: inline-block; margin-right: 6px; padding: 0 5px; font-size: 10px; border: 1px solid var(--cerulean); color: var(--sky); border-radius: 2px; }

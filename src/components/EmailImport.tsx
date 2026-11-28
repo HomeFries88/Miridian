@@ -31,6 +31,7 @@ export function EmailButton() {
   const [dur, setDur] = useState(30);
   const [durMode, setDurMode] = useState<'all' | 'each'>('all');
   const [durations, setDurations] = useState<Record<string, number>>({});
+  const [count, setCount] = useState(10); // how many newest emails to pull per inbox
   const reqId = useRef(0);
 
   const imported = new Set(existing.map((a) => a.sourceId).filter(Boolean) as string[]);
@@ -44,7 +45,7 @@ export function EmailButton() {
     const id = ++reqId.current;
     setLoading(true);
     try {
-      const { candidates, failures } = await fetchEmailCandidatesMulti(sources);
+      const { candidates, failures } = await fetchEmailCandidatesMulti(sources, count);
       if (id !== reqId.current) return;
       setCands(candidates);
       setFailures(failures);
@@ -55,7 +56,7 @@ export function EmailButton() {
     } finally {
       if (id === reqId.current) setLoading(false);
     }
-  }, [sources]);
+  }, [sources, count]);
 
   // Reload whenever the modal is open and the set of connected inboxes changes.
   useEffect(() => {
@@ -116,6 +117,18 @@ export function EmailButton() {
               </div>
               {!configured && (
                 <p className="dim small">Connecting inboxes needs <code>VITE_GOOGLE_CLIENT_ID</code> set — see SUPABASE_SETUP.md.</p>
+              )}
+
+              {sources.length > 0 && (
+                <label className="email-count">
+                  Load{' '}
+                  <select value={count} onChange={(e) => setCount(Number(e.target.value))} disabled={loading} aria-label="Number of newest emails to load per inbox">
+                    {[10, 25, 50, 100].map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>{' '}
+                  newest {sources.length > 1 ? 'per inbox' : 'emails'}
+                </label>
               )}
 
               {failures.map((f) => (
