@@ -25,22 +25,48 @@ export interface ParsedAssignment {
   dueDate: string | null; // 'YYYY-MM-DD', or null when there's no due date
 }
 
-/** "Sunday, Dec 6" / "Dec 6" → nearest upcoming 'YYYY-MM-DD'. Null if unparseable. */
+const WEEKDAYS: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+const fmtDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+/**
+ * "Today" / "Tomorrow" / "Monday" / "Sunday, Dec 6" / "Dec 6" → 'YYYY-MM-DD'.
+ * Classroom shows the next couple of days as relative words, so handle those too.
+ * Null if unparseable.
+ */
 export function parseClassroomDate(text: string, now: Date = new Date()): string | null {
-  const m = text.match(/([A-Za-z]{3,})\s+(\d{1,2})/); // Month Day somewhere in the line
-  if (!m) return null;
-  const mon = MONTHS[m[1].slice(0, 3).toLowerCase()];
-  if (mon == null) return null;
-  const day = parseInt(m[2], 10);
-  if (!(day >= 1 && day <= 31)) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  let year = now.getFullYear();
-  let d = new Date(year, mon, day);
-  if (d.getTime() < today.getTime() - 86_400_000) {
-    year++;
-    d = new Date(year, mon, day);
+  const s = text.trim().toLowerCase().replace(/^due\s+/, '');
+
+  // Relative words.
+  if (/^today\b/.test(s)) return fmtDate(today);
+  if (/^tomorrow\b/.test(s)) return fmtDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+  if (/^yesterday\b/.test(s)) return fmtDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1));
+
+  const m = text.match(/([A-Za-z]{3,})\s+(\d{1,2})/); // "Month Day" somewhere in the line
+  if (m) {
+    const mon = MONTHS[m[1].slice(0, 3).toLowerCase()];
+    if (mon == null) return null;
+    const day = parseInt(m[2], 10);
+    if (!(day >= 1 && day <= 31)) return null;
+    let year = now.getFullYear();
+    let d = new Date(year, mon, day);
+    if (d.getTime() < today.getTime() - 86_400_000) {
+      year++;
+      d = new Date(year, mon, day);
+    }
+    return `${year}-${pad(mon + 1)}-${pad(day)}`;
   }
-  return `${d.getFullYear()}-${pad(mon + 1)}-${pad(day)}`;
+
+  // Bare weekday with no month/day ("Monday") → its next upcoming occurrence.
+  const wd = s.match(/^(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/);
+  if (wd && !/\d/.test(s)) {
+    const target = WEEKDAYS[wd[1]];
+    let add = (target - today.getDay() + 7) % 7;
+    if (add === 0) add = 7; // Classroom wouldn't show a bare weekday for today
+    return fmtDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + add));
+  }
+
+  return null;
 }
 
 interface Tok {
@@ -63,8 +89,15 @@ function tokenize(raw: string): Tok[] {
 }
 
 const isCourse = (t: string) => /\bper\s*\d+\b/i.test(t) || /\b\d{3}-\d{4}\b/.test(t);
-const isDateish = (t: string) =>
-  /[A-Za-z]{3,}\s+\d{1,2}\b/.test(t) && /(mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(t);
+const isDateish = (t: string) => {
+  const s = t.trim().toLowerCase().replace(/^due\s+/, '');
+  if (/^(today|tomorrow|yesterday)\b/.test(s)) return true;
+  // "Weekday, Mon D" / "Mon D"
+  if (/[A-Za-z]{3,}\s+\d{1,2}\b/.test(t) && /(mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(t)) return true;
+  // bare weekday ("Monday") with no digits
+  if (/^(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/.test(s) && !/\d/.test(s)) return true;
+  return false;
+};
 const assignmentId = (u?: string): string | undefined => u?.match(/\/a\/([^/?]+)/)?.[1];
 
 /** Parse a Classroom to-do paste. Anchors on class lines: the line before is the title. */
