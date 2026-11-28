@@ -104,8 +104,10 @@ export function CalendarButton() {
           dueDate: c.dueDate,
           dueTime: isEvent ? c.startTime : undefined,
           type,
-          estimatedMinutes: isTask ? 0 : isEvent ? c.estimatedMinutes : durMode === 'each' ? durations[c.sourceId] ?? dur : dur,
-          importanceBoost: (durMode === 'each' ? importances[c.sourceId] ?? imp : imp) || undefined,
+          // Events keep a completion time (their length), editable per row in Customize mode.
+          estimatedMinutes: isTask ? 0 : isEvent ? (durMode === 'each' ? durations[c.sourceId] ?? c.estimatedMinutes : c.estimatedMinutes) : durMode === 'each' ? durations[c.sourceId] ?? dur : dur,
+          // Importance is a task-only concept.
+          importanceBoost: isTask ? (durMode === 'each' ? importances[c.sourceId] ?? imp : imp) || undefined : undefined,
         };
       })
       .flatMap((c) => expandCand(c, recur));
@@ -161,7 +163,8 @@ export function CalendarButton() {
                       mode={durMode}
                       setMode={(m) => {
                         if (m === 'each') {
-                          setDurations(Object.fromEntries(cands.map((c) => [c.sourceId, dur])));
+                          // Seed each row's duration from its own calendar length so events keep their real time.
+                          setDurations(Object.fromEntries(cands.map((c) => [c.sourceId, c.estimatedMinutes || dur])));
                           setImportances(Object.fromEntries(cands.map((c) => [c.sourceId, imp])));
                         }
                         setDurMode(m);
@@ -195,10 +198,10 @@ export function CalendarButton() {
                             <span className="cal-title">{c.title}</span>
                             <span className="dim small">{c.when}{already ? ' · already imported' : ''}</span>
                           </div>
-                          {durMode === 'each' && (types[c.sourceId] ?? c.type) !== 'task' && (types[c.sourceId] ?? c.type) !== 'event' && (
-                            <DurationCell value={durations[c.sourceId] ?? dur} onChange={(v) => setDurations((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
+                          {durMode === 'each' && (types[c.sourceId] ?? c.type) !== 'task' && (
+                            <DurationCell value={durations[c.sourceId] ?? c.estimatedMinutes ?? dur} onChange={(v) => setDurations((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
                           )}
-                          {durMode === 'each' && (
+                          {durMode === 'each' && (types[c.sourceId] ?? c.type) === 'task' && (
                             <ImportanceCell value={importances[c.sourceId] ?? imp} onChange={(v) => setImportances((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
                           )}
                           <select

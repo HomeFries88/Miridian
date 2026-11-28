@@ -95,7 +95,7 @@ export function PasteButton() {
           dueDate: dates[a.sourceId] || batchDate, // undated → the batch default
           type,
           estimatedMinutes: type === 'task' ? 0 : durMode === 'each' ? durations[a.sourceId] ?? dur : dur,
-          importanceBoost: (durMode === 'each' ? importances[a.sourceId] ?? imp : imp) || undefined,
+          importanceBoost: type === 'task' ? (durMode === 'each' ? importances[a.sourceId] ?? imp : imp) || undefined : undefined,
         };
       })
       .flatMap((c) => expandCand(c, recur));
@@ -221,7 +221,7 @@ export function PasteButton() {
                               {durMode === 'each' && (types[a.sourceId] ?? 'daily') !== 'task' && (
                                 <DurationCell value={durations[a.sourceId] ?? dur} onChange={(v) => setDurations((d) => ({ ...d, [a.sourceId]: v }))} disabled={already} />
                               )}
-                              {durMode === 'each' && (
+                              {durMode === 'each' && (types[a.sourceId] ?? 'daily') === 'task' && (
                                 <ImportanceCell value={importances[a.sourceId] ?? imp} onChange={(v) => setImportances((d) => ({ ...d, [a.sourceId]: v }))} disabled={already} />
                               )}
                               <select

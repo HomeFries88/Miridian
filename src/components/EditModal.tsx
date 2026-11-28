@@ -71,7 +71,7 @@ export function EditModal({ id, onClose }: { id: string; onClose: () => void }) 
       title: v.title.trim(),
       dueTime: v.dueTime || undefined,
       estimatedMinutes: v.type === 'task' ? 0 : v.estimatedMinutes,
-      importanceBoost: v.importanceBoost || undefined,
+      importanceBoost: v.type === 'task' ? v.importanceBoost || undefined : undefined,
     });
     onClose();
   };

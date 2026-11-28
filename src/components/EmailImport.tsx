@@ -88,7 +88,7 @@ export function EmailButton() {
       .filter((c) => picked[c.sourceId])
       .map((c) => {
         const type = types[c.sourceId] ?? c.type;
-        return { sourceId: c.sourceId, title: c.title, dueDate: due, type, estimatedMinutes: type === 'task' ? 0 : durMode === 'each' ? durations[c.sourceId] ?? dur : dur, importanceBoost: (durMode === 'each' ? importances[c.sourceId] ?? imp : imp) || undefined };
+        return { sourceId: c.sourceId, title: c.title, dueDate: due, type, estimatedMinutes: type === 'task' ? 0 : durMode === 'each' ? durations[c.sourceId] ?? dur : dur, importanceBoost: type === 'task' ? (durMode === 'each' ? importances[c.sourceId] ?? imp : imp) || undefined : undefined };
       })
       .flatMap((c) => expandCand(c, recur));
     if (chosen.length) actions.importEmails(chosen);
@@ -211,7 +211,7 @@ export function EmailButton() {
                           {durMode === 'each' && (types[c.sourceId] ?? c.type) !== 'task' && (
                             <DurationCell value={durations[c.sourceId] ?? dur} onChange={(v) => setDurations((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
                           )}
-                          {durMode === 'each' && (
+                          {durMode === 'each' && (types[c.sourceId] ?? c.type) === 'task' && (
                             <ImportanceCell value={importances[c.sourceId] ?? imp} onChange={(v) => setImportances((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
                           )}
                           <select

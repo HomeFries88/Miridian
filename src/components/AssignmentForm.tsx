@@ -75,37 +75,49 @@ export function FormFields(props: { v: FormValues; onChange: (v: FormValues) => 
           </div>
         </div>
       </div>
-      <div className="row2">
-        <div>
-          <label htmlFor={`${idPrefix}-type`}>Type</label>
-          <select
-            id={`${idPrefix}-type`}
-            value={v.type}
-            onChange={(e) => {
-              const type = e.target.value as AssignmentType;
-              // Tasks carry no duration; restore a sensible default when leaving the task type.
-              const estimatedMinutes = type === 'task' ? 0 : v.estimatedMinutes > 0 ? v.estimatedMinutes : 30;
-              onChange({ ...v, type, estimatedMinutes });
-            }}
-          >
-            {(Object.keys(TYPE_META) as AssignmentType[]).map((t) => (
-              <option key={t} value={t}>
-                {TYPE_META[t].label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor={`${idPrefix}-imp`}>Importance</label>
-          <select id={`${idPrefix}-imp`} value={v.importanceBoost} onChange={(e) => onChange({ ...v, importanceBoost: Number(e.target.value) })}>
-            {IMPORTANCE_LEVELS.map((lvl) => (
-              <option key={lvl.label} value={lvl.boost}>
-                {lvl.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      {(() => {
+        const typeField = (
+          <>
+            <label htmlFor={`${idPrefix}-type`}>Type</label>
+            <select
+              id={`${idPrefix}-type`}
+              value={v.type}
+              onChange={(e) => {
+                const type = e.target.value as AssignmentType;
+                // Tasks carry no duration; other types carry no manual importance.
+                const estimatedMinutes = type === 'task' ? 0 : v.estimatedMinutes > 0 ? v.estimatedMinutes : 30;
+                const importanceBoost = type === 'task' ? v.importanceBoost : 0;
+                onChange({ ...v, type, estimatedMinutes, importanceBoost });
+              }}
+            >
+              {(Object.keys(TYPE_META) as AssignmentType[]).map((t) => (
+                <option key={t} value={t}>
+                  {TYPE_META[t].label}
+                </option>
+              ))}
+            </select>
+          </>
+        );
+        // Importance is a task-only concept (a 0-time marker's weight); other types
+        // get their importance from type + duration instead.
+        return isTask ? (
+          <div className="row2">
+            <div>{typeField}</div>
+            <div>
+              <label htmlFor={`${idPrefix}-imp`}>Importance</label>
+              <select id={`${idPrefix}-imp`} value={v.importanceBoost} onChange={(e) => onChange({ ...v, importanceBoost: Number(e.target.value) })}>
+                {IMPORTANCE_LEVELS.map((lvl) => (
+                  <option key={lvl.label} value={lvl.boost}>
+                    {lvl.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        ) : (
+          typeField
+        );
+      })()}
       {!isTask && (
         <>
           <label htmlFor={`${idPrefix}-est`}>
@@ -156,7 +168,7 @@ export const AssignmentForm = forwardRef<HTMLInputElement>(function AssignmentFo
       return;
     }
     const title = v.title.trim();
-    const base = { title, dueTime: v.dueTime || undefined, type: v.type, estimatedMinutes: v.type === 'task' ? 0 : v.estimatedMinutes, importanceBoost: v.importanceBoost || undefined };
+    const base = { title, dueTime: v.dueTime || undefined, type: v.type, estimatedMinutes: v.type === 'task' ? 0 : v.estimatedMinutes, importanceBoost: v.type === 'task' ? v.importanceBoost || undefined : undefined };
     const dates = recurDates(v.dueDate, recur.freq, recur.count);
     if (dates.length > 1) {
       const rid = seriesId();
