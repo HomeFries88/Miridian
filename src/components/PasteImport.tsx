@@ -6,6 +6,7 @@ import { TYPE_META } from '../lib/scoring';
 import { guessType } from '../lib/gcal';
 import { DurationCell, DurationControls } from './DurationSlider';
 import { RecurrenceControls } from './RecurrenceControls';
+import { ImportanceSelect } from './ImportanceSelect';
 import { NO_RECUR, expandCand, type RecurValue } from '../lib/recurrence';
 import type { AssignmentType } from '../types';
 
@@ -31,6 +32,7 @@ export function PasteButton() {
   const [durMode, setDurMode] = useState<'all' | 'each'>('all');
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [recur, setRecur] = useState<RecurValue>(NO_RECUR);
+  const [imp, setImp] = useState(0);
 
   const imported = new Set(existing.map((a) => a.sourceId).filter(Boolean) as string[]);
 
@@ -92,6 +94,7 @@ export function PasteButton() {
           dueDate: dates[a.sourceId] || batchDate, // undated → the batch default
           type,
           estimatedMinutes: type === 'task' ? 0 : durMode === 'each' ? durations[a.sourceId] ?? dur : dur,
+          importanceBoost: imp || undefined,
         };
       })
       .flatMap((c) => expandCand(c, recur));
@@ -160,16 +163,22 @@ export function PasteButton() {
                         <button className="btn small" onClick={() => setPicked(Object.fromEntries(selectable.map((a) => [a.sourceId, true])))}>All</button>
                         <button className="btn small" onClick={() => setPicked({})}>None</button>
                       </div>
-                      <DurationControls
-                        mode={durMode}
-                        setMode={(m) => {
-                          if (m === 'each') setDurations(Object.fromEntries(list.map((a) => [a.sourceId, dur])));
-                          setDurMode(m);
-                        }}
-                        value={dur}
-                        onChange={setDur}
-                      />
-                      <RecurrenceControls value={recur} onChange={setRecur} idPrefix="paste" label="Repeat each" />
+                      <div className="import-defaults">
+                        <span className="defaults-label">Apply to all</span>
+                        <DurationControls
+                          mode={durMode}
+                          setMode={(m) => {
+                            if (m === 'each') setDurations(Object.fromEntries(list.map((a) => [a.sourceId, dur])));
+                            setDurMode(m);
+                          }}
+                          value={dur}
+                          onChange={setDur}
+                        />
+                        <div className="defaults-row">
+                          <ImportanceSelect value={imp} onChange={setImp} id="paste-imp" />
+                          <RecurrenceControls value={recur} onChange={setRecur} idPrefix="paste" label="Repeat each" inline />
+                        </div>
+                      </div>
                       <ul className="cal-list">
                         {list.map((a) => {
                           const already = imported.has(a.sourceId);

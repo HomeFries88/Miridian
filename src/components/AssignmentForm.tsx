@@ -75,31 +75,37 @@ export function FormFields(props: { v: FormValues; onChange: (v: FormValues) => 
           </div>
         </div>
       </div>
-      <label htmlFor={`${idPrefix}-type`}>Type</label>
-      <select
-        id={`${idPrefix}-type`}
-        value={v.type}
-        onChange={(e) => {
-          const type = e.target.value as AssignmentType;
-          // Tasks carry no duration; restore a sensible default when leaving the task type.
-          const estimatedMinutes = type === 'task' ? 0 : v.estimatedMinutes > 0 ? v.estimatedMinutes : 30;
-          onChange({ ...v, type, estimatedMinutes });
-        }}
-      >
-        {(Object.keys(TYPE_META) as AssignmentType[]).map((t) => (
-          <option key={t} value={t}>
-            {TYPE_META[t].label}
-          </option>
-        ))}
-      </select>
-      <label htmlFor={`${idPrefix}-imp`}>Importance</label>
-      <select id={`${idPrefix}-imp`} value={v.importanceBoost} onChange={(e) => onChange({ ...v, importanceBoost: Number(e.target.value) })}>
-        {IMPORTANCE_LEVELS.map((lvl) => (
-          <option key={lvl.label} value={lvl.boost}>
-            {lvl.label}
-          </option>
-        ))}
-      </select>
+      <div className="row2">
+        <div>
+          <label htmlFor={`${idPrefix}-type`}>Type</label>
+          <select
+            id={`${idPrefix}-type`}
+            value={v.type}
+            onChange={(e) => {
+              const type = e.target.value as AssignmentType;
+              // Tasks carry no duration; restore a sensible default when leaving the task type.
+              const estimatedMinutes = type === 'task' ? 0 : v.estimatedMinutes > 0 ? v.estimatedMinutes : 30;
+              onChange({ ...v, type, estimatedMinutes });
+            }}
+          >
+            {(Object.keys(TYPE_META) as AssignmentType[]).map((t) => (
+              <option key={t} value={t}>
+                {TYPE_META[t].label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={`${idPrefix}-imp`}>Importance</label>
+          <select id={`${idPrefix}-imp`} value={v.importanceBoost} onChange={(e) => onChange({ ...v, importanceBoost: Number(e.target.value) })}>
+            {IMPORTANCE_LEVELS.map((lvl) => (
+              <option key={lvl.label} value={lvl.boost}>
+                {lvl.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
       {!isTask && (
         <>
           <label htmlFor={`${idPrefix}-est`}>

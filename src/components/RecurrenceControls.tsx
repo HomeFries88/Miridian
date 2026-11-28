@@ -6,14 +6,16 @@ export function RecurrenceControls({
   onChange,
   idPrefix,
   label = 'Repeat',
+  inline = false,
 }: {
   value: RecurValue;
   onChange: (v: RecurValue) => void;
   idPrefix: string;
   label?: string;
+  inline?: boolean;
 }) {
   return (
-    <div className="recur">
+    <div className={`recur ${inline ? 'inline' : ''}`}>
       <label htmlFor={`${idPrefix}-recur`}>{label}</label>
       <div className="recur-row">
         <select

@@ -4,6 +4,7 @@ import { fetchCalendarCandidates, CalendarError, type CalCandidate } from '../li
 import { TYPE_META } from '../lib/scoring';
 import { DurationCell, DurationControls } from './DurationSlider';
 import { RecurrenceControls } from './RecurrenceControls';
+import { ImportanceSelect } from './ImportanceSelect';
 import { NO_RECUR, expandCand, type RecurValue } from '../lib/recurrence';
 import type { AssignmentType } from '../types';
 
@@ -24,6 +25,7 @@ export function CalendarButton() {
   const [durMode, setDurMode] = useState<'all' | 'each'>('all');
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [recur, setRecur] = useState<RecurValue>(NO_RECUR);
+  const [imp, setImp] = useState(0);
   const triggeredOpen = useRef(false);
 
   const imported = new Set(existing.map((a) => a.sourceId).filter(Boolean) as string[]);
@@ -102,6 +104,7 @@ export function CalendarButton() {
           dueTime: isEvent ? c.startTime : undefined,
           type,
           estimatedMinutes: isTask ? 0 : isEvent ? c.estimatedMinutes : durMode === 'each' ? durations[c.sourceId] ?? dur : dur,
+          importanceBoost: imp || undefined,
         };
       })
       .flatMap((c) => expandCand(c, recur));
@@ -151,16 +154,22 @@ export function CalendarButton() {
                     <button className="btn small" onClick={() => setPicked(Object.fromEntries(cands.map((c) => [c.sourceId, !imported.has(c.sourceId)])))}>All</button>
                     <button className="btn small" onClick={() => setPicked({})}>None</button>
                   </div>
-                  <DurationControls
-                    mode={durMode}
-                    setMode={(m) => {
-                      if (m === 'each') setDurations(Object.fromEntries(cands.map((c) => [c.sourceId, dur])));
-                      setDurMode(m);
-                    }}
-                    value={dur}
-                    onChange={setDur}
-                  />
-                  <RecurrenceControls value={recur} onChange={setRecur} idPrefix="cal" label="Repeat each" />
+                  <div className="import-defaults">
+                    <span className="defaults-label">Apply to all</span>
+                    <DurationControls
+                      mode={durMode}
+                      setMode={(m) => {
+                        if (m === 'each') setDurations(Object.fromEntries(cands.map((c) => [c.sourceId, dur])));
+                        setDurMode(m);
+                      }}
+                      value={dur}
+                      onChange={setDur}
+                    />
+                    <div className="defaults-row">
+                      <ImportanceSelect value={imp} onChange={setImp} id="cal-imp" />
+                      <RecurrenceControls value={recur} onChange={setRecur} idPrefix="cal" label="Repeat each" inline />
+                    </div>
+                  </div>
                   <ul className="cal-list">
                     {cands.map((c) => {
                       const already = imported.has(c.sourceId);

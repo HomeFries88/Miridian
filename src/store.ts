@@ -108,7 +108,7 @@ state = syncPlan(state);
 let toastSeq = 0;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-type ImportCand = { sourceId: string; title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; recurrenceId?: string };
+type ImportCand = { sourceId: string; title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number; recurrenceId?: string };
 
 /** Add imported items as assignments, skipping any whose sourceId is already present. */
 function commitImported(cands: ImportCand[], sourceLabel: string, noun: string): number {
@@ -122,6 +122,7 @@ function commitImported(cands: ImportCand[], sourceLabel: string, noun: string):
       dueTime: c.dueTime,
       type: c.type,
       estimatedMinutes: c.estimatedMinutes,
+      importanceBoost: c.importanceBoost,
       minutesLogged: 0,
       completed: false,
       createdAt: new Date().toISOString(),

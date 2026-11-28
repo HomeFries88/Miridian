@@ -187,6 +187,16 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 .recur-freq { width: auto; min-height: 34px; padding-right: 28px; }
 .recur-count { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
 .recur-count input { width: 58px; min-height: 34px; padding: 4px 6px; text-align: center; }
+/* grouped "apply to all" settings panel in the importers */
+.import-defaults { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; margin: 0 0 10px; border: 1px solid var(--space-2); border-radius: 2px; }
+.import-defaults .import-dur, .import-defaults .recur { margin: 0; }
+.defaults-label { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+.defaults-row { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+.imp-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); margin: 0; }
+.imp-pick select { width: auto; min-height: 32px; padding: 3px 24px 3px 8px; font-size: 13px; }
+.recur.inline { display: inline-flex; align-items: center; gap: 6px; }
+.recur.inline > label { margin: 0; font-size: 13px; color: var(--dim); }
+.recur.inline .recur-row { margin-top: 0; }
 .inbox-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; font-size: 12px; border: 1px solid var(--cerulean); background: rgb(0 168 232 / 0.08); color: var(--dim); }
 .inbox-chip .x { font-size: 14px; line-height: 1; padding: 0 2px; }
 .inbox-tag { display: inline-block; margin-right: 6px; padding: 0 5px; font-size: 10px; border: 1px solid var(--cerulean); color: var(--sky); border-radius: 2px; }
