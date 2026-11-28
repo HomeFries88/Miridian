@@ -15,3 +15,16 @@ export function ImportanceSelect({ value, onChange, id }: { value: number; onCha
     </label>
   );
 }
+
+/** Compact per-row importance select (shown in 'each'/Customize mode). */
+export function ImportanceCell({ value, onChange, disabled }: { value: number; onChange: (v: number) => void; disabled?: boolean }) {
+  return (
+    <select className="cal-imp" value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} aria-label="Importance" title="Importance">
+      {IMPORTANCE_LEVELS.map((lvl) => (
+        <option key={lvl.label} value={lvl.boost}>
+          {lvl.label}
+        </option>
+      ))}
+    </select>
+  );
+}

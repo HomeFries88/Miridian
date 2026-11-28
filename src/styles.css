@@ -209,6 +209,7 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 .cal-main > * { min-width: 0; }
 .cal-main span.dim { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-type { width: auto; min-height: 30px; padding: 2px 22px 2px 7px; font-size: 12px; flex: none; background-position: right 6px center; }
+.cal-imp { width: auto; min-height: 30px; padding: 2px 22px 2px 7px; font-size: 12px; flex: none; background-position: right 6px center; }
 .cal-row input.cal-dur { width: 52px; min-height: 30px; padding: 2px 4px; font-size: 12px; flex: none; }
 
 /* split panes */

@@ -6,7 +6,7 @@ import { addDays } from '../lib/dates';
 import { TYPE_META } from '../lib/scoring';
 import { DurationCell, DurationControls } from './DurationSlider';
 import { RecurrenceControls } from './RecurrenceControls';
-import { ImportanceSelect } from './ImportanceSelect';
+import { ImportanceCell, ImportanceSelect } from './ImportanceSelect';
 import { NO_RECUR, expandCand, type RecurValue } from '../lib/recurrence';
 import type { AssignmentType } from '../types';
 
@@ -37,6 +37,7 @@ export function EmailButton() {
   const [count, setCount] = useState(10); // how many newest emails to pull per inbox
   const [recur, setRecur] = useState<RecurValue>(NO_RECUR);
   const [imp, setImp] = useState(0);
+  const [importances, setImportances] = useState<Record<string, number>>({});
   const reqId = useRef(0);
 
   const imported = new Set(existing.map((a) => a.sourceId).filter(Boolean) as string[]);
@@ -87,7 +88,7 @@ export function EmailButton() {
       .filter((c) => picked[c.sourceId])
       .map((c) => {
         const type = types[c.sourceId] ?? c.type;
-        return { sourceId: c.sourceId, title: c.title, dueDate: due, type, estimatedMinutes: type === 'task' ? 0 : durMode === 'each' ? durations[c.sourceId] ?? dur : dur, importanceBoost: imp || undefined };
+        return { sourceId: c.sourceId, title: c.title, dueDate: due, type, estimatedMinutes: type === 'task' ? 0 : durMode === 'each' ? durations[c.sourceId] ?? dur : dur, importanceBoost: (durMode === 'each' ? importances[c.sourceId] ?? imp : imp) || undefined };
       })
       .flatMap((c) => expandCand(c, recur));
     if (chosen.length) actions.importEmails(chosen);
@@ -168,14 +169,21 @@ export function EmailButton() {
                     <DurationControls
                       mode={durMode}
                       setMode={(m) => {
-                        if (m === 'each') setDurations(Object.fromEntries(cands.map((c) => [c.sourceId, dur])));
+                        if (m === 'each') {
+                          setDurations(Object.fromEntries(cands.map((c) => [c.sourceId, dur])));
+                          setImportances(Object.fromEntries(cands.map((c) => [c.sourceId, imp])));
+                        }
                         setDurMode(m);
                       }}
                       value={dur}
                       onChange={setDur}
                     />
                     <div className="defaults-row">
-                      <ImportanceSelect value={imp} onChange={setImp} id="eml-imp" />
+                      {durMode === 'all' ? (
+                        <ImportanceSelect value={imp} onChange={setImp} id="eml-imp" />
+                      ) : (
+                        <span className="imp-pick">Importance <span className="dim small">per row ↓</span></span>
+                      )}
                       <RecurrenceControls value={recur} onChange={setRecur} idPrefix="eml" label="Repeat each" inline />
                     </div>
                   </div>
@@ -202,6 +210,9 @@ export function EmailButton() {
                           </div>
                           {durMode === 'each' && (types[c.sourceId] ?? c.type) !== 'task' && (
                             <DurationCell value={durations[c.sourceId] ?? dur} onChange={(v) => setDurations((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
+                          )}
+                          {durMode === 'each' && (
+                            <ImportanceCell value={importances[c.sourceId] ?? imp} onChange={(v) => setImportances((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
                           )}
                           <select
                             className="cal-type"

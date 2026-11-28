@@ -6,7 +6,7 @@ import { TYPE_META } from '../lib/scoring';
 import { guessType } from '../lib/gcal';
 import { DurationCell, DurationControls } from './DurationSlider';
 import { RecurrenceControls } from './RecurrenceControls';
-import { ImportanceSelect } from './ImportanceSelect';
+import { ImportanceCell, ImportanceSelect } from './ImportanceSelect';
 import { NO_RECUR, expandCand, type RecurValue } from '../lib/recurrence';
 import type { AssignmentType } from '../types';
 
@@ -33,6 +33,7 @@ export function PasteButton() {
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [recur, setRecur] = useState<RecurValue>(NO_RECUR);
   const [imp, setImp] = useState(0);
+  const [importances, setImportances] = useState<Record<string, number>>({});
 
   const imported = new Set(existing.map((a) => a.sourceId).filter(Boolean) as string[]);
 
@@ -94,7 +95,7 @@ export function PasteButton() {
           dueDate: dates[a.sourceId] || batchDate, // undated → the batch default
           type,
           estimatedMinutes: type === 'task' ? 0 : durMode === 'each' ? durations[a.sourceId] ?? dur : dur,
-          importanceBoost: imp || undefined,
+          importanceBoost: (durMode === 'each' ? importances[a.sourceId] ?? imp : imp) || undefined,
         };
       })
       .flatMap((c) => expandCand(c, recur));
@@ -168,14 +169,21 @@ export function PasteButton() {
                         <DurationControls
                           mode={durMode}
                           setMode={(m) => {
-                            if (m === 'each') setDurations(Object.fromEntries(list.map((a) => [a.sourceId, dur])));
+                            if (m === 'each') {
+                              setDurations(Object.fromEntries(list.map((a) => [a.sourceId, dur])));
+                              setImportances(Object.fromEntries(list.map((a) => [a.sourceId, imp])));
+                            }
                             setDurMode(m);
                           }}
                           value={dur}
                           onChange={setDur}
                         />
                         <div className="defaults-row">
-                          <ImportanceSelect value={imp} onChange={setImp} id="paste-imp" />
+                          {durMode === 'all' ? (
+                            <ImportanceSelect value={imp} onChange={setImp} id="paste-imp" />
+                          ) : (
+                            <span className="imp-pick">Importance <span className="dim small">per row ↓</span></span>
+                          )}
                           <RecurrenceControls value={recur} onChange={setRecur} idPrefix="paste" label="Repeat each" inline />
                         </div>
                       </div>
@@ -212,6 +220,9 @@ export function PasteButton() {
                               />
                               {durMode === 'each' && (types[a.sourceId] ?? 'daily') !== 'task' && (
                                 <DurationCell value={durations[a.sourceId] ?? dur} onChange={(v) => setDurations((d) => ({ ...d, [a.sourceId]: v }))} disabled={already} />
+                              )}
+                              {durMode === 'each' && (
+                                <ImportanceCell value={importances[a.sourceId] ?? imp} onChange={(v) => setImportances((d) => ({ ...d, [a.sourceId]: v }))} disabled={already} />
                               )}
                               <select
                                 className="cal-type"

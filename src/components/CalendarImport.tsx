@@ -4,7 +4,7 @@ import { fetchCalendarCandidates, CalendarError, type CalCandidate } from '../li
 import { TYPE_META } from '../lib/scoring';
 import { DurationCell, DurationControls } from './DurationSlider';
 import { RecurrenceControls } from './RecurrenceControls';
-import { ImportanceSelect } from './ImportanceSelect';
+import { ImportanceCell, ImportanceSelect } from './ImportanceSelect';
 import { NO_RECUR, expandCand, type RecurValue } from '../lib/recurrence';
 import type { AssignmentType } from '../types';
 
@@ -26,6 +26,7 @@ export function CalendarButton() {
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [recur, setRecur] = useState<RecurValue>(NO_RECUR);
   const [imp, setImp] = useState(0);
+  const [importances, setImportances] = useState<Record<string, number>>({});
   const triggeredOpen = useRef(false);
 
   const imported = new Set(existing.map((a) => a.sourceId).filter(Boolean) as string[]);
@@ -104,7 +105,7 @@ export function CalendarButton() {
           dueTime: isEvent ? c.startTime : undefined,
           type,
           estimatedMinutes: isTask ? 0 : isEvent ? c.estimatedMinutes : durMode === 'each' ? durations[c.sourceId] ?? dur : dur,
-          importanceBoost: imp || undefined,
+          importanceBoost: (durMode === 'each' ? importances[c.sourceId] ?? imp : imp) || undefined,
         };
       })
       .flatMap((c) => expandCand(c, recur));
@@ -159,14 +160,21 @@ export function CalendarButton() {
                     <DurationControls
                       mode={durMode}
                       setMode={(m) => {
-                        if (m === 'each') setDurations(Object.fromEntries(cands.map((c) => [c.sourceId, dur])));
+                        if (m === 'each') {
+                          setDurations(Object.fromEntries(cands.map((c) => [c.sourceId, dur])));
+                          setImportances(Object.fromEntries(cands.map((c) => [c.sourceId, imp])));
+                        }
                         setDurMode(m);
                       }}
                       value={dur}
                       onChange={setDur}
                     />
                     <div className="defaults-row">
-                      <ImportanceSelect value={imp} onChange={setImp} id="cal-imp" />
+                      {durMode === 'all' ? (
+                        <ImportanceSelect value={imp} onChange={setImp} id="cal-imp" />
+                      ) : (
+                        <span className="imp-pick">Importance <span className="dim small">per row ↓</span></span>
+                      )}
                       <RecurrenceControls value={recur} onChange={setRecur} idPrefix="cal" label="Repeat each" inline />
                     </div>
                   </div>
@@ -189,6 +197,9 @@ export function CalendarButton() {
                           </div>
                           {durMode === 'each' && (types[c.sourceId] ?? c.type) !== 'task' && (types[c.sourceId] ?? c.type) !== 'event' && (
                             <DurationCell value={durations[c.sourceId] ?? dur} onChange={(v) => setDurations((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
+                          )}
+                          {durMode === 'each' && (
+                            <ImportanceCell value={importances[c.sourceId] ?? imp} onChange={(v) => setImportances((d) => ({ ...d, [c.sourceId]: v }))} disabled={already} />
                           )}
                           <select
                             className="cal-type"
