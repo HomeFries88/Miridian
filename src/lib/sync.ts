@@ -1,11 +1,10 @@
 /**
- * Cross-device sync via a shared "sync code" — no sign-in, no Google OAuth.
- *
- * It talks straight to Supabase's REST API with the public anon key (plain
- * HTTPS, which the school network allows even though it blocks OAuth sign-in).
- * Both devices use the same secret code; the code is the key to one row in a
- * `sync_states` table. "Save to cloud" upserts the row, "Load from cloud" reads
- * it back. The code is the only secret, so it should be long and random.
+ * Cross-device sync via a username + password — no sign-in flow, no email, no
+ * OAuth (all blocked at school). The credentials are checked by SECURITY DEFINER
+ * functions in Supabase: the password is bcrypt-hashed (pgcrypto) server-side and
+ * never stored in plain text, and the accounts table is fully locked (RLS on, no
+ * direct access). "Save to cloud" creates the account on first use or verifies the
+ * password and overwrites; "Load from cloud" verifies and returns the data.
  *
  * The real app reads VITE_SUPABASE_URL/ANON_KEY; the standalone build bakes the
  * same values in as VITE_SYNC_URL/KEY (so sync works even with sign-in disabled).
@@ -25,50 +24,45 @@ const headers = (extra?: Record<string, string>) => ({
   ...extra,
 });
 
-const CODE_KEY = 'eisen.synccode';
+const USER_KEY = 'eisen.syncuser';
 
-/** The sync code is stored per-device (never inside the synced data itself). */
-export const getSyncCode = (): string => {
+/** The sync username is remembered per-device (the password never is). */
+export const getSyncUser = (): string => {
   try {
-    return localStorage.getItem(CODE_KEY) || '';
+    return localStorage.getItem(USER_KEY) || '';
   } catch {
     return '';
   }
 };
-export const setSyncCode = (code: string): void => {
+export const setSyncUser = (user: string): void => {
   try {
-    if (code) localStorage.setItem(CODE_KEY, code);
-    else localStorage.removeItem(CODE_KEY);
+    if (user) localStorage.setItem(USER_KEY, user);
+    else localStorage.removeItem(USER_KEY);
   } catch {
     /* ignore */
   }
 };
 
-/** A fresh, hard-to-guess sync code. */
-export const newSyncCode = (): string => {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const s = Array.from(bytes, (b) => b.toString(36)).join('').replace(/[^a-z0-9]/g, '');
-  return `mir-${s.slice(0, 20)}`;
-};
-
-/** Upload the current data to the cloud under `code` (creates or overwrites). */
-export async function cloudPush(code: string, data: PersistedState): Promise<void> {
-  const res = await fetch(`${SYNC_URL}/rest/v1/sync_states?on_conflict=code`, {
+/** Create (first time) or overwrite the cloud copy for this username + password. */
+export async function cloudSave(user: string, pass: string, data: PersistedState): Promise<void> {
+  const res = await fetch(`${SYNC_URL}/rest/v1/rpc/sync_login_save`, {
     method: 'POST',
-    headers: headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
-    body: JSON.stringify({ code, data, updated_at: new Date().toISOString() }),
+    headers: headers(),
+    body: JSON.stringify({ p_user: user, p_pass: pass, p_data: data }),
   });
   if (!res.ok) throw new Error(await friendlyError(res));
 }
 
-/** Download the data stored under `code`, or null if there's nothing there yet. */
-export async function cloudPull(code: string): Promise<PersistedState | null> {
-  const res = await fetch(`${SYNC_URL}/rest/v1/sync_states?code=eq.${encodeURIComponent(code)}&select=data`, {
+/** Verify the username + password and return the stored data (null if empty). */
+export async function cloudLoad(user: string, pass: string): Promise<PersistedState | null> {
+  const res = await fetch(`${SYNC_URL}/rest/v1/rpc/sync_login_load`, {
+    method: 'POST',
     headers: headers(),
+    body: JSON.stringify({ p_user: user, p_pass: pass }),
   });
   if (!res.ok) throw new Error(await friendlyError(res));
-  const rows = (await res.json()) as { data: PersistedState }[];
-  return rows?.[0]?.data ?? null;
+  const data = (await res.json()) as PersistedState | null;
+  return data && typeof data === 'object' && Object.keys(data).length > 0 ? data : null;
 }
 
 // ── Community stats + presence ────────────────────────────────────────────────
@@ -114,13 +108,14 @@ export async function getStats(): Promise<AppStats | null> {
 }
 
 async function friendlyError(res: Response): Promise<string> {
-  if (res.status === 404 || res.status === 400) return 'Sync table not set up yet — run the one-time SQL in Supabase (see setup).';
-  if (res.status === 401 || res.status === 403) return 'The cloud rejected the request — check the sync table policies.';
   let detail = '';
   try {
     detail = ((await res.json()) as { message?: string })?.message ?? '';
   } catch {
     /* ignore */
   }
+  // The login functions raise human-readable messages (wrong password, etc.).
+  if (detail && !/function|does not exist|schema cache/i.test(detail)) return detail;
+  if (res.status === 404 || /function|schema cache/i.test(detail)) return 'Sync accounts aren’t set up yet — run the one-time SQL in Supabase (see setup).';
   return `Sync failed (${res.status})${detail ? `: ${detail}` : ''}.`;
 }

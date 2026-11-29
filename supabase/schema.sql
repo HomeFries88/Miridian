@@ -110,3 +110,66 @@ returns json language sql security definer set search_path = public as $$
   );
 $$;
 grant execute on function public.get_stats() to anon, authenticated;
+
+
+-- ────────────────────────────────────────────────────────────────────────────
+-- Username/password sync accounts (no email, no OAuth). The table is fully locked
+-- (RLS on, no policies); only the SECURITY DEFINER functions below touch it, and
+-- passwords are bcrypt-hashed with pgcrypto — never stored in plain text.
+create extension if not exists pgcrypto;
+
+create table if not exists public.sync_accounts (
+  username   text primary key,
+  pass_hash  text not null,
+  data       jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.sync_accounts enable row level security;
+
+-- Save: the first Save creates the account; after that the password must match.
+create or replace function public.sync_login_save(p_user text, p_pass text, p_data jsonb)
+returns void language plpgsql security definer set search_path = public, extensions as $$
+declare h text;
+begin
+  if length(coalesce(p_user, '')) < 3 or length(coalesce(p_pass, '')) < 6 then
+    raise exception 'Username must be 3+ and password 6+ characters';
+  end if;
+  select pass_hash into h from public.sync_accounts where username = lower(p_user);
+  if h is null then
+    insert into public.sync_accounts (username, pass_hash, data, updated_at)
+      values (lower(p_user), crypt(p_pass, gen_salt('bf')), p_data, now());
+  elsif h = crypt(p_pass, h) then
+    update public.sync_accounts set data = p_data, updated_at = now() where username = lower(p_user);
+  else
+    raise exception 'Wrong password for that username';
+  end if;
+end;
+$$;
+grant execute on function public.sync_login_save(text, text, jsonb) to anon, authenticated;
+
+-- Load: verify the password, then return the stored data.
+create or replace function public.sync_login_load(p_user text, p_pass text)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare rec public.sync_accounts;
+begin
+  select * into rec from public.sync_accounts where username = lower(p_user);
+  if rec.username is null then raise exception 'No account with that username'; end if;
+  if rec.pass_hash <> crypt(p_pass, rec.pass_hash) then raise exception 'Wrong password for that username'; end if;
+  return rec.data;
+end;
+$$;
+grant execute on function public.sync_login_load(text, text) to anon, authenticated;
+
+-- Count sync_accounts (the new username/password stores) in the community stats.
+create or replace function public.get_stats()
+returns json language sql security definer set search_path = public as $$
+  select json_build_object(
+    'users', (select count(*) from public.user_state) + (select count(*) from public.sync_accounts),
+    'assignments',
+      coalesce((select sum(jsonb_array_length(state->'assignments')) from public.user_state
+                where jsonb_typeof(state->'assignments') = 'array'), 0)
+      + coalesce((select sum(jsonb_array_length(data->'assignments')) from public.sync_accounts
+                where jsonb_typeof(data->'assignments') = 'array'), 0),
+    'online', (select count(*) from public.presence where seen_at > now() - interval '45 seconds')
+  );
+$$;

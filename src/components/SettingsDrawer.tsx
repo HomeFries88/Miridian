@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { actions, getState, useStore } from '../store';
 import { downloadFile, hasCloud, migrate } from '../lib/platform';
 import { parseCode, toCode, toJSON } from '../lib/export';
-import { cloudPull, cloudPush, getSyncCode, newSyncCode, setSyncCode, syncConfigured } from '../lib/sync';
+import { cloudLoad, cloudSave, getSyncUser, setSyncUser, syncConfigured } from '../lib/sync';
 import { THEMES } from '../lib/themes';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
@@ -16,7 +16,8 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [restore, setRestore] = useState<{ msg: string; data?: ReturnType<typeof migrate> } | null>(null);
   const [pasteCode, setPasteCode] = useState('');
   const [copied, setCopied] = useState(false);
-  const [syncCode, setSyncCodeInput] = useState(getSyncCode());
+  const [syncUser, setSyncUserInput] = useState(getSyncUser());
+  const [syncPass, setSyncPass] = useState('');
   const [syncBusy, setSyncBusy] = useState<'' | 'push' | 'pull'>('');
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -45,22 +46,28 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
     setRestore({ msg: `Replace your current data with ${data.assignments.length} assignments from this code?`, data });
   };
 
-  const updateSyncCode = (code: string) => {
-    setSyncCodeInput(code);
-    setSyncCode(code.trim());
-    setSyncMsg(null);
+  const creds = (): { user: string; pass: string } | null => {
+    const user = syncUser.trim();
+    const pass = syncPass;
+    if (user.length < 3) {
+      setSyncMsg('Pick a username (3+ characters).');
+      return null;
+    }
+    if (pass.length < 6) {
+      setSyncMsg('Pick a password (6+ characters).');
+      return null;
+    }
+    return { user, pass };
   };
 
-  const WEAK = 'Use a longer code (at least 12 characters) — tap Generate for a secure one no one else will have.';
-
-  const cloudSave = async () => {
-    const code = syncCode.trim();
-    if (!code) return setSyncMsg('Enter or generate a sync code first.');
-    if (code.length < 12) return setSyncMsg(WEAK);
+  const doCloudSave = async () => {
+    const c = creds();
+    if (!c) return;
+    setSyncUser(c.user);
     setSyncBusy('push');
     setSyncMsg(null);
     try {
-      await cloudPush(code, actions.snapshot());
+      await cloudSave(c.user, c.pass, actions.snapshot());
       setSyncMsg('Saved to the cloud ✓');
     } catch (e) {
       setSyncMsg((e as Error).message);
@@ -69,17 +76,17 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const cloudLoad = async () => {
-    const code = syncCode.trim();
-    if (!code) return setSyncMsg('Enter your sync code first.');
-    if (code.length < 12) return setSyncMsg(WEAK);
+  const doCloudLoad = async () => {
+    const c = creds();
+    if (!c) return;
+    setSyncUser(c.user);
     setSyncBusy('pull');
     setSyncMsg(null);
     try {
-      const raw = await cloudPull(code);
+      const raw = await cloudLoad(c.user, c.pass);
       const data = raw ? migrate(raw) : null;
       if (!data) {
-        setSyncMsg('Nothing saved under that code yet.');
+        setSyncMsg('That account has no saved data yet — Save to cloud first.');
         return;
       }
       setRestore({ msg: `Replace your current data with ${data.assignments.length} assignments from the cloud?`, data });
@@ -192,22 +199,23 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
         {syncConfigured() && (
           <fieldset>
             <legend>Sync across devices</legend>
-            <p className="dim small">Use one secret code on each device — Save to the cloud on one, Load on the other. No sign-in, so it works on a school Chromebook. Tap <b>Generate</b> for a random code no one else will have.</p>
-            <div className="row2">
+            <p className="dim small">Make a username &amp; password, then use the same ones on each device — Save to the cloud on one, Load on the other. No email, no sign-in, so it works on a school Chromebook.</p>
+            <form className="row2" onSubmit={(e) => { e.preventDefault(); void doCloudLoad(); }}>
               <div>
-                <label htmlFor="s-synccode">Sync code</label>
-                <input id="s-synccode" value={syncCode} placeholder="pick a secret code" onChange={(e) => updateSyncCode(e.target.value)} autoComplete="off" spellCheck={false} />
+                <label htmlFor="s-syncuser">Username</label>
+                <input id="s-syncuser" value={syncUser} placeholder="e.g. evan-apush" autoComplete="username" spellCheck={false} onChange={(e) => { setSyncUserInput(e.target.value); setSyncMsg(null); }} />
               </div>
-              <div className="sync-gen">
-                <button className="btn" type="button" onClick={() => updateSyncCode(newSyncCode())}>Generate</button>
+              <div>
+                <label htmlFor="s-syncpass">Password</label>
+                <input id="s-syncpass" type="password" value={syncPass} placeholder="6+ characters" autoComplete="current-password" onChange={(e) => { setSyncPass(e.target.value); setSyncMsg(null); }} />
               </div>
-            </div>
+            </form>
             <div className="btn-row">
-              <button className="btn" disabled={!!syncBusy} onClick={cloudSave}>{syncBusy === 'push' ? 'Saving…' : 'Save to cloud'}</button>
-              <button className="btn" disabled={!!syncBusy} onClick={cloudLoad}>{syncBusy === 'pull' ? 'Loading…' : 'Load from cloud'}</button>
+              <button className="btn" type="button" disabled={!!syncBusy} onClick={doCloudSave}>{syncBusy === 'push' ? 'Saving…' : 'Save to cloud'}</button>
+              <button className="btn" type="button" disabled={!!syncBusy} onClick={doCloudLoad}>{syncBusy === 'pull' ? 'Loading…' : 'Load from cloud'}</button>
             </div>
             {syncMsg && <p className="dim small" role="status">{syncMsg}</p>}
-            <p className="dim small">Anyone who knows your code can read or overwrite this data, so keep it private. Loading replaces everything on this device (newest device wins).</p>
+            <p className="dim small">Your first Save to cloud creates the account; after that the password must match. Loading replaces everything on this device (newest device wins). Use a password you don’t use anywhere else.</p>
           </fieldset>
         )}
         <fieldset>
