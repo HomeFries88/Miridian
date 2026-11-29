@@ -51,9 +51,12 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
     setSyncMsg(null);
   };
 
+  const WEAK = 'Use a longer code (at least 12 characters) — tap Generate for a secure one no one else will have.';
+
   const cloudSave = async () => {
     const code = syncCode.trim();
     if (!code) return setSyncMsg('Enter or generate a sync code first.');
+    if (code.length < 12) return setSyncMsg(WEAK);
     setSyncBusy('push');
     setSyncMsg(null);
     try {
@@ -69,6 +72,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const cloudLoad = async () => {
     const code = syncCode.trim();
     if (!code) return setSyncMsg('Enter your sync code first.');
+    if (code.length < 12) return setSyncMsg(WEAK);
     setSyncBusy('pull');
     setSyncMsg(null);
     try {
@@ -188,7 +192,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
         {syncConfigured() && (
           <fieldset>
             <legend>Sync across devices</legend>
-            <p className="dim small">Use one secret code on each device — Save to the cloud on one, Load on the other. No sign-in, so it works on a school Chromebook.</p>
+            <p className="dim small">Use one secret code on each device — Save to the cloud on one, Load on the other. No sign-in, so it works on a school Chromebook. Tap <b>Generate</b> for a random code no one else will have.</p>
             <div className="row2">
               <div>
                 <label htmlFor="s-synccode">Sync code</label>
