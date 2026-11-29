@@ -201,6 +201,8 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 .code-box { width: 100%; resize: vertical; font-family: inherit; font-size: 11px; line-height: 1.4; min-height: 54px; padding: 6px 8px; background: var(--space-2); color: var(--white); border: 1px solid var(--cerulean); word-break: break-all; }
 .code-box:focus { outline: none; border-color: var(--sky); }
 .sync-gen { display: flex; align-items: flex-end; }
+.overwrite-msg { margin: 0 0 10px; font-size: 14px; }
+.warn-note { margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--signal); border-left-width: 3px; color: var(--white); font-size: 13px; line-height: 1.45; }
 /* live community totals in the top bar */
 .community-bar { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; }
 .cstat { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--dim); }

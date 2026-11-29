@@ -250,17 +250,22 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             </div>
           </div>
           {restore && (
-            <div className="confirm">
-              <span>{restore.msg}</span>
+            <Modal title={restore.data ? 'Overwrite your data?' : 'Couldn’t import'} onClose={() => setRestore(null)}>
+              <p className="overwrite-msg">{restore.msg}</p>
               {restore.data && (
-                <button className="btn primary small" onClick={() => { actions.replaceAll(restore.data!); setRestore(null); actions.toast('Backup restored'); }}>
-                  Replace
-                </button>
+                <p className="warn-note">⚠ This replaces <b>everything</b> currently on this device and can’t be undone. Make a backup first if you’re unsure.</p>
               )}
-              <button className="btn small" onClick={() => setRestore(null)}>
-                {restore.data ? 'Cancel' : 'OK'}
-              </button>
-            </div>
+              <div className="modal-actions">
+                {restore.data && (
+                  <button className="btn danger" onClick={() => { actions.replaceAll(restore.data!); setRestore(null); actions.toast('Data replaced from backup'); }}>
+                    Replace everything
+                  </button>
+                )}
+                <button className="btn" onClick={() => setRestore(null)}>
+                  {restore.data ? 'Cancel' : 'OK'}
+                </button>
+              </div>
+            </Modal>
           )}
           {!confirmClear ? (
             <button className="btn danger" onClick={() => setConfirmClear(true)}>
