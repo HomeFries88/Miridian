@@ -74,17 +74,23 @@ drop policy if exists "sync update" on public.sync_states;
 create policy "sync update" on public.sync_states for update using (true) with check (true);
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Presence: one row per open app, refreshed by a periodic heartbeat. No select
--- policy — the rows are only ever counted inside get_stats() below.
+-- Presence: one row per open app, refreshed by a periodic heartbeat. The table
+-- is fully locked (RLS on, no anon policies) — the app never touches it directly;
+-- it goes through the heartbeat()/get_stats() SECURITY DEFINER functions below.
 create table if not exists public.presence (
   session_id uuid primary key,
   seen_at    timestamptz not null default now()
 );
 alter table public.presence enable row level security;
-drop policy if exists "presence insert" on public.presence;
-create policy "presence insert" on public.presence for insert with check (true);
-drop policy if exists "presence update" on public.presence;
-create policy "presence update" on public.presence for update using (true) with check (true);
+
+-- Record this device as online. SECURITY DEFINER so anon can call it without any
+-- table-level access to presence.
+create or replace function public.heartbeat(p_session uuid)
+returns void language sql security definer set search_path = public as $$
+  insert into public.presence (session_id, seen_at) values (p_session, now())
+  on conflict (session_id) do update set seen_at = now();
+$$;
+grant execute on function public.heartbeat(uuid) to anon, authenticated;
 
 -- Aggregate community stats. SECURITY DEFINER so it can count across all rows,
 -- but it returns ONLY counts — never any user's data.

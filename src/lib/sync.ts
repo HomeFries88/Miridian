@@ -88,10 +88,12 @@ const session = () => (sessionId ||= crypto.randomUUID?.() ?? `${Date.now()}-${M
 export async function heartbeat(): Promise<void> {
   if (!syncConfigured()) return;
   try {
-    await fetch(`${SYNC_URL}/rest/v1/presence?on_conflict=session_id`, {
+    // Routed through a SECURITY DEFINER function so the presence table stays
+    // fully locked down (anon never touches it directly).
+    await fetch(`${SYNC_URL}/rest/v1/rpc/heartbeat`, {
       method: 'POST',
-      headers: headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
-      body: JSON.stringify({ session_id: session(), seen_at: new Date().toISOString() }),
+      headers: headers(),
+      body: JSON.stringify({ p_session: session() }),
     });
   } catch {
     /* best-effort; ignore */

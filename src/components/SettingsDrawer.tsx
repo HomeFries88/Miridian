@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { actions, getState, useStore } from '../store';
 import { downloadFile, hasCloud, migrate } from '../lib/platform';
 import { parseCode, toCode, toJSON } from '../lib/export';
-import { cloudPull, cloudPush, getStats, getSyncCode, newSyncCode, setSyncCode, syncConfigured, type AppStats } from '../lib/sync';
+import { cloudPull, cloudPush, getSyncCode, newSyncCode, setSyncCode, syncConfigured } from '../lib/sync';
 import { THEMES } from '../lib/themes';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
@@ -19,21 +19,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [syncCode, setSyncCodeInput] = useState(getSyncCode());
   const [syncBusy, setSyncBusy] = useState<'' | 'push' | 'pull'>('');
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
-  const [stats, setStats] = useState<AppStats | null>(null);
   const file = useRef<HTMLInputElement>(null);
-
-  // Live community counts while this drawer is open.
-  useEffect(() => {
-    if (!syncConfigured()) return;
-    let alive = true;
-    const load = () => void getStats().then((s) => alive && s && setStats(s));
-    load();
-    const t = setInterval(load, 15_000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, []);
 
   // Recompute whenever the data changes so the code always reflects the latest.
   void assignments;
@@ -218,17 +204,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             </div>
             {syncMsg && <p className="dim small" role="status">{syncMsg}</p>}
             <p className="dim small">Anyone who knows your code can read or overwrite this data, so keep it private. Loading replaces everything on this device (newest device wins).</p>
-          </fieldset>
-        )}
-        {syncConfigured() && (
-          <fieldset>
-            <legend>Community</legend>
-            <div className="stat-row">
-              <div className="stat"><b>{stats ? stats.online : '—'}</b><span>online now</span></div>
-              <div className="stat"><b>{stats ? stats.users : '—'}</b><span>people</span></div>
-              <div className="stat"><b>{stats ? stats.assignments.toLocaleString() : '—'}</b><span>assignments tracked</span></div>
-            </div>
-            <p className="dim small">{stats ? 'Aggregate counts across everyone using Miridian — no one’s assignments or identity are shared.' : 'Live counts will appear once the stats function is set up in Supabase (see setup).'}</p>
           </fieldset>
         )}
         <fieldset>

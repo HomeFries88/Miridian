@@ -201,11 +201,11 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 .code-box { width: 100%; resize: vertical; font-family: inherit; font-size: 11px; line-height: 1.4; min-height: 54px; padding: 6px 8px; background: var(--space-2); color: var(--white); border: 1px solid var(--cerulean); word-break: break-all; }
 .code-box:focus { outline: none; border-color: var(--sky); }
 .sync-gen { display: flex; align-items: flex-end; }
-.stat-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
-.stat { flex: 1 1 90px; display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--cerulean); background: var(--space-2); text-align: center; }
-.stat b { font-size: 22px; color: var(--sky); font-weight: 700; font-variant-numeric: tabular-nums; }
-.stat span { font-size: 11px; color: var(--dim); letter-spacing: 0.02em; }
-.online-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; }
+/* live community totals in the top bar */
+.community-bar { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; }
+.cstat { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--dim); }
+.cstat b { color: var(--white); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cstat em { font-style: normal; color: var(--faint); font-size: 10px; letter-spacing: 0.02em; }
 .online-dot { width: 7px; height: 7px; border-radius: 50%; background: #3ad29f; box-shadow: 0 0 6px #3ad29f; flex: none; animation: online-pulse 2.2s ease-in-out infinite; }
 @keyframes online-pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .online-dot { animation: none; } }
