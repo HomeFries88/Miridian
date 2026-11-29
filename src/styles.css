@@ -205,6 +205,10 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 .stat { flex: 1 1 90px; display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--cerulean); background: var(--space-2); text-align: center; }
 .stat b { font-size: 22px; color: var(--sky); font-weight: 700; font-variant-numeric: tabular-nums; }
 .stat span { font-size: 11px; color: var(--dim); letter-spacing: 0.02em; }
+.online-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.online-dot { width: 7px; height: 7px; border-radius: 50%; background: #3ad29f; box-shadow: 0 0 6px #3ad29f; flex: none; animation: online-pulse 2.2s ease-in-out infinite; }
+@keyframes online-pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .online-dot { animation: none; } }
 .inbox-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; font-size: 12px; border: 1px solid var(--cerulean); background: rgb(0 168 232 / 0.08); color: var(--dim); }
 .inbox-chip .x { font-size: 14px; line-height: 1; padding: 0 2px; }
 .inbox-tag { display: inline-block; margin-right: 6px; padding: 0 5px; font-size: 10px; border: 1px solid var(--cerulean); color: var(--sky); border-radius: 2px; }

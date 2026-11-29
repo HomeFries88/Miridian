@@ -15,6 +15,7 @@ import { EditModal } from './components/EditModal';
 import { DailyPlan } from './components/DailyPlan';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { DueSoon } from './components/DueSoon';
+import { OnlineBadge } from './components/OnlineBadge';
 import { maybeNotifyDueSoon } from './lib/notify';
 import { heartbeat } from './lib/sync';
 
@@ -239,6 +240,7 @@ export function App() {
           </button>
         </nav>
         <div className="top-actions">
+          <OnlineBadge />
           <span className={`save save-${saveStatus}`} title={saveStatus === 'cloud' ? 'Saved to your account' : saveStatus === 'local' ? 'Saved in this browser' : 'Could not save'}>
             {saveStatus === 'cloud' ? '● synced' : saveStatus === 'local' ? '● saved' : '▲ not saved'}
           </span>
