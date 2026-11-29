@@ -75,10 +75,53 @@ export interface AppStats {
   online: number;
 }
 
-let sessionId = '';
-const session = () => (sessionId ||= crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+const DEVICE_KEY = 'eisen.deviceid';
 
-/** Mark this device as online (called periodically while the app is open). */
+/** A stable id for this browser (survives reloads and tabs). */
+function deviceId(): string {
+  try {
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!id) {
+      id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  } catch {
+    return 'nostore';
+  }
+}
+
+const hex32 = (s: string): string => {
+  let out = '';
+  for (let seed = 0; out.length < 32; seed++) {
+    let h = (2166136261 ^ seed) >>> 0;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    out += (h >>> 0).toString(16).padStart(8, '0');
+  }
+  return out.slice(0, 32);
+};
+const asUuid = (h: string): string => `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+
+/**
+ * A DETERMINISTIC presence id, so the "online" count is per-ACCOUNT, not per-tab:
+ * keyed by the sync username when signed in (same account on any device → one id),
+ * otherwise a stable per-browser device id. Reloads and extra tabs don't multiply.
+ */
+async function presenceId(): Promise<string> {
+  const identity = `miridian:${getSyncUser().trim().toLowerCase() || deviceId()}`;
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity));
+      const hex = Array.from(new Uint8Array(buf).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+      return asUuid(hex);
+    }
+  } catch {
+    /* fall through to the non-crypto hash */
+  }
+  return asUuid(hex32(identity));
+}
+
+/** Mark this account/device as online (called periodically while the app is open). */
 export async function heartbeat(): Promise<void> {
   if (!syncConfigured()) return;
   try {
@@ -87,7 +130,7 @@ export async function heartbeat(): Promise<void> {
     await fetch(`${SYNC_URL}/rest/v1/rpc/heartbeat`, {
       method: 'POST',
       headers: headers(),
-      body: JSON.stringify({ p_session: session() }),
+      body: JSON.stringify({ p_session: await presenceId() }),
     });
   } catch {
     /* best-effort; ignore */
