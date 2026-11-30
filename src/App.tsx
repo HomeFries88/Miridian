@@ -65,6 +65,7 @@ export function App() {
   const [showCompleted, setShowCompleted] = useState(false);
   const [mobileTab, setMobileTab] = useState<'input' | 'list' | 'matrix'>('matrix');
   const narrow = useNarrow();
+  const phone = useNarrow(600); // phone layout: compact header, stats move to Home
   const titleRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const toast = useStore((s) => s.toast);
@@ -251,12 +252,14 @@ export function App() {
         <nav className="tabs" role="tablist" aria-label="Windows" data-tour="tabs">
           {WINS.map((w, i) => (
             <button key={w} role="tab" aria-selected={win === w} className={win === w ? 'on' : ''} onClick={() => setWin(w)}>
-              [ {w.toUpperCase()} ] <kbd>{i + 1}</kbd>
+              <span className="tab-br" aria-hidden>[ </span>
+              {w.toUpperCase()}
+              <span className="tab-br" aria-hidden> ]</span> <kbd>{i + 1}</kbd>
             </button>
           ))}
         </nav>
         <div className="top-actions">
-          <CommunityBar />
+          {!phone && <CommunityBar />}
           {autoSync.user ? (
             // Username auto-sync is on: show its state (click to open Settings / the conflict choice).
             <button
@@ -280,20 +283,23 @@ export function App() {
             </span>
           )}
           <div className="export">
-            <button className="btn" aria-haspopup="menu" aria-expanded={exportOpen} onClick={() => setExportOpen((o) => !o)}>
-              Export ▾
+            <button className="btn export-btn" aria-haspopup="menu" aria-expanded={exportOpen} aria-label="Export or print" onClick={() => setExportOpen((o) => !o)}>
+              {phone ? '⋯' : 'Export ▾'}
             </button>
             {exportOpen && (
               <div className="menu" role="menu">
                 <button role="menuitem" onClick={() => doExport('csv')}>CSV (.csv)</button>
                 <button role="menuitem" onClick={() => doExport('txt')}>Text (.txt)</button>
                 <button role="menuitem" onClick={() => doExport('json')}>Backup (.json)</button>
+                <button role="menuitem" onClick={() => { setExportOpen(false); void doPrint(); }}>Print plan / PDF</button>
               </div>
             )}
           </div>
-          <button className="btn" onClick={doPrint} title="Print or save today's plan as PDF">
-            Print plan
-          </button>
+          {!phone && (
+            <button className="btn" onClick={doPrint} title="Print or save today's plan as PDF">
+              Print<span className="wide-only"> plan</span>
+            </button>
+          )}
           <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Settings" title="Settings" data-tour="settings">
             ⚙
           </button>
@@ -314,7 +320,7 @@ export function App() {
 
       <main className="main">
         {win === 'home' ? (
-          <HomeView onGo={setWin} onEdit={setEditId} onNew={newAssignment} onTour={() => setTouring(true)} />
+          <HomeView onGo={setWin} onEdit={setEditId} onNew={newAssignment} onTour={() => setTouring(true)} community={phone ? <CommunityBar /> : null} />
         ) : win === 'matrix' ? (
           narrow ? (
             <div className="mobile">

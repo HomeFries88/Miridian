@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useStore } from '../store';
 import { dueLabel, fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates';
 import { QUADRANT_META, TYPE_META, priorityColor, score } from '../lib/scoring';
@@ -9,7 +9,19 @@ export type Win = 'home' | 'matrix' | 'plan' | 'calendar' | 'feedback';
 const greeting = (h: number) => (h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening');
 
 /** Home (key 1): a glance at what's due, today's plan, and the way into everything else. */
-export function HomeView({ onGo, onEdit, onNew, onTour }: { onGo: (w: Win) => void; onEdit: (id: string) => void; onNew: () => void; onTour: () => void }) {
+export function HomeView({
+  onGo,
+  onEdit,
+  onNew,
+  onTour,
+  community,
+}: {
+  onGo: (w: Win) => void;
+  onEdit: (id: string) => void;
+  onNew: () => void;
+  onTour: () => void;
+  community?: ReactNode; // the live "online / people / tracked" stats, shown here on phones instead of the top bar
+}) {
   const assignments = useStore((s) => s.assignments);
   const settings = useStore((s) => s.settings);
   const today = useStore((s) => s.today);
@@ -49,6 +61,7 @@ export function HomeView({ onGo, onEdit, onNew, onTour }: { onGo: (w: Win) => vo
         <div>
           <h1>{greeting(d.getHours())}</h1>
           <p className="dim">{prettyDate(today)}</p>
+          {community && <div className="home-community">{community}</div>}
         </div>
         <div className="plan-actions no-print">
           <button className="btn" onClick={onTour} data-tour="replay">

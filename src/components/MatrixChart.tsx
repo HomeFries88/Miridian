@@ -26,6 +26,7 @@ interface EventBar {
 type View = { x0: number; x1: number; y0: number; y1: number };
 
 const M = { l: 46, r: 18, t: 18, b: 40 };
+const ZOOM_CTRL_W = 30; // width of the floating zoom buttons + their gap, kept clear of labels
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
@@ -120,6 +121,7 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
   const vy0 = clamp(view?.y0 ?? 0, 0, 10);
   const vy1 = clamp(view?.y1 ?? 10, 0, 10);
   const isZoomed = view != null;
+  const edgePad = isZoomed ? 0 : 16; // > the largest dot radius (12) plus its outline/glow
 
   const sx = (d: number) => M.l + ((clamp(d, 0, maxDays) - vx0) / (vx1 - vx0 || 1)) * iw;
   const sy = (v: number) => M.t + (1 - (v - vy0) / (vy1 - vy0 || 1)) * ih;
@@ -315,8 +317,10 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
               <feMergeNode in="SourceGraphic" />
             </feMerge>
           </filter>
+          {/* At the full view nothing lies beyond the edges, so let dots at the edges (importance 10,
+              overdue) show whole instead of cut in half. Zoomed in, clip strictly to the axes. */}
           <clipPath id="plot">
-            <rect x={M.l} y={M.t} width={iw} height={ih} />
+            <rect x={M.l - edgePad} y={M.t - edgePad} width={iw + edgePad * 2} height={ih + edgePad * 2} />
           </clipPath>
         </defs>
 
@@ -481,7 +485,8 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
         {!narrow && (
           <g className="qlabel">
             <text x={M.l + 6} y={M.t + 14}>{QUADRANT_META.do.label}</text>
-            <text x={W - M.r - 6} y={M.t + 14} textAnchor="end">{QUADRANT_META.plan.label}</text>
+            {/* top-right sits left of the zoom buttons (they float over that corner) */}
+            <text x={W - M.r - 6 - ZOOM_CTRL_W} y={M.t + 14} textAnchor="end">{QUADRANT_META.plan.label}</text>
             <text x={M.l + 6} y={H - M.b - 8}>{QUADRANT_META.quick.label}</text>
             <text x={W - M.r - 6} y={H - M.b - 8} textAnchor="end">{QUADRANT_META.later.label}</text>
           </g>
