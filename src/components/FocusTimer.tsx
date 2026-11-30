@@ -53,7 +53,9 @@ export function FocusTimer() {
   const secNow = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
   const active = blocks.find((x) => secNow >= x.s && secNow < x.e) ?? null;
   const upcoming = blocks.find((x) => x.s > secNow) ?? null;
-  const activeId = active?.b.id ?? null;
+  // Key transitions on the block's start time + kind, NOT its id: the plan gets
+  // regenerated (new ids) on any settings change, which must not trip an alert.
+  const activeSig = active ? `${active.b.start}|${active.b.kind}` : null;
 
   const titlesOf = (segs: { assignmentId: string }[]) => segs.map((seg) => byId.get(seg.assignmentId) ?? '…').join(' + ');
   const headOf = (b: NonNullable<typeof active>['b']): { head: string; detail: string } => {
@@ -70,9 +72,9 @@ export function FocusTimer() {
   const prevRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     const prev = prevRef.current;
-    prevRef.current = activeId;
-    if (prev === undefined || prev === activeId) return; // first mount / no change
-    if (!activeId || !alertsRef.current) return;
+    prevRef.current = activeSig;
+    if (prev === undefined || prev === activeSig) return; // first mount / no real transition
+    if (!activeSig || !alertsRef.current) return; // entered a gap, or alerts off
     const b = activeRef.current!.b;
     const { head, detail } = headOf(b);
     if (notifyPermission() === 'granted') {
@@ -84,11 +86,10 @@ export function FocusTimer() {
     }
     beep();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId]);
+  }, [activeSig]);
 
   const toggleAlerts = async () => {
     if (!alertsOn) {
-      beep(); // also warms up audio under this user gesture
       const ok = notifySupported() ? await requestNotify() : false;
       actions.setSettings({ planAlerts: true });
       actions.toast(ok ? 'Plan alerts on — a nudge at each block.' : 'Plan alerts on (allow notifications for pop-ups too).');
