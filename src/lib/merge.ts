@@ -28,6 +28,20 @@ export function sameContent(a: PersistedState, b: PersistedState): boolean {
   );
 }
 
+/**
+ * Sample assignments are a one-time demo and never belong in an account. Remove them,
+ * leaving deletion markers so any copies that already reached other devices go too.
+ */
+export function scrubSamples(d: PersistedState, now = Date.now()): PersistedState {
+  const samples = d.assignments.filter((a) => a.id.startsWith('sample-'));
+  if (!samples.length) return d;
+  return {
+    ...d,
+    assignments: d.assignments.filter((a) => !a.id.startsWith('sample-')),
+    deleted: [...(d.deleted ?? []).filter((t) => !samples.some((s) => s.id === t.id)), ...samples.map((s) => ({ id: s.id, at: now }))],
+  };
+}
+
 /** Pick the newer of two versions; exact ties go to the same side on every device. */
 function newer<T>(x: T, xt: number, y: T, yt: number): T {
   if (xt !== yt) return xt > yt ? x : y;

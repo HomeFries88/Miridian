@@ -4,7 +4,7 @@ import { score } from '../src/lib/scoring';
 import { generatePlan } from '../src/lib/scheduler';
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
-import { eq, merge, sameContent } from '../src/lib/merge';
+import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
 const today = '2026-11-25';
 const mk = (id: string, type: AssignmentType, est: number, d: number): Assignment => ({
@@ -108,4 +108,18 @@ console.log('scheduler: example plan and overload (230) match');
   const plainA = mk('a', 'quiz', 30, 1);
   assert.ok(sameContent(merge(st([plainA]), st([plainA]), NOW), st([plainA])));
   console.log('auto-sync: merge keeps the newest change per item and never drops newer items');
+
+  // Samples: scrubbed out with deletion markers, so they vanish on other devices too.
+  const S1 = mk('sample-1', 'quiz', 30, 1), S2 = at(mk('sample-2', 'exam', 60, 2), 3);
+  const polluted = st([A, S1, S2]);
+  const clean = scrubSamples(polluted, NOW);
+  assert.equal(ids(clean), 'a');
+  assert.deepEqual((clean.deleted ?? []).map((t) => t.id).sort(), ['sample-1', 'sample-2']);
+  assert.equal(scrubSamples(clean, NOW), clean); // nothing to do → same object
+  // Another device still holding the samples: merging with the cleaned copy removes them.
+  assert.equal(ids(merge(st([A, S1, S2]), clean, NOW)), 'a');
+  // And the cleaned result is stable (no back-and-forth).
+  const settled = merge(clean, st([A, S1, S2]), NOW);
+  assert.ok(sameContent(merge(settled, clean, NOW), settled));
+  console.log('auto-sync: sample assignments are removed everywhere and stay removed');
 }

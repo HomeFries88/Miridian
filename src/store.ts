@@ -57,11 +57,35 @@ function sampleAssignments(today: string): Assignment[] {
   ];
 }
 
+const SAMPLES_DONE = 'eisen.samplesDone';
+/** Remember that this device is past the sample-assignment stage (cleared, or signed in). */
+export function markSamplesDone() {
+  try {
+    localStorage.setItem(SAMPLES_DONE, '1');
+  } catch {
+    /* storage blocked */
+  }
+}
+/**
+ * Samples are a one-time demo for someone brand new on this device. Never again once
+ * they've been cleared, or when an account (Google or username sync) is signed in —
+ * those keep data outside this browser, so "nothing saved here" doesn't mean "new".
+ */
+function shouldShowSamples(): boolean {
+  try {
+    if (localStorage.getItem(SAMPLES_DONE) || localStorage.getItem('eisen.sync')) return false;
+    for (let i = 0; i < localStorage.length; i++) if (/^sb-.*-auth-token$/.test(localStorage.key(i) ?? '')) return false;
+  } catch {
+    /* storage blocked — show them */
+  }
+  return true;
+}
+
 const today0 = todayISO();
 const saved = loadLocal();
 
 let state: AppState = {
-  assignments: saved?.assignments ?? sampleAssignments(today0),
+  assignments: saved?.assignments ?? (shouldShowSamples() ? sampleAssignments(today0) : []),
   settings: { ...DEFAULT_SETTINGS, ...(saved?.settings ?? {}) },
   plan: saved?.plan,
   deleted: saved?.deleted ?? [],
@@ -128,7 +152,11 @@ function stamp(prev: AppState, next: AppState): AppState {
 }
 
 function set(next: AppState, opts: { persist?: boolean; remote?: boolean } = { persist: true }) {
-  if (opts.persist !== false && !opts.remote) next = stamp(state, next);
+  if (opts.persist !== false && !opts.remote) {
+    next = stamp(state, next);
+    const isSample = (a: Assignment) => a.id.startsWith('sample-');
+    if (state.assignments.some(isSample) && !next.assignments.some(isSample)) markSamplesDone(); // last sample gone, however it went
+  }
   state = next;
   emit();
   if (opts.persist !== false) {
@@ -268,9 +296,11 @@ export const actions = {
     }
   },
   clearSamples() {
+    markSamplesDone();
     set(syncPlan({ ...state, assignments: state.assignments.filter((a) => !a.id.startsWith('sample-')) }, !!state.plan?.locked));
   },
   clearAll() {
+    markSamplesDone();
     set(syncPlan({ ...state, assignments: [], plan: undefined }));
   },
   replaceAll(data: PersistedState) {

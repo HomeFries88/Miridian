@@ -18,9 +18,9 @@
  * own assignments, when the account has different ones (combine, or keep one).
  */
 import { useSyncExternalStore } from 'react';
-import { actions, onLocalChange } from '../store';
+import { actions, markSamplesDone, onLocalChange } from '../store';
 import { migrate } from './platform';
-import { merge, sameContent } from './merge';
+import { merge, sameContent, scrubSamples } from './merge';
 import { rpc, setSyncUser, syncConfigured } from './sync';
 import type { PersistedState } from '../types';
 
@@ -160,14 +160,20 @@ async function pull(since: number) {
 /** Bring this device and the server version `rev` into agreement (merge if they differ). */
 async function reconcile(rev: number, remote: PersistedState | null, depth = 0) {
   const s = session!;
-  const local = actions.snapshot();
+  // Samples never go into (or stay in) an account — drop them here and everywhere.
+  const current = actions.snapshot();
+  const local = scrubSamples(current);
+  if (local !== current) {
+    actions.applyRemote(local);
+    markSamplesDone();
+  }
   s.rev = rev;
   if (!remote) {
     s.dirty = local.assignments.length > 0; // empty account → upload what's here
   } else {
-    const merged = merge(local, remote);
+    const merged = merge(local, scrubSamples(remote));
     if (!sameContent(merged, local)) actions.applyRemote(merged);
-    s.dirty = !sameContent(merged, remote);
+    s.dirty = !sameContent(merged, remote); // vs the account as stored, so a cleanup goes up too
   }
   saveSession();
   if (s.dirty) await push(depth);
