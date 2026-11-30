@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { Assignment, AssignmentType, DailyPlan, PersistedState, Settings } from './types';
+import type { Assignment, AssignmentType, DailyPlan, PersistedState, Settings, Tombstone } from './types';
 import { DEFAULT_SETTINGS } from './types';
 import { addDays, nowMinutes, todayISO } from './lib/dates';
 import { generatePlan, regenerateRemaining } from './lib/scheduler';
@@ -19,6 +19,8 @@ export interface AppState {
   assignments: Assignment[];
   settings: Settings;
   plan?: DailyPlan;
+  deleted: Tombstone[]; // recent deletions, so sync can't resurrect them
+  settingsAt: number; // when settings last changed (0 = never/unknown)
   today: string;
   now: number; // epoch ms, advanced each minute so the matrix updates live
   user: AuthUser | null; // signed-in account (null = anonymous / local only)
@@ -62,6 +64,8 @@ let state: AppState = {
   assignments: saved?.assignments ?? sampleAssignments(today0),
   settings: { ...DEFAULT_SETTINGS, ...(saved?.settings ?? {}) },
   plan: saved?.plan,
+  deleted: saved?.deleted ?? [],
+  settingsAt: saved?.settingsAt ?? 0,
   today: today0,
   now: Date.now(),
   user: null,
@@ -87,7 +91,7 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function persist() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const data: PersistedState = { schemaVersion: 1, assignments: state.assignments, settings: state.settings, plan: state.plan };
+    const data = actions.snapshot();
     save(data, (st) => {
       if (st !== state.saveStatus) {
         state = { ...state, saveStatus: st };
@@ -103,7 +107,28 @@ export const onLocalChange = (fn: (() => void) | null) => {
   localChangeListener = fn;
 };
 
+const TOMBSTONE_DAYS = 90;
+/**
+ * Stamp a local edit for sync: changed/new assignments get `updatedAt = now`,
+ * removed ones leave a tombstone, and a settings change records `settingsAt`.
+ * Unchanged assignments keep their object identity in every action, so a
+ * reference check is enough to tell what changed.
+ */
+function stamp(prev: AppState, next: AppState): AppState {
+  const now = Date.now();
+  const before = new Map(prev.assignments.map((a) => [a.id, a]));
+  const assignments = next.assignments.map((a) => (before.get(a.id) === a ? a : { ...a, updatedAt: now }));
+  const ids = new Set(next.assignments.map((a) => a.id));
+  const cutoff = now - TOMBSTONE_DAYS * 864e5;
+  const deleted = [
+    ...next.deleted.filter((t) => t.at > cutoff && !ids.has(t.id)),
+    ...prev.assignments.filter((a) => !ids.has(a.id)).map((a) => ({ id: a.id, at: now })),
+  ];
+  return { ...next, assignments, deleted, settingsAt: prev.settings !== next.settings ? now : next.settingsAt };
+}
+
 function set(next: AppState, opts: { persist?: boolean; remote?: boolean } = { persist: true }) {
+  if (opts.persist !== false && !opts.remote) next = stamp(state, next);
   state = next;
   emit();
   if (opts.persist !== false) {
@@ -253,10 +278,20 @@ export const actions = {
   },
   /** Take in data that arrived from another device (saved here, but not echoed back up). */
   applyRemote(data: PersistedState) {
-    set(syncPlan({ ...state, assignments: data.assignments, settings: { ...DEFAULT_SETTINGS, ...data.settings }, plan: data.plan }), { remote: true });
+    set(
+      syncPlan({
+        ...state,
+        assignments: data.assignments,
+        settings: { ...DEFAULT_SETTINGS, ...data.settings },
+        plan: data.plan,
+        deleted: data.deleted ?? [],
+        settingsAt: data.settingsAt ?? 0,
+      }),
+      { remote: true },
+    );
   },
   snapshot(): PersistedState {
-    return { schemaVersion: 1, assignments: state.assignments, settings: state.settings, plan: state.plan };
+    return { schemaVersion: 1, assignments: state.assignments, settings: state.settings, plan: state.plan, deleted: state.deleted, settingsAt: state.settingsAt };
   },
   /**
    * Redirect to Google to sign in. Requests the Calendar read scope too, so the
@@ -350,6 +385,8 @@ async function handleSignedIn(user: AuthUser) {
         assignments: res.remote.assignments,
         settings: { ...DEFAULT_SETTINGS, ...res.remote.settings },
         plan: res.remote.plan,
+        deleted: res.remote.deleted ?? [],
+        settingsAt: res.remote.settingsAt ?? 0,
         user,
         saveStatus: 'cloud',
         wipe: state.wipe + 1,
@@ -382,6 +419,8 @@ function handleSignedOut() {
       assignments: local?.assignments ?? [],
       settings: { ...DEFAULT_SETTINGS, ...(local?.settings ?? {}) },
       plan: local?.plan,
+      deleted: local?.deleted ?? [],
+      settingsAt: local?.settingsAt ?? 0,
       saveStatus: 'local',
       gmailAccounts: [],
       wipe: wasSignedIn ? state.wipe + 1 : state.wipe,
@@ -417,6 +456,8 @@ export async function initAuth() {
         assignments: res.remote.assignments,
         settings: { ...DEFAULT_SETTINGS, ...res.remote.settings },
         plan: res.remote.plan,
+        deleted: res.remote.deleted ?? [],
+        settingsAt: res.remote.settingsAt ?? 0,
         saveStatus: 'cloud',
       });
       emit();

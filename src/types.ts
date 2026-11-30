@@ -14,6 +14,13 @@ export interface Assignment {
   createdAt: string;
   sourceId?: string; // e.g. 'gcal:<eventId>' — set for imported items, used to avoid duplicates
   recurrenceId?: string; // shared by all occurrences created from one recurring entry
+  updatedAt?: number; // epoch ms of the last change (set by the store) — newest wins when syncing
+}
+
+/** Marker left when an assignment is deleted, so sync doesn't bring it back from an older copy. */
+export interface Tombstone {
+  id: string;
+  at: number; // epoch ms of the deletion
 }
 
 export interface Settings {
@@ -54,6 +61,8 @@ export interface PersistedState {
   assignments: Assignment[];
   settings: Settings;
   plan?: DailyPlan;
+  deleted?: Tombstone[]; // recent deletions (for sync)
+  settingsAt?: number; // epoch ms settings last changed (for sync)
 }
 
 export type Quadrant = 'do' | 'plan' | 'quick' | 'later';

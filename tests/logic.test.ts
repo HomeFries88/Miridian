@@ -4,7 +4,7 @@ import { score } from '../src/lib/scoring';
 import { generatePlan } from '../src/lib/scheduler';
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
-import { eq, merge3 } from '../src/lib/merge';
+import { eq, merge, sameContent } from '../src/lib/merge';
 
 const today = '2026-11-25';
 const mk = (id: string, type: AssignmentType, est: number, d: number): Assignment => ({
@@ -49,40 +49,63 @@ const plan2 = generatePlan([cases[0][0], cases[1][0], cases[2][0], cases[3][0]],
 assert.equal(plan2.overloadMinutes, 230);
 console.log('scheduler: example plan and overload (230) match');
 
-// ── Auto-sync three-way merge ────────────────────────────────────────────────
+// ── Auto-sync merge: newest change wins, per item ─────────────────────────────
 {
-  const A = mk('a', 'quiz', 30, 1);
-  const B = mk('b', 'exam', 120, 3);
-  const C = mk('c', 'daily', 20, 0);
-  const st = (assignments: Assignment[], settings = DEFAULT_SETTINGS): PersistedState => ({ schemaVersion: 1, assignments, settings });
-  const base = { assignments: [A, B, C], settings: DEFAULT_SETTINGS };
+  const T = (n: number) => 1_800_000_000_000 + n * 1000; // fixed timestamps
+  const at = (a: Assignment, t: number): Assignment => ({ ...a, updatedAt: T(t) });
+  const A = at(mk('a', 'quiz', 30, 1), 1);
+  const B = at(mk('b', 'exam', 120, 3), 1);
+  const C = at(mk('c', 'daily', 20, 0), 1);
+  const st = (assignments: Assignment[], extra: Partial<PersistedState> = {}): PersistedState => ({ schemaVersion: 1, assignments, settings: DEFAULT_SETTINGS, ...extra });
   const ids = (d: PersistedState) => d.assignments.map((x) => x.id).sort().join(',');
+  const get = (d: PersistedState, id: string) => d.assignments.find((x) => x.id === id);
+  const NOW = T(100);
 
   // Key order doesn't matter (Postgres jsonb reorders keys).
   assert.ok(eq({ x: 1, y: { p: 1, q: 2 } }, { y: { q: 2, p: 1 }, x: 1 }));
 
   // Each side adds something different → both kept.
-  const D = mk('d', 'task', 0, 2), E = mk('e', 'task', 0, 2);
-  assert.equal(ids(merge3(base, st([A, B, C, D]), st([A, B, C, E]))), 'a,b,c,d,e');
+  const D = at(mk('d', 'task', 0, 2), 5), E = at(mk('e', 'task', 0, 2), 6);
+  assert.equal(ids(merge(st([A, B, C, D]), st([A, B, C, E]), NOW)), 'a,b,c,d,e');
 
-  // Deleted on one side, untouched on the other → deleted.
-  assert.equal(ids(merge3(base, st([A, C]), st([A, B, C]))), 'a,c');
-  assert.equal(ids(merge3(base, st([A, B, C]), st([A, C]))), 'a,c');
+  // THE BUG SEEN IN THE BROWSER: a tab holding an older copy (missing a newer item,
+  // no deletion recorded) must not delete it — the newer item survives.
+  const added = at(mk('new', 'task', 0, 1), 9);
+  assert.equal(ids(merge(st([A, B]), st([A, B, added]), NOW)), 'a,b,new');
+  assert.equal(ids(merge(st([A, B, added]), st([A, B]), NOW)), 'a,b,new');
 
-  // Edited remotely only → remote version; edited locally only → local version.
-  const Bdone = { ...B, completed: true };
-  assert.equal(merge3(base, st([A, B, C]), st([A, Bdone, C])).assignments.find((x) => x.id === 'b')!.completed, true);
-  const Cren = { ...C, title: 'renamed' };
-  assert.equal(merge3(base, st([A, B, Cren]), st([A, B, C])).assignments.find((x) => x.id === 'c')!.title, 'renamed');
+  // A real deletion (tombstone newer than the item's last edit) wins, from either side.
+  assert.equal(ids(merge(st([A, C], { deleted: [{ id: 'b', at: T(3) }] }), st([A, B, C]), NOW)), 'a,c');
+  assert.equal(ids(merge(st([A, B, C]), st([A, C], { deleted: [{ id: 'b', at: T(3) }] }), NOW)), 'a,c');
+  // …but an edit made after the deletion brings it back, and the marker is dropped.
+  const Blate = at({ ...B, title: 'edited later' }, 4);
+  const revived = merge(st([A, C], { deleted: [{ id: 'b', at: T(3) }] }), st([A, Blate, C]), NOW);
+  assert.equal(get(revived, 'b')?.title, 'edited later');
+  assert.equal((revived.deleted ?? []).length, 0);
 
-  // Edited on both → this device wins; edited here but deleted there → kept.
-  const Cother = { ...C, title: 'other' };
-  assert.equal(merge3(base, st([A, B, Cren]), st([A, B, Cother])).assignments.find((x) => x.id === 'c')!.title, 'renamed');
-  assert.equal(ids(merge3(base, st([A, B, Cren]), st([A, B]))), 'a,b,c');
+  // Newer edit wins regardless of side.
+  const Bdone = at({ ...B, completed: true }, 2);
+  assert.equal(get(merge(st([A, B, C]), st([A, Bdone, C]), NOW), 'b')?.completed, true);
+  assert.equal(get(merge(st([A, Bdone, C]), st([A, B, C]), NOW), 'b')?.completed, true);
 
-  // Settings merge per field.
-  const m = merge3(base, st([A], { ...DEFAULT_SETTINGS, theme: 'sakura' }), st([A], { ...DEFAULT_SETTINGS, blockMinutes: 30 }));
-  assert.equal(m.settings.theme, 'sakura');
-  assert.equal(m.settings.blockMinutes, 30);
-  console.log('auto-sync: three-way merge keeps both sides\' changes');
+  // Same timestamp, different content → same winner on both devices (no ping-pong).
+  const C1 = at({ ...C, title: 'one' }, 7), C2 = at({ ...C, title: 'two' }, 7);
+  assert.equal(get(merge(st([C1]), st([C2]), NOW), 'c')?.title, get(merge(st([C2]), st([C1]), NOW), 'c')?.title);
+
+  // Settings: whoever changed them last.
+  const m = merge(st([A], { settings: { ...DEFAULT_SETTINGS, theme: 'sakura' }, settingsAt: T(5) }), st([A], { settings: { ...DEFAULT_SETTINGS, theme: 'lagoon' }, settingsAt: T(8) }), NOW);
+  assert.equal(m.settings.theme, 'lagoon');
+
+  // Order-independent and stable: merging either way gives the same data, and re-merging changes nothing.
+  const left = st([A, Bdone, D], { deleted: [{ id: 'c', at: T(4) }] });
+  const right = st([A, B, C, E], { settings: { ...DEFAULT_SETTINGS, blockMinutes: 30 }, settingsAt: T(3) });
+  const lr = merge(left, right, NOW), rl = merge(right, left, NOW);
+  assert.ok(sameContent(lr, rl));
+  assert.ok(sameContent(merge(lr, right, NOW), lr));
+  assert.ok(sameContent(merge(lr, lr, NOW), lr));
+
+  // Old data without timestamps still merges (identical copies stay identical).
+  const plainA = mk('a', 'quiz', 30, 1);
+  assert.ok(sameContent(merge(st([plainA]), st([plainA]), NOW), st([plainA])));
+  console.log('auto-sync: merge keeps the newest change per item and never drops newer items');
 }

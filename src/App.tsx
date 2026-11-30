@@ -22,7 +22,7 @@ import { DueSoon } from './components/DueSoon';
 import { CommunityBar } from './components/CommunityBar';
 import { maybeNotifyDueSoon } from './lib/notify';
 import { heartbeat } from './lib/sync';
-import { startAutoSync, useAutoSync } from './lib/autosync';
+import { resync, startAutoSync, useAutoSync } from './lib/autosync';
 import { SyncConflictModal } from './components/SyncSettings';
 
 const WINS: Win[] = ['home', 'matrix', 'plan', 'calendar', 'feedback']; // order = keys 1–5
@@ -105,6 +105,9 @@ export function App() {
   useEffect(() => {
     if (wipe === 0) return;
     setWipePhase('reveal');
+    // A Google sign-in/out just swapped the whole dataset; if username auto-sync is
+    // on, re-check against it so an older Google copy can't replace newer synced data.
+    void resync();
   }, [wipe]);
 
   // Once the sweep starts, remove the overlay after it finishes.
@@ -254,7 +257,7 @@ export function App() {
         </nav>
         <div className="top-actions">
           <CommunityBar />
-          {autoSync.user && saveStatus !== 'cloud' ? (
+          {autoSync.user ? (
             // Username auto-sync is on: show its state (click to open Settings / the conflict choice).
             <button
               className={`save save-btn sync-${autoSync.status}`}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useStore } from '../store';
+import { actions } from '../store';
 import { getSyncUser } from '../lib/sync';
-import { resolveConflict, signIn, signOut, syncNow, useAutoSync } from '../lib/autosync';
+import { getAutoSync, resolveConflict, resync, signIn, signOut, useAutoSync } from '../lib/autosync';
 import { Modal } from './EditModal';
 
 const ago = (t: number | null) => {
@@ -13,7 +13,6 @@ const ago = (t: number | null) => {
 /** "Sync across devices" section of Settings. */
 export function SyncSettings() {
   const sync = useAutoSync();
-  const google = useStore((s) => s.user != null);
   const [user, setUser] = useState(getSyncUser());
   const [pass, setPass] = useState('');
   const [busy, setBusy] = useState<'' | 'in' | 'new' | 'now'>('');
@@ -40,6 +39,15 @@ export function SyncSettings() {
     }
   };
 
+  // "Sync now" does a full re-check (not just "anything newer than what I have?") and says what happened.
+  const manualSync = async () => {
+    setBusy('now');
+    await resync();
+    setBusy('');
+    const now = getAutoSync();
+    actions.toast(now.status === 'synced' ? 'Synced ✓ — this device matches your account.' : now.status === 'offline' ? 'You’re offline — will sync when you reconnect.' : now.error ? `Couldn’t sync: ${now.error}` : 'Sync is waiting on a choice.');
+  };
+
   if (sync.user) {
     const line =
       sync.status === 'syncing'
@@ -57,9 +65,9 @@ export function SyncSettings() {
         <p className="sync-on">
           <span className={`sync-dot s-${sync.status}`} aria-hidden /> Auto-sync is on as <b>{sync.user}</b>
         </p>
-        <p className="dim small" role="status">{google ? 'Paused while you’re signed in with Google (that account syncs on its own).' : line}</p>
+        <p className="dim small" role="status">{line}</p>
         <div className="btn-row">
-          <button className="btn" type="button" disabled={!!busy || google} onClick={async () => { setBusy('now'); await syncNow(); setBusy(''); }}>
+          <button className="btn" type="button" disabled={!!busy} onClick={manualSync}>
             {busy === 'now' ? 'Syncing…' : 'Sync now'}
           </button>
           <button className="btn" type="button" onClick={() => void signOut()}>
@@ -115,14 +123,11 @@ export function SyncConflictModal() {
     setBusy(false);
   };
   const n = (k: number) => `${k} assignment${k === 1 ? '' : 's'}`;
-  const signin = conflict.reason === 'signin';
 
   return (
-    <Modal title={signin ? 'Combine your data?' : 'Two versions found'} onClose={() => setLater(true)}>
+    <Modal title="Combine your data?" onClose={() => setLater(true)}>
       <p className="overwrite-msg">
-        {signin
-          ? `Your account already has ${n(conflict.remoteCount)}, and this device has ${n(conflict.localCount)} of its own.`
-          : `This device and another device both changed things before they could sync. The other device has ${n(conflict.remoteCount)}; this one has ${n(conflict.localCount)}.`}
+        Your account already has {n(conflict.remoteCount)}, and this device has {n(conflict.localCount)} of its own.
       </p>
       <p className="dim small">Combining keeps everything from both. Or keep just one copy — the other is replaced on every device.</p>
       <div className="modal-actions">
@@ -130,7 +135,7 @@ export function SyncConflictModal() {
           Combine both
         </button>
         <button className="btn" disabled={busy} onClick={() => void pick('remote')}>
-          {signin ? 'Only my account’s' : 'Only the other device’s'}
+          Only my account’s
         </button>
         <button className="btn" disabled={busy} onClick={() => void pick('local')}>
           Only this device’s
