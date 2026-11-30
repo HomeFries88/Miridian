@@ -2,7 +2,8 @@ import { useRef, useState } from 'react';
 import { actions, getState, useStore } from '../store';
 import { downloadFile, hasCloud, migrate } from '../lib/platform';
 import { parseCode, toCode, toJSON } from '../lib/export';
-import { cloudLoad, cloudSave, getSyncUser, setSyncUser, syncConfigured } from '../lib/sync';
+import { syncConfigured } from '../lib/sync';
+import { SyncSettings } from './SyncSettings';
 import { THEMES } from '../lib/themes';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
@@ -16,10 +17,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [restore, setRestore] = useState<{ msg: string; data?: ReturnType<typeof migrate> } | null>(null);
   const [pasteCode, setPasteCode] = useState('');
   const [copied, setCopied] = useState(false);
-  const [syncUser, setSyncUserInput] = useState(getSyncUser());
-  const [syncPass, setSyncPass] = useState('');
-  const [syncBusy, setSyncBusy] = useState<'' | 'push' | 'pull'>('');
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
   // Recompute whenever the data changes so the code always reflects the latest.
@@ -44,57 +41,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
       return;
     }
     setRestore({ msg: `Replace your current data with ${data.assignments.length} assignments from this code?`, data });
-  };
-
-  const creds = (): { user: string; pass: string } | null => {
-    const user = syncUser.trim();
-    const pass = syncPass;
-    if (user.length < 3) {
-      setSyncMsg('Pick a username (3+ characters).');
-      return null;
-    }
-    if (pass.length < 6) {
-      setSyncMsg('Pick a password (6+ characters).');
-      return null;
-    }
-    return { user, pass };
-  };
-
-  const doCloudSave = async () => {
-    const c = creds();
-    if (!c) return;
-    setSyncUser(c.user);
-    setSyncBusy('push');
-    setSyncMsg(null);
-    try {
-      await cloudSave(c.user, c.pass, actions.snapshot());
-      setSyncMsg('Saved to the cloud ✓');
-    } catch (e) {
-      setSyncMsg((e as Error).message);
-    } finally {
-      setSyncBusy('');
-    }
-  };
-
-  const doCloudLoad = async () => {
-    const c = creds();
-    if (!c) return;
-    setSyncUser(c.user);
-    setSyncBusy('pull');
-    setSyncMsg(null);
-    try {
-      const raw = await cloudLoad(c.user, c.pass);
-      const data = raw ? migrate(raw) : null;
-      if (!data) {
-        setSyncMsg('That account has no saved data yet — Save to cloud first.');
-        return;
-      }
-      setRestore({ msg: `Replace your current data with ${data.assignments.length} assignments from the cloud?`, data });
-    } catch (e) {
-      setSyncMsg((e as Error).message);
-    } finally {
-      setSyncBusy('');
-    }
   };
 
   const num = (k: 'matrixMaxDays', lo: number, hi: number) => (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -175,28 +121,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 : 'A once-a-day browser summary when you open Miridian. The “Due soon” bar always shows your overdue & due-today work regardless.'}
           </p>
         </fieldset>
-        {syncConfigured() && (
-          <fieldset>
-            <legend>Sync across devices</legend>
-            <p className="dim small">Make a username &amp; password, then use the same ones on each device — Save to the cloud on one, Load on the other. No email, no sign-in, so it works on a school Chromebook.</p>
-            <form className="row2" onSubmit={(e) => { e.preventDefault(); void doCloudLoad(); }}>
-              <div>
-                <label htmlFor="s-syncuser">Username</label>
-                <input id="s-syncuser" value={syncUser} placeholder="e.g. evan-apush" autoComplete="username" spellCheck={false} onChange={(e) => { setSyncUserInput(e.target.value); setSyncMsg(null); }} />
-              </div>
-              <div>
-                <label htmlFor="s-syncpass">Password</label>
-                <input id="s-syncpass" type="password" value={syncPass} placeholder="6+ characters" autoComplete="current-password" onChange={(e) => { setSyncPass(e.target.value); setSyncMsg(null); }} />
-              </div>
-            </form>
-            <div className="btn-row">
-              <button className="btn" type="button" disabled={!!syncBusy} onClick={doCloudSave}>{syncBusy === 'push' ? 'Saving…' : 'Save to cloud'}</button>
-              <button className="btn" type="button" disabled={!!syncBusy} onClick={doCloudLoad}>{syncBusy === 'pull' ? 'Loading…' : 'Load from cloud'}</button>
-            </div>
-            {syncMsg && <p className="dim small" role="status">{syncMsg}</p>}
-            <p className="dim small">Your first Save to cloud creates the account; after that the password must match. Loading replaces everything on this device (newest device wins). Use a password you don’t use anywhere else.</p>
-          </fieldset>
-        )}
+        {syncConfigured() && <SyncSettings />}
         <fieldset>
           <legend>Data</legend>
           <p className="dim small">{hasCloud() ? 'Saved privately to your account and in this browser.' : 'Saved in this browser. Make a backup now and then.'}</p>

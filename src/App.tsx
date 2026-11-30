@@ -22,6 +22,8 @@ import { DueSoon } from './components/DueSoon';
 import { CommunityBar } from './components/CommunityBar';
 import { maybeNotifyDueSoon } from './lib/notify';
 import { heartbeat } from './lib/sync';
+import { startAutoSync, useAutoSync } from './lib/autosync';
+import { SyncConflictModal } from './components/SyncSettings';
 
 const WINS: Win[] = ['home', 'matrix', 'plan', 'calendar', 'feedback']; // order = keys 1–5
 
@@ -69,6 +71,7 @@ export function App() {
   const saveStatus = useStore((s) => s.saveStatus);
   const hasSamples = useStore((s) => s.assignments.some((a) => a.id.startsWith('sample-')));
   const wipe = useStore((s) => s.wipe);
+  const autoSync = useAutoSync();
   const theme = useStore((s) => s.settings.theme);
   const remindersEnabled = useStore((s) => s.settings.remindersEnabled);
   const today = useStore((s) => s.today);
@@ -79,6 +82,7 @@ export function App() {
 
   useEffect(() => {
     initAuth();
+    startAutoSync();
   }, []);
 
   // Once-a-day due/overdue summary notification (opt-in). Re-checks when the day
@@ -250,9 +254,28 @@ export function App() {
         </nav>
         <div className="top-actions">
           <CommunityBar />
-          <span className={`save save-${saveStatus}`} title={saveStatus === 'cloud' ? 'Saved to your account' : saveStatus === 'local' ? 'Saved in this browser' : 'Could not save'}>
-            {saveStatus === 'cloud' ? '● synced' : saveStatus === 'local' ? '● saved' : '▲ not saved'}
-          </span>
+          {autoSync.user && saveStatus !== 'cloud' ? (
+            // Username auto-sync is on: show its state (click to open Settings / the conflict choice).
+            <button
+              className={`save save-btn sync-${autoSync.status}`}
+              title={autoSync.status === 'error' ? `Sync problem: ${autoSync.error}` : `Auto-sync as ${autoSync.user}`}
+              onClick={() => (autoSync.conflict ? window.dispatchEvent(new Event('miridian-sync-conflict')) : setSettingsOpen(true))}
+            >
+              {autoSync.status === 'syncing'
+                ? '↻ syncing'
+                : autoSync.status === 'offline'
+                  ? '○ offline'
+                  : autoSync.status === 'conflict'
+                    ? '▲ choose copy'
+                    : autoSync.status === 'error'
+                      ? '▲ sync error'
+                      : '● synced'}
+            </button>
+          ) : (
+            <span className={`save save-${saveStatus}`} title={saveStatus === 'cloud' ? 'Saved to your account' : saveStatus === 'local' ? 'Saved in this browser' : 'Could not save'}>
+              {saveStatus === 'cloud' ? '● synced' : saveStatus === 'local' ? '● saved' : '▲ not saved'}
+            </span>
+          )}
           <div className="export">
             <button className="btn" aria-haspopup="menu" aria-expanded={exportOpen} onClick={() => setExportOpen((o) => !o)}>
               Export ▾
@@ -339,6 +362,7 @@ export function App() {
       )}
       {editId && <EditModal id={editId} onClose={() => setEditId(null)} />}
       {settingsOpen && <SettingsDrawer onClose={() => setSettingsOpen(false)} />}
+      <SyncConflictModal />
       {toast && (
         <div className="toast no-print" role="status">
           <span>{toast.text}</span>

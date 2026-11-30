@@ -62,6 +62,18 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 .save { font-size: 12px; color: var(--dim); white-space: nowrap; }
 .save-cloud { color: var(--sky); }
 .save-error { color: var(--signal); }
+.save-btn { background: none; border: 0; font: inherit; font-size: 12px; cursor: pointer; padding: 4px 2px; }
+.save-btn:hover, .save-btn:focus-visible { text-decoration: underline; }
+.sync-synced, .sync-syncing { color: var(--sky); }
+.sync-conflict, .sync-error { color: var(--signal); }
+/* Settings → Sync across devices */
+.sync-on { margin: 0; display: flex; align-items: center; gap: 8px; }
+.sync-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--sky); flex: none; }
+.sync-dot.s-offline { background: var(--faint); }
+.sync-dot.s-error, .sync-dot.s-conflict { background: var(--signal); }
+.sync-dot.s-syncing { animation: sync-pulse 1s ease-in-out infinite alternate; }
+@keyframes sync-pulse { from { opacity: 1; } to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .sync-dot.s-syncing { animation: none; } }
 
 /* buttons */
 .btn {

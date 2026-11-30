@@ -1,10 +1,8 @@
 /**
- * Cross-device sync via a username + password — no sign-in flow, no email, no
- * OAuth (all blocked at school). The credentials are checked by SECURITY DEFINER
- * functions in Supabase: the password is bcrypt-hashed (pgcrypto) server-side and
- * never stored in plain text, and the accounts table is fully locked (RLS on, no
- * direct access). "Save to cloud" creates the account on first use or verifies the
- * password and overwrites; "Load from cloud" verifies and returns the data.
+ * Supabase plumbing for the username + password account (no email, no OAuth — both
+ * blocked at school): a generic RPC caller used by auto-sync (lib/autosync.ts),
+ * feedback, and the community stats / presence. Everything goes through SECURITY
+ * DEFINER functions; the tables themselves are fully locked (RLS on, no policies).
  *
  * The real app reads VITE_SUPABASE_URL/ANON_KEY; the standalone build bakes the
  * same values in as VITE_SYNC_URL/KEY (so sync works even with sign-in disabled).
@@ -26,7 +24,7 @@ const headers = (extra?: Record<string, string>) => ({
 
 const USER_KEY = 'eisen.syncuser';
 
-/** The sync username is remembered per-device (the password never is). */
+/** The sync username is remembered per-device (the password never is). Also keys presence. */
 export const getSyncUser = (): string => {
   try {
     return localStorage.getItem(USER_KEY) || '';
@@ -43,14 +41,12 @@ export const setSyncUser = (user: string): void => {
   }
 };
 
-/** Create (first time) or overwrite the cloud copy for this username + password. */
-export async function cloudSave(user: string, pass: string, data: PersistedState): Promise<void> {
-  const res = await fetch(`${SYNC_URL}/rest/v1/rpc/sync_login_save`, {
-    method: 'POST',
-    headers: headers(),
-    body: JSON.stringify({ p_user: user, p_pass: pass, p_data: data }),
-  });
+/** Call a sync function in Supabase. Throws an Error with a readable message on failure. */
+export async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${SYNC_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: headers(), body: JSON.stringify(args) });
   if (!res.ok) throw new Error(await friendlyError(res));
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
 }
 
 /** Send a feature request / bug report to the developer. `from` is the sync username if any. */
@@ -61,18 +57,6 @@ export async function submitFeedback(message: string, from: string): Promise<voi
     body: JSON.stringify({ p_message: message, p_from: from }),
   });
   if (!res.ok) throw new Error(await friendlyError(res));
-}
-
-/** Verify the username + password and return the stored data (null if empty). */
-export async function cloudLoad(user: string, pass: string): Promise<PersistedState | null> {
-  const res = await fetch(`${SYNC_URL}/rest/v1/rpc/sync_login_load`, {
-    method: 'POST',
-    headers: headers(),
-    body: JSON.stringify({ p_user: user, p_pass: pass }),
-  });
-  if (!res.ok) throw new Error(await friendlyError(res));
-  const data = (await res.json()) as PersistedState | null;
-  return data && typeof data === 'object' && Object.keys(data).length > 0 ? data : null;
 }
 
 // ── Community stats + presence ────────────────────────────────────────────────

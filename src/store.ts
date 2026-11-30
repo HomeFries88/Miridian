@@ -97,10 +97,19 @@ function persist() {
   }, 400);
 }
 
-function set(next: AppState, opts: { persist?: boolean } = { persist: true }) {
+/** Called after every real (saved) local edit — auto-sync uses it to know there's something to upload. */
+let localChangeListener: (() => void) | null = null;
+export const onLocalChange = (fn: (() => void) | null) => {
+  localChangeListener = fn;
+};
+
+function set(next: AppState, opts: { persist?: boolean; remote?: boolean } = { persist: true }) {
   state = next;
   emit();
-  if (opts.persist !== false) persist();
+  if (opts.persist !== false) {
+    persist();
+    if (!opts.remote) localChangeListener?.();
+  }
 }
 
 state = syncPlan(state);
@@ -241,6 +250,10 @@ export const actions = {
   },
   replaceAll(data: PersistedState) {
     set(syncPlan({ ...state, assignments: data.assignments, settings: { ...DEFAULT_SETTINGS, ...data.settings }, plan: data.plan }));
+  },
+  /** Take in data that arrived from another device (saved here, but not echoed back up). */
+  applyRemote(data: PersistedState) {
+    set(syncPlan({ ...state, assignments: data.assignments, settings: { ...DEFAULT_SETTINGS, ...data.settings }, plan: data.plan }), { remote: true });
   },
   snapshot(): PersistedState {
     return { schemaVersion: 1, assignments: state.assignments, settings: state.settings, plan: state.plan };
