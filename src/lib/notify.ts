@@ -39,7 +39,7 @@ export function maybeNotifyDueSoon(assignments: Assignment[], today: string, now
   if (dueToday) parts.push(`${dueToday} due today`);
   if (overdue) parts.push(`${overdue} overdue`);
   try {
-    const n = new Notification('Miridian', { body: parts.join(' · '), tag: 'miridian-due' });
+    const n = new Notification('Miridian daily reminder', { body: `${parts.join(' · ')}\n(Turn off: Settings → Reminders)`, tag: 'miridian-due' });
     n.onclick = () => {
       window.focus();
       n.close();

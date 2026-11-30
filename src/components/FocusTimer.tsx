@@ -1,7 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { actions, useStore } from '../store';
+import { actions, getState, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin } from '../lib/dates';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
+
+/**
+ * Shared on/off switch for plan alerts across every open tab of this browser.
+ * Each tab keeps its own copy of settings in memory, so without this a tab
+ * opened before you turned alerts off would keep alerting. Value: '1:<ts>' / '0:<ts>'.
+ */
+const ALERT_KEY = 'eisen.planAlerts';
+const broadcastAlerts = (on: boolean) => {
+  try {
+    localStorage.setItem(ALERT_KEY, `${on ? 1 : 0}:${Date.now()}`);
+  } catch {
+    /* storage blocked */
+  }
+};
+/** False if any tab most recently switched alerts off. */
+const sharedAlertsAllowed = () => {
+  try {
+    return !localStorage.getItem(ALERT_KEY)?.startsWith('0');
+  } catch {
+    return true;
+  }
+};
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const mmss = (sec: number) => `${pad(Math.floor(sec / 60))}:${pad(Math.floor(sec % 60))}`;
@@ -36,6 +58,17 @@ export function FocusTimer() {
   const assignments = useStore((s) => s.assignments);
   const alertsOn = useStore((s) => !!s.settings.planAlerts);
   const [, force] = useState(0);
+
+  // Follow alert on/off changes made in other tabs.
+  useEffect(() => {
+    const on = (e: StorageEvent) => {
+      if (e.key !== ALERT_KEY || !e.newValue) return;
+      const want = e.newValue.startsWith('1');
+      if (want !== !!getState().settings.planAlerts) actions.setSettings({ planAlerts: want });
+    };
+    window.addEventListener('storage', on);
+    return () => window.removeEventListener('storage', on);
+  }, []);
 
   // Tick every second for a smooth countdown + boundary detection.
   useEffect(() => {
@@ -74,12 +107,12 @@ export function FocusTimer() {
     const prev = prevRef.current;
     prevRef.current = activeSig;
     if (prev === undefined || prev === activeSig) return; // first mount / no real transition
-    if (!activeSig || !alertsRef.current) return; // entered a gap, or alerts off
+    if (!activeSig || !alertsRef.current || !sharedAlertsAllowed()) return; // entered a gap, or alerts off (here or in another tab)
     const b = activeRef.current!.b;
     const { head, detail } = headOf(b);
     if (notifyPermission() === 'granted') {
       try {
-        new Notification(`Miridian — ${head}`, { body: detail, tag: 'miridian-focus' });
+        new Notification(`Miridian plan alert — ${head}`, { body: `${detail}\n(Turn off: Plan → Alerts)`, tag: 'miridian-focus' });
       } catch {
         /* ignore */
       }
@@ -92,9 +125,12 @@ export function FocusTimer() {
     if (!alertsOn) {
       const ok = notifySupported() ? await requestNotify() : false;
       actions.setSettings({ planAlerts: true });
+      broadcastAlerts(true);
       actions.toast(ok ? 'Plan alerts on — a nudge at each block.' : 'Plan alerts on (allow notifications for pop-ups too).');
     } else {
       actions.setSettings({ planAlerts: false });
+      broadcastAlerts(false);
+      actions.toast('Plan alerts off in every tab.');
     }
   };
 
