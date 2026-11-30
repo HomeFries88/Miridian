@@ -80,7 +80,8 @@ export const AssignmentList = forwardRef<HTMLInputElement, { onEdit: (id: string
         )}
         {rows.map(({ a, s }) => {
           const pct = Math.min(100, (a.minutesLogged / Math.max(a.estimatedMinutes, 1)) * 100);
-          const readyToFinish = !a.completed && s.remaining === 0;
+          // Tasks have no minutes, so "all time logged" is always true — the checkbox is enough.
+          const readyToFinish = !a.completed && s.remaining === 0 && a.type !== 'task';
           return (
             <li
               key={a.id}
@@ -105,7 +106,7 @@ export const AssignmentList = forwardRef<HTMLInputElement, { onEdit: (id: string
                 <span className="row-meta">
                   <span className={`tag tag-${a.type}`}>{TYPE_META[a.type].short}</span>
                   <span className={`due ${s.d < 0 ? 'overdue' : s.d <= 1 ? 'soon' : ''}`}>{dueLabel(s.d)}</span>
-                  <span className="mins">{fmtMinutes(s.remaining)} left</span>
+                  {a.type !== 'task' && <span className="mins">{fmtMinutes(s.remaining)} left</span>}
                 </span>
                 <span className="bars">
                   <span className="pbar" title={`Priority ${s.P.toFixed(1)}`}>
