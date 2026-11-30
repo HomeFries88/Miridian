@@ -303,7 +303,7 @@ export function App() {
             </div>
           ) : (
             <Split id="cols" direction="horizontal" defaultSize={32} min={[22, 40]}>
-              <Split id="left" direction="vertical" defaultSize={44} min={[25, 20]}>
+              <Split id="left" direction="vertical" defaultSize={52} min={[25, 20]}>
                 {input}
                 {list}
               </Split>

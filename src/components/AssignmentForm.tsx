@@ -190,8 +190,11 @@ export const AssignmentForm = forwardRef<HTMLInputElement>(function AssignmentFo
       <FormFields v={v} onChange={(nv) => { setV(nv); setErr(null); }} idPrefix="new" titleRef={titleRef} />
       <RecurrenceControls value={recur} onChange={setRecur} idPrefix="new" />
       <ScorePreview v={v} />
-      {err && <p className="err" role="alert">{err}</p>}
-      <button type="submit" className="btn primary wide">{count > 1 ? `+ Add ${count} occurrences` : '+ Add assignment'}</button>
+      {/* Pinned to the bottom of the panel so it's always reachable on short screens. */}
+      <div className="form-submit">
+        {err && <p className="err" role="alert">{err}</p>}
+        <button type="submit" className="btn primary wide">{count > 1 ? `+ Add ${count} occurrences` : '+ Add assignment'}</button>
+      </div>
     </form>
   );
 });

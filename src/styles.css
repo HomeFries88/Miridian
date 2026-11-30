@@ -286,6 +286,11 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 
 /* forms */
 .form { display: grid; gap: 4px; }
+/* Add button stays visible at the panel's bottom edge while the form scrolls under it. */
+.form-submit {
+  position: sticky; bottom: -10px; z-index: 2; display: grid; gap: 4px;
+  margin: 4px -10px 0; padding: 8px 10px 10px; background: var(--space); box-shadow: 0 -10px 12px -8px rgb(0 0 0 / 0.55);
+}
 .form label, .settings label { font-size: 11px; letter-spacing: 0.06em; color: var(--dim); margin-top: 6px; display: block; }
 input:not([type=checkbox]), select {
   width: 100%; background: var(--ink); border: 1px solid var(--cerulean); padding: 7px 8px; min-height: 36px; font-size: 14px;
