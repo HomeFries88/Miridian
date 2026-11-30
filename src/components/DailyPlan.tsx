@@ -3,6 +3,7 @@ import { actions, useStore } from '../store';
 import { fmt12, fmtMinutes, prettyDate } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
 import { SchedulerControls } from './SchedulerControls';
+import { FocusTimer } from './FocusTimer';
 
 export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () => void; onOpenSettings: () => void }) {
   const plan = useStore((s) => s.plan);
@@ -54,6 +55,8 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
       <div className="meter no-print" aria-hidden>
         <i style={{ width: `${total ? (doneMin / total) * 100 : 0}%` }} />
       </div>
+
+      <FocusTimer />
 
       {plan && plan.overloadMinutes > 0 && (
         <div className="overload no-print" role="status">

@@ -24,6 +24,7 @@ export interface Settings {
   matrixMaxDays: number;
   theme: string; // color theme id (see lib/themes.ts)
   remindersEnabled: boolean; // once-a-day browser notification for due/overdue work
+  planAlerts?: boolean; // alert at each study block / break as the schedule progresses
 }
 
 export interface PlanSegment {
@@ -77,4 +78,5 @@ export const DEFAULT_SETTINGS: Settings = {
   matrixMaxDays: 21,
   theme: 'ocean',
   remindersEnabled: false,
+  planAlerts: false,
 };
