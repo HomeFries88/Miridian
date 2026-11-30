@@ -457,8 +457,16 @@ select {
 }
 .overload b { color: var(--signal); letter-spacing: 0.08em; }
 .ov-actions { display: flex; gap: 6px; margin-left: auto; }
-.plan-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-@media (max-width: 760px) { .plan-grid { grid-template-columns: 1fr; } }
+.plan-grid { display: grid; grid-template-columns: minmax(170px, 210px) minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 900px) { .plan-grid { grid-template-columns: minmax(150px, 190px) 1fr; } .plan-grid .todo { grid-column: 1 / -1; } }
+@media (max-width: 620px) { .plan-grid { grid-template-columns: 1fr; } .plan-grid .todo { grid-column: auto; } }
+.plan-scheduler { border: 1px solid var(--cerulean); background: var(--space); padding: 10px; display: grid; gap: 4px; align-content: start; position: sticky; top: 0; }
+.plan-scheduler h2 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.14em; }
+.plan-scheduler label { font-size: 11px; color: var(--dim); margin-top: 4px; }
+.plan-scheduler input { width: 100%; }
+.plan-scheduler p { margin: 6px 0 0; }
+.feedback-window { height: 100%; overflow: auto; max-width: 720px; margin: 0 auto; padding: 12px clamp(8px, 3vw, 32px) 40px; }
+.feedback-card { border: 1px solid var(--cerulean); background: var(--space); padding: 16px; display: grid; gap: 10px; }
 .timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .timeline time { font-size: clamp(16px, 2vw, 22px); font-weight: 700; text-align: right; white-space: nowrap; display: grid; line-height: 1.1; }
 .timeline time small { font-size: 11px; color: var(--dim); font-weight: 400; margin-top: 3px; }

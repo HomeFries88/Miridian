@@ -14,13 +14,14 @@ import { MatrixChart } from './components/MatrixChart';
 import { EditModal } from './components/EditModal';
 import { DailyPlan } from './components/DailyPlan';
 import { CalendarView } from './components/CalendarView';
+import { FeedbackView } from './components/FeedbackView';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { DueSoon } from './components/DueSoon';
 import { CommunityBar } from './components/CommunityBar';
 import { maybeNotifyDueSoon } from './lib/notify';
 import { heartbeat } from './lib/sync';
 
-type Win = 'matrix' | 'plan' | 'calendar';
+type Win = 'matrix' | 'plan' | 'calendar' | 'feedback';
 
 // Are we loading straight into a signed-in session? True when returning from an
 // OAuth / magic-link redirect, or when a Supabase session is already stored.
@@ -51,7 +52,10 @@ function useNarrow(px = 900) {
 }
 
 export function App() {
-  const [win, setWin] = useState<Win>(() => (location.hash === '#plan' ? 'plan' : location.hash === '#calendar' ? 'calendar' : 'matrix'));
+  const [win, setWin] = useState<Win>(() => {
+    const h = location.hash;
+    return h === '#plan' ? 'plan' : h === '#calendar' ? 'calendar' : h === '#feedback' ? 'feedback' : 'matrix';
+  });
   const [editId, setEditId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -119,7 +123,7 @@ export function App() {
   useEffect(() => {
     if (/[#&?](access_token|refresh_token|code|error)=/.test(window.location.href)) return;
     try {
-      history.replaceState(null, '', win === 'plan' ? '#plan' : win === 'calendar' ? '#calendar' : '#matrix');
+      history.replaceState(null, '', win === 'plan' ? '#plan' : win === 'calendar' ? '#calendar' : win === 'feedback' ? '#feedback' : '#matrix');
     } catch {
       /* sandboxed */
     }
@@ -156,6 +160,7 @@ export function App() {
       if (e.key === '1') setWin('matrix');
       else if (e.key === '2') setWin('plan');
       else if (e.key === '3') setWin('calendar');
+      else if (e.key === '4') setWin('feedback');
       else if (e.key === 'n' || e.key === 'N') {
         setWin('matrix');
         setMobileTab('input');
@@ -243,6 +248,9 @@ export function App() {
           <button role="tab" aria-selected={win === 'calendar'} className={win === 'calendar' ? 'on' : ''} onClick={() => setWin('calendar')}>
             [ CALENDAR ] <kbd>3</kbd>
           </button>
+          <button role="tab" aria-selected={win === 'feedback'} className={win === 'feedback' ? 'on' : ''} onClick={() => setWin('feedback')}>
+            [ FEEDBACK ] <kbd>4</kbd>
+          </button>
         </nav>
         <div className="top-actions">
           <CommunityBar />
@@ -306,8 +314,10 @@ export function App() {
           )
         ) : win === 'plan' ? (
           <DailyPlan onOpenMatrix={() => setWin('matrix')} onOpenSettings={() => setSettingsOpen(true)} />
-        ) : (
+        ) : win === 'calendar' ? (
           <CalendarView onEdit={setEditId} />
+        ) : (
+          <FeedbackView />
         )}
       </main>
 

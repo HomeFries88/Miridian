@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { actions, getState, useStore } from '../store';
 import { downloadFile, hasCloud, migrate } from '../lib/platform';
 import { parseCode, toCode, toJSON } from '../lib/export';
-import { cloudLoad, cloudSave, getSyncUser, setSyncUser, submitFeedback, syncConfigured } from '../lib/sync';
+import { cloudLoad, cloudSave, getSyncUser, setSyncUser, syncConfigured } from '../lib/sync';
 import { THEMES } from '../lib/themes';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
@@ -20,9 +20,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [syncPass, setSyncPass] = useState('');
   const [syncBusy, setSyncBusy] = useState<'' | 'push' | 'pull'>('');
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState('');
-  const [fbBusy, setFbBusy] = useState(false);
-  const [fbMsg, setFbMsg] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
   // Recompute whenever the data changes so the code always reflects the latest.
@@ -100,23 +97,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const sendFeedback = async () => {
-    const msg = feedback.trim();
-    if (msg.length < 2) return setFbMsg('Type your idea first.');
-    setFbBusy(true);
-    setFbMsg(null);
-    try {
-      await submitFeedback(msg, getSyncUser());
-      setFeedback('');
-      setFbMsg('Thanks — sent to the developer ✓');
-    } catch (e) {
-      setFbMsg((e as Error).message);
-    } finally {
-      setFbBusy(false);
-    }
-  };
-
-  const num = (k: 'dailyStudyMinutes' | 'blockMinutes' | 'breakMinutes' | 'matrixMaxDays', lo: number, hi: number) => (e: React.ChangeEvent<HTMLInputElement>) => {
+  const num = (k: 'matrixMaxDays', lo: number, hi: number) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const v = e.target.valueAsNumber;
     if (Number.isFinite(v)) actions.setSettings({ [k]: Math.min(Math.max(Math.round(v), lo), hi) });
   };
@@ -137,27 +118,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="SETTINGS" onClose={onClose} wide>
       <div className="settings">
-        <fieldset>
-          <legend>Scheduler</legend>
-          <div className="row2">
-            <div>
-              <label htmlFor="s-budget">Daily study budget (min)</label>
-              <input id="s-budget" type="number" min={15} max={720} step={15} value={settings.dailyStudyMinutes} onChange={num('dailyStudyMinutes', 15, 720)} />
-            </div>
-            <div>
-              <label htmlFor="s-start">Study start time</label>
-              <input id="s-start" type="time" value={settings.studyStartTime} onChange={(e) => e.target.value && actions.setSettings({ studyStartTime: e.target.value })} />
-            </div>
-            <div>
-              <label htmlFor="s-block">Study block (min)</label>
-              <input id="s-block" type="number" min={15} max={120} step={5} value={settings.blockMinutes} onChange={num('blockMinutes', 15, 120)} />
-            </div>
-            <div>
-              <label htmlFor="s-break">Break (min)</label>
-              <input id="s-break" type="number" min={0} max={60} step={5} value={settings.breakMinutes} onChange={num('breakMinutes', 0, 60)} />
-            </div>
-          </div>
-        </fieldset>
         <fieldset>
           <legend>Theme</legend>
           <div className="theme-grid">
@@ -302,28 +262,8 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             </div>
           )}
         </fieldset>
-        {syncConfigured() && (
-          <fieldset>
-            <legend>Feature requests</legend>
-            <p className="dim small">Got an idea or found a bug? Send it straight to the developer.</p>
-            <textarea
-              className="text-area"
-              rows={3}
-              maxLength={2000}
-              value={feedback}
-              placeholder="What would make Miridian better?"
-              onChange={(e) => { setFeedback(e.target.value); setFbMsg(null); }}
-              aria-label="Your feature request or feedback"
-            />
-            <div className="btn-row">
-              <button className="btn" disabled={fbBusy || !feedback.trim()} onClick={sendFeedback}>{fbBusy ? 'Sending…' : 'Send'}</button>
-            </div>
-            {fbMsg && <p className="dim small" role="status">{fbMsg}</p>}
-            <p className="dim small">Your sync username is included if you’re signed in, so they can follow up — otherwise it’s anonymous.</p>
-          </fieldset>
-        )}
         <p className="dim small">
-          Shortcuts: <kbd>1</kbd> Matrix · <kbd>2</kbd> Plan · <kbd>3</kbd> Calendar · <kbd>N</kbd> new assignment · <kbd>/</kbd> search · <kbd>Esc</kbd> close
+          Shortcuts: <kbd>1</kbd> Matrix · <kbd>2</kbd> Plan · <kbd>3</kbd> Calendar · <kbd>4</kbd> Feedback · <kbd>N</kbd> new assignment · <kbd>/</kbd> search · <kbd>Esc</kbd> close
         </p>
       </div>
     </Modal>

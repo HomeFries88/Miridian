@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { actions, useStore } from '../store';
 import { fmt12, fmtMinutes, prettyDate } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
+import { SchedulerControls } from './SchedulerControls';
 
 export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () => void; onOpenSettings: () => void }) {
   const plan = useStore((s) => s.plan);
@@ -78,6 +79,7 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
       )}
 
       <div className="plan-grid">
+        <SchedulerControls />
         <ol className="timeline" aria-label="Schedule">
           {(!plan || plan.blocks.length === 0) && (
             <li className="empty">
