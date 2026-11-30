@@ -263,7 +263,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
           )}
         </fieldset>
         <p className="dim small">
-          Shortcuts: <kbd>1</kbd> Matrix · <kbd>2</kbd> Plan · <kbd>3</kbd> Calendar · <kbd>4</kbd> Feedback · <kbd>N</kbd> new assignment · <kbd>/</kbd> search · <kbd>Esc</kbd> close
+          Shortcuts: <kbd>1</kbd> Home · <kbd>2</kbd> Matrix · <kbd>3</kbd> Plan · <kbd>4</kbd> Calendar · <kbd>5</kbd> Feedback · <kbd>N</kbd> new assignment · <kbd>/</kbd> search · <kbd>Esc</kbd> close
         </p>
       </div>
     </Modal>

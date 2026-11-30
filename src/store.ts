@@ -354,6 +354,13 @@ function handleSignedOut() {
   // "no session" event on load must not trigger a wipe.
   const wasSignedIn = state.user != null;
   disconnectCloud();
+  // The initial "no session" event on load: we're already showing local data
+  // (or a brand-new user's samples), so leave it alone — reloading here would
+  // wipe the samples since nothing is saved yet.
+  if (!wasSignedIn) {
+    if (state.saveStatus !== 'local') set({ ...state, saveStatus: 'local', gmailAccounts: [] }, { persist: false });
+    return;
+  }
   const local = loadLocal();
   set(
     syncPlan({

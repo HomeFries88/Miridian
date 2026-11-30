@@ -10,7 +10,7 @@ export function SchedulerControls() {
     if (Number.isFinite(v)) actions.setSettings({ [k]: Math.min(Math.max(Math.round(v), lo), hi) });
   };
   return (
-    <aside className="plan-scheduler no-print">
+    <aside className="plan-scheduler no-print" data-tour="scheduler">
       <h2>[ SCHEDULER ]</h2>
       <label htmlFor="p-budget">Daily study budget (min)</label>
       <input id="p-budget" type="number" min={15} max={720} step={15} value={settings.dailyStudyMinutes} onChange={num('dailyStudyMinutes', 15, 720)} />

@@ -92,9 +92,9 @@ export function Split(props: {
   );
 }
 
-export function Panel(props: { title: string; right?: ReactNode; children: ReactNode; className?: string }) {
+export function Panel(props: { title: string; right?: ReactNode; children: ReactNode; className?: string; tour?: string }) {
   return (
-    <section className={`panel ${props.className ?? ''}`}>
+    <section className={`panel ${props.className ?? ''}`} data-tour={props.tour}>
       <header className="panel-head">
         <h2>[ {props.title} ]</h2>
         {props.right && <div className="panel-tools">{props.right}</div>}

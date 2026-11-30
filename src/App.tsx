@@ -15,13 +15,15 @@ import { EditModal } from './components/EditModal';
 import { DailyPlan } from './components/DailyPlan';
 import { CalendarView } from './components/CalendarView';
 import { FeedbackView } from './components/FeedbackView';
+import { HomeView, type Win } from './components/HomeView';
+import { Tour, isFirstVisit } from './components/Tour';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { DueSoon } from './components/DueSoon';
 import { CommunityBar } from './components/CommunityBar';
 import { maybeNotifyDueSoon } from './lib/notify';
 import { heartbeat } from './lib/sync';
 
-type Win = 'matrix' | 'plan' | 'calendar' | 'feedback';
+const WINS: Win[] = ['home', 'matrix', 'plan', 'calendar', 'feedback']; // order = keys 1–5
 
 // Are we loading straight into a signed-in session? True when returning from an
 // OAuth / magic-link redirect, or when a Supabase session is already stored.
@@ -52,10 +54,9 @@ function useNarrow(px = 900) {
 }
 
 export function App() {
-  const [win, setWin] = useState<Win>(() => {
-    const h = location.hash;
-    return h === '#plan' ? 'plan' : h === '#calendar' ? 'calendar' : h === '#feedback' ? 'feedback' : 'matrix';
-  });
+  const [win, setWin] = useState<Win>(() => WINS.find((w) => location.hash === `#${w}`) ?? 'home');
+  // First visit on this device → walk them through the app (replayable from Home).
+  const [touring, setTouring] = useState(() => isFirstVisit(signInIncoming()));
   const [editId, setEditId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -123,7 +124,7 @@ export function App() {
   useEffect(() => {
     if (/[#&?](access_token|refresh_token|code|error)=/.test(window.location.href)) return;
     try {
-      history.replaceState(null, '', win === 'plan' ? '#plan' : win === 'calendar' ? '#calendar' : win === 'feedback' ? '#feedback' : '#matrix');
+      history.replaceState(null, '', `#${win}`);
     } catch {
       /* sandboxed */
     }
@@ -156,16 +157,11 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (t.closest('input, select, textarea, [contenteditable="true"]') || document.querySelector('.scrim')) return;
-      if (e.key === '1') setWin('matrix');
-      else if (e.key === '2') setWin('plan');
-      else if (e.key === '3') setWin('calendar');
-      else if (e.key === '4') setWin('feedback');
-      else if (e.key === 'n' || e.key === 'N') {
-        setWin('matrix');
-        setMobileTab('input');
-        setTimeout(() => titleRef.current?.focus(), 30);
-      } else if (e.key === '/') {
+      if (t.closest('input, select, textarea, [contenteditable="true"]') || document.querySelector('.scrim, .tour')) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= WINS.length) setWin(WINS[n - 1]);
+      else if (e.key === 'n' || e.key === 'N') newAssignment();
+      else if (e.key === '/') {
         setWin('matrix');
         setMobileTab('list');
         setTimeout(() => searchRef.current?.focus(), 30);
@@ -175,6 +171,12 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  function newAssignment() {
+    setWin('matrix');
+    setMobileTab('input');
+    setTimeout(() => titleRef.current?.focus(), 30);
+  }
 
   useEffect(() => {
     if (!exportOpen) return;
@@ -204,7 +206,7 @@ export function App() {
   };
 
   const input = (
-    <Panel title="INPUT">
+    <Panel title="INPUT" tour="input">
       <AssignmentForm ref={titleRef} />
       <CalendarButton />
       <EmailButton />
@@ -212,13 +214,14 @@ export function App() {
     </Panel>
   );
   const list = (
-    <Panel title="ASSIGNMENTS">
+    <Panel title="ASSIGNMENTS" tour="list">
       <AssignmentList ref={searchRef} onEdit={setEditId} />
     </Panel>
   );
   const matrix = (
     <Panel
       title="MATRIX"
+      tour="matrix"
       right={
         <label className="toggle">
           <input type="checkbox" checked={showCompleted} onChange={(e) => setShowCompleted(e.target.checked)} /> show done
@@ -238,19 +241,12 @@ export function App() {
           </span>
           <span>Miridian</span>
         </div>
-        <nav className="tabs" role="tablist" aria-label="Windows">
-          <button role="tab" aria-selected={win === 'matrix'} className={win === 'matrix' ? 'on' : ''} onClick={() => setWin('matrix')}>
-            [ MATRIX ] <kbd>1</kbd>
-          </button>
-          <button role="tab" aria-selected={win === 'plan'} className={win === 'plan' ? 'on' : ''} onClick={() => setWin('plan')}>
-            [ PLAN ] <kbd>2</kbd>
-          </button>
-          <button role="tab" aria-selected={win === 'calendar'} className={win === 'calendar' ? 'on' : ''} onClick={() => setWin('calendar')}>
-            [ CALENDAR ] <kbd>3</kbd>
-          </button>
-          <button role="tab" aria-selected={win === 'feedback'} className={win === 'feedback' ? 'on' : ''} onClick={() => setWin('feedback')}>
-            [ FEEDBACK ] <kbd>4</kbd>
-          </button>
+        <nav className="tabs" role="tablist" aria-label="Windows" data-tour="tabs">
+          {WINS.map((w, i) => (
+            <button key={w} role="tab" aria-selected={win === w} className={win === w ? 'on' : ''} onClick={() => setWin(w)}>
+              [ {w.toUpperCase()} ] <kbd>{i + 1}</kbd>
+            </button>
+          ))}
         </nav>
         <div className="top-actions">
           <CommunityBar />
@@ -272,7 +268,7 @@ export function App() {
           <button className="btn" onClick={doPrint} title="Print or save today's plan as PDF">
             Print plan
           </button>
-          <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Settings" title="Settings">
+          <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Settings" title="Settings" data-tour="settings">
             ⚙
           </button>
           <AuthControl />
@@ -291,7 +287,9 @@ export function App() {
       <DueSoon onOpen={setEditId} />
 
       <main className="main">
-        {win === 'matrix' ? (
+        {win === 'home' ? (
+          <HomeView onGo={setWin} onEdit={setEditId} onNew={newAssignment} onTour={() => setTouring(true)} />
+        ) : win === 'matrix' ? (
           narrow ? (
             <div className="mobile">
               <div className="seg mobile-tabs" role="tablist">
@@ -327,6 +325,18 @@ export function App() {
         </div>
       )}
 
+      {touring && (
+        <Tour
+          show={(w, pane) => {
+            setWin(w);
+            if (pane) setMobileTab(pane);
+          }}
+          onClose={() => {
+            setTouring(false);
+            setWin('home');
+          }}
+        />
+      )}
       {editId && <EditModal id={editId} onClose={() => setEditId(null)} />}
       {settingsOpen && <SettingsDrawer onClose={() => setSettingsOpen(false)} />}
       {toast && (

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { getSyncUser, submitFeedback, syncConfigured } from '../lib/sync';
 
-/** Feature requests / feedback — its own view (key 4). Room to grow with more for users. */
+/** Feature requests / feedback — its own view (key 5). Room to grow with more for users. */
 export function FeedbackView() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);

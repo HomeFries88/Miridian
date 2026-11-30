@@ -83,7 +83,7 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
 
       <div className="plan-grid">
         <SchedulerControls />
-        <ol className="timeline" aria-label="Schedule">
+        <ol className="timeline" aria-label="Schedule" data-tour="timeline">
           {(!plan || plan.blocks.length === 0) && (
             <li className="empty">
               <p>Nothing scheduled.</p>

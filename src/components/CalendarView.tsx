@@ -58,7 +58,7 @@ export function CalendarView({ onEdit }: { onEdit: (id: string) => void }) {
   const shown = new Date(cursor.y, cursor.m, 1);
 
   return (
-    <div className="calendar">
+    <div className="calendar" data-tour="calendar">
       <div className="cal-head no-print">
         <div className="cal-nav">
           <button className="btn small" onClick={() => step(-1)} aria-label="Previous month">←</button>
