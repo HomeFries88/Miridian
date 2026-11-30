@@ -173,3 +173,27 @@ returns json language sql security definer set search_path = public as $$
     'online', (select count(*) from public.presence where seen_at > now() - interval '45 seconds')
   );
 $$;
+
+
+-- ────────────────────────────────────────────────────────────────────────────
+-- Feature requests / feedback. Table locked (RLS on, no policies); read it in the
+-- Supabase dashboard. Anyone can submit via the function below.
+create table if not exists public.feedback (
+  id         bigint generated always as identity primary key,
+  message    text not null,
+  from_user  text,
+  created_at timestamptz not null default now()
+);
+alter table public.feedback enable row level security;
+
+create or replace function public.submit_feedback(p_message text, p_from text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if length(coalesce(trim(p_message), '')) < 2 then
+    raise exception 'Please write a bit more.';
+  end if;
+  insert into public.feedback (message, from_user)
+    values (left(p_message, 4000), nullif(trim(p_from), ''));
+end;
+$$;
+grant execute on function public.submit_feedback(text, text) to anon, authenticated;

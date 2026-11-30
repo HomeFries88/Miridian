@@ -200,6 +200,8 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 .code-backup { display: grid; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--space-2); }
 .code-box { width: 100%; resize: vertical; font-family: inherit; font-size: 11px; line-height: 1.4; min-height: 54px; padding: 6px 8px; background: var(--space-2); color: var(--white); border: 1px solid var(--cerulean); word-break: break-all; }
 .code-box:focus { outline: none; border-color: var(--sky); }
+.text-area { width: 100%; resize: vertical; font-family: inherit; font-size: 13px; line-height: 1.45; min-height: 62px; padding: 8px; background: var(--space-2); color: var(--white); border: 1px solid var(--cerulean); }
+.text-area:focus { outline: none; border-color: var(--sky); }
 .sync-gen { display: flex; align-items: flex-end; }
 .overwrite-msg { margin: 0 0 10px; font-size: 14px; }
 .warn-note { margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--signal); border-left-width: 3px; color: var(--white); font-size: 13px; line-height: 1.45; }

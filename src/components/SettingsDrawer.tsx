@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { actions, getState, useStore } from '../store';
 import { downloadFile, hasCloud, migrate } from '../lib/platform';
 import { parseCode, toCode, toJSON } from '../lib/export';
-import { cloudLoad, cloudSave, getSyncUser, setSyncUser, syncConfigured } from '../lib/sync';
+import { cloudLoad, cloudSave, getSyncUser, setSyncUser, submitFeedback, syncConfigured } from '../lib/sync';
 import { THEMES } from '../lib/themes';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
@@ -20,6 +20,9 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [syncPass, setSyncPass] = useState('');
   const [syncBusy, setSyncBusy] = useState<'' | 'push' | 'pull'>('');
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState('');
+  const [fbBusy, setFbBusy] = useState(false);
+  const [fbMsg, setFbMsg] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
   // Recompute whenever the data changes so the code always reflects the latest.
@@ -94,6 +97,22 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
       setSyncMsg((e as Error).message);
     } finally {
       setSyncBusy('');
+    }
+  };
+
+  const sendFeedback = async () => {
+    const msg = feedback.trim();
+    if (msg.length < 2) return setFbMsg('Type your idea first.');
+    setFbBusy(true);
+    setFbMsg(null);
+    try {
+      await submitFeedback(msg, getSyncUser());
+      setFeedback('');
+      setFbMsg('Thanks — sent to the developer ✓');
+    } catch (e) {
+      setFbMsg((e as Error).message);
+    } finally {
+      setFbBusy(false);
     }
   };
 
@@ -283,8 +302,28 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             </div>
           )}
         </fieldset>
+        {syncConfigured() && (
+          <fieldset>
+            <legend>Feature requests</legend>
+            <p className="dim small">Got an idea or found a bug? Send it straight to the developer.</p>
+            <textarea
+              className="text-area"
+              rows={3}
+              maxLength={2000}
+              value={feedback}
+              placeholder="What would make Miridian better?"
+              onChange={(e) => { setFeedback(e.target.value); setFbMsg(null); }}
+              aria-label="Your feature request or feedback"
+            />
+            <div className="btn-row">
+              <button className="btn" disabled={fbBusy || !feedback.trim()} onClick={sendFeedback}>{fbBusy ? 'Sending…' : 'Send'}</button>
+            </div>
+            {fbMsg && <p className="dim small" role="status">{fbMsg}</p>}
+            <p className="dim small">Your sync username is included if you’re signed in, so they can follow up — otherwise it’s anonymous.</p>
+          </fieldset>
+        )}
         <p className="dim small">
-          Shortcuts: <kbd>1</kbd> Matrix · <kbd>2</kbd> Plan · <kbd>N</kbd> new assignment · <kbd>/</kbd> search · <kbd>Esc</kbd> close
+          Shortcuts: <kbd>1</kbd> Matrix · <kbd>2</kbd> Plan · <kbd>3</kbd> Calendar · <kbd>N</kbd> new assignment · <kbd>/</kbd> search · <kbd>Esc</kbd> close
         </p>
       </div>
     </Modal>

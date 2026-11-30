@@ -53,6 +53,16 @@ export async function cloudSave(user: string, pass: string, data: PersistedState
   if (!res.ok) throw new Error(await friendlyError(res));
 }
 
+/** Send a feature request / bug report to the developer. `from` is the sync username if any. */
+export async function submitFeedback(message: string, from: string): Promise<void> {
+  const res = await fetch(`${SYNC_URL}/rest/v1/rpc/submit_feedback`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ p_message: message, p_from: from }),
+  });
+  if (!res.ok) throw new Error(await friendlyError(res));
+}
+
 /** Verify the username + password and return the stored data (null if empty). */
 export async function cloudLoad(user: string, pass: string): Promise<PersistedState | null> {
   const res = await fetch(`${SYNC_URL}/rest/v1/rpc/sync_login_load`, {
@@ -159,6 +169,6 @@ async function friendlyError(res: Response): Promise<string> {
   }
   // The login functions raise human-readable messages (wrong password, etc.).
   if (detail && !/function|does not exist|schema cache/i.test(detail)) return detail;
-  if (res.status === 404 || /function|schema cache/i.test(detail)) return 'Sync accounts aren’t set up yet — run the one-time SQL in Supabase (see setup).';
+  if (res.status === 404 || /function|schema cache/i.test(detail)) return 'This isn’t set up yet — run the one-time SQL in Supabase (see setup).';
   return `Sync failed (${res.status})${detail ? `: ${detail}` : ''}.`;
 }
