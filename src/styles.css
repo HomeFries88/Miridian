@@ -679,6 +679,4 @@ button.home-stat:hover, button.home-stat:focus-visible { border-color: var(--sky
 .recur-info { font-size: 11px; color: var(--dim); white-space: nowrap; }
 .recur-rows { padding-left: 18px; }
 .recur-count input.recur-n { width: 58px; }
-.recur-count input.recur-n.inf { font-size: 18px; line-height: 1; }
-.recur-inf { min-height: 34px; padding: 0 10px; font-size: 16px; line-height: 1; }
-.recur-inf[aria-pressed='true'] { background: var(--sky); color: var(--ink); border-color: var(--sky); }
+.recur-count input.recur-n.inf { color: var(--sky); letter-spacing: 0.06em; }

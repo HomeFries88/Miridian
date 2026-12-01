@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MAX_OCCURRENCES, RECUR_META, type RecurFreq, type RecurValue } from '../lib/recurrence';
 
-const INF = '∞';
-const isInf = (t: string) => /^\s*(∞|inf(inity|inite)?|forever|i)\s*$/i.test(t);
+const INF = 'INF';
+const isInf = (t: string) => /∞|inf|forever/i.test(t); // "inf", "INF", "5inf"… all mean no end
 
-/** Shared "Repeat [freq] × [n | ∞] times" control used by the create form and the importers. */
+/** Shared "Repeat [freq] × [n | INF] times" control used by the create form and the importers. */
 export function RecurrenceControls({
   value,
   onChange,
@@ -18,10 +18,13 @@ export function RecurrenceControls({
   label?: string;
   inline?: boolean;
 }) {
-  // The box holds text so it can show ∞; typing "inf" (or ∞) means forever.
+  // The box holds text so it can say INF; typing "inf" means no end.
   const shown = value.forever ? INF : String(value.count);
   const [text, setText] = useState(shown);
-  useEffect(() => setText(shown), [shown]);
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setText(shown); // don't rewrite the box while someone is typing in it
+  }, [shown]);
 
   const typed = (t: string) => {
     setText(t);
@@ -55,21 +58,18 @@ export function RecurrenceControls({
               className={`recur-n ${value.forever ? 'inf' : ''}`}
               value={text}
               onChange={(e) => typed(e.target.value)}
-              onFocus={(e) => e.target.select()}
-              onBlur={() => setText(shown)}
-              aria-label={`Number of times (2–${MAX_OCCURRENCES}, or ∞ for no end)`}
-              title={`2–${MAX_OCCURRENCES}, or type “inf” for no end`}
+              onFocus={(e) => {
+                editing.current = true;
+                e.target.select();
+              }}
+              onBlur={() => {
+                editing.current = false;
+                setText(shown); // tidy up: "inf" → INF, and anything half-typed goes back
+              }}
+              aria-label={`Number of times (2–${MAX_OCCURRENCES}, or INF for no end)`}
+              title={`2–${MAX_OCCURRENCES}, or type INF for no end`}
             />
             times
-            <button
-              type="button"
-              className="btn recur-inf"
-              aria-pressed={!!value.forever}
-              onClick={() => onChange({ ...value, forever: !value.forever })}
-              title={value.forever ? 'Repeat a set number of times instead' : 'Repeat with no end'}
-            >
-              {INF}
-            </button>
           </span>
         )}
       </div>
