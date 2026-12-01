@@ -1,6 +1,10 @@
-import { RECUR_META, type RecurFreq, type RecurValue } from '../lib/recurrence';
+import { useEffect, useState } from 'react';
+import { MAX_OCCURRENCES, RECUR_META, type RecurFreq, type RecurValue } from '../lib/recurrence';
 
-/** Shared "Repeat [freq] [forever | × n times]" control used by the create form and the importers. */
+const INF = '∞';
+const isInf = (t: string) => /^\s*(∞|inf(inity|inite)?|forever|i)\s*$/i.test(t);
+
+/** Shared "Repeat [freq] × [n | ∞] times" control used by the create form and the importers. */
 export function RecurrenceControls({
   value,
   onChange,
@@ -14,6 +18,18 @@ export function RecurrenceControls({
   label?: string;
   inline?: boolean;
 }) {
+  // The box holds text so it can show ∞; typing "inf" (or ∞) means forever.
+  const shown = value.forever ? INF : String(value.count);
+  const [text, setText] = useState(shown);
+  useEffect(() => setText(shown), [shown]);
+
+  const typed = (t: string) => {
+    setText(t);
+    if (isInf(t)) return onChange({ ...value, forever: true });
+    const n = Math.round(Number(t));
+    if (t.trim() && Number.isFinite(n)) onChange({ ...value, forever: false, count: Math.max(2, Math.min(MAX_OCCURRENCES, n)) });
+  };
+
   return (
     <div className={`recur ${inline ? 'inline' : ''}`}>
       <label htmlFor={`${idPrefix}-recur`}>{label}</label>
@@ -32,30 +48,28 @@ export function RecurrenceControls({
         </select>
         {value.freq !== 'none' && (
           <span className="recur-count">
-            <select
-              className="recur-until"
-              value={value.forever ? 'forever' : 'count'}
-              onChange={(e) => onChange({ ...value, forever: e.target.value === 'forever' })}
-              aria-label="How long it repeats"
-            >
-              <option value="forever">forever</option>
-              <option value="count">a set number of times</option>
-            </select>
-          </span>
-        )}
-        {value.freq !== 'none' && !value.forever && (
-          <span className="recur-count">
             ×
             <input
-              type="number"
-              min={2}
-              max={60}
-              step={1}
-              value={value.count}
-              onChange={(e) => onChange({ ...value, count: Math.max(2, Math.min(60, Math.round(e.target.valueAsNumber) || 2)) })}
-              aria-label="Number of occurrences"
+              type="text"
+              inputMode="numeric"
+              className={`recur-n ${value.forever ? 'inf' : ''}`}
+              value={text}
+              onChange={(e) => typed(e.target.value)}
+              onFocus={(e) => e.target.select()}
+              onBlur={() => setText(shown)}
+              aria-label={`Number of times (2–${MAX_OCCURRENCES}, or ∞ for no end)`}
+              title={`2–${MAX_OCCURRENCES}, or type “inf” for no end`}
             />
             times
+            <button
+              type="button"
+              className="btn recur-inf"
+              aria-pressed={!!value.forever}
+              onClick={() => onChange({ ...value, forever: !value.forever })}
+              title={value.forever ? 'Repeat a set number of times instead' : 'Repeat with no end'}
+            >
+              {INF}
+            </button>
           </span>
         )}
       </div>

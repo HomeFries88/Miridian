@@ -340,6 +340,8 @@ select {
 }
 .row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .opt { color: var(--faint); font-weight: 400; letter-spacing: 0; text-transform: none; }
+/* Side-by-side fields: when one label wraps to two lines, keep both boxes level at the bottom. */
+.row2 > div { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; }
 .time-row { display: flex; gap: 6px; align-items: stretch; }
 .time-row input { flex: 1; }
 .time-clear { flex: none; width: 36px; padding: 0; line-height: 1; }
@@ -676,4 +678,7 @@ button.home-stat:hover, button.home-stat:focus-visible { border-color: var(--sky
 .recur-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recur-info { font-size: 11px; color: var(--dim); white-space: nowrap; }
 .recur-rows { padding-left: 18px; }
-.recur-count .recur-until { width: auto; min-height: 34px; padding: 4px 26px 4px 6px; }
+.recur-count input.recur-n { width: 58px; }
+.recur-count input.recur-n.inf { font-size: 18px; line-height: 1; }
+.recur-inf { min-height: 34px; padding: 0 10px; font-size: 16px; line-height: 1; }
+.recur-inf[aria-pressed='true'] { background: var(--sky); color: var(--ink); border-color: var(--sky); }
