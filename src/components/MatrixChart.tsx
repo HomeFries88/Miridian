@@ -86,7 +86,18 @@ function slice(cx: number, cy: number, r: number, a0: number, a1: number): strin
   return `M${cx},${cy} L${x0.toFixed(2)},${y0.toFixed(2)} A${r},${r} 0 ${large} 1 ${x1.toFixed(2)},${y1.toFixed(2)} Z`;
 }
 
-export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: (id: string) => void; showCompleted: boolean; touch?: boolean }) {
+export function MatrixChart({
+  onEdit,
+  showCompleted,
+  showEvents = true,
+  touch = false,
+}: {
+  onEdit: (id: string) => void;
+  showCompleted: boolean;
+  showEvents?: boolean;
+  touch?: boolean;
+}) {
+  const shown = (a: Assignment) => (showCompleted || !a.completed) && (showEvents || a.type !== 'event');
   const assignments = useStore((s) => s.assignments);
   const today = useStore((s) => s.today);
   const now = useStore((s) => s.now);
@@ -127,7 +138,7 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
   const sy = (v: number) => M.t + (1 - (v - vy0) / (vy1 - vy0 || 1)) * ih;
 
   const { singles, pies, eventBars } = useMemo(() => {
-    const visible = assignments.filter((a) => showCompleted || !a.completed);
+    const visible = assignments.filter(shown);
     // Timed events become vertical bars; everything else (incl. timeless events) is a dot/diamond.
     const isTimedEvent = (a: Assignment) => a.type === 'event' && !!a.dueTime;
     const eventBars: EventBar[] = visible
@@ -164,7 +175,8 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
     singles.sort((p, q) => p.s.P - q.s.P); // highest priority drawn on top
     return { singles, pies, eventBars };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assignments, today, now, daily, maxDays, showCompleted, W, H, vx0, vx1, vy0, vy1]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assignments, today, now, daily, maxDays, showCompleted, showEvents, W, H, vx0, vx1, vy0, vy1]);
 
   const MINX = Math.max(maxDays * 0.04, 0.5);
   const MINY = 0.6;
@@ -193,7 +205,7 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
 
   const fit = () => {
     const pts = assignments
-      .filter((a) => showCompleted || !a.completed)
+      .filter(shown)
       .map((a) => {
         const s = score(a, today, daily, now);
         return { x: clamp(s.dd, 0, maxDays), y: clamp(s.I, 0, 10) };
@@ -514,11 +526,19 @@ export function MatrixChart({ onEdit, showCompleted, touch = false }: { onEdit: 
         </button>
       </div>
 
-      {assignments.filter((a) => !a.completed).length === 0 && (
+      {assignments.filter((a) => !a.completed).length === 0 ? (
         <div className="matrix-empty">
           <p>No active assignments.</p>
           <p className="dim">Add one in the input panel and it will appear here.</p>
         </div>
+      ) : (
+        !showEvents &&
+        assignments.filter((a) => !a.completed && a.type !== 'event').length === 0 && (
+          <div className="matrix-empty">
+            <p>Only events right now — and they’re hidden.</p>
+            <p className="dim">Tick “show events” to see them.</p>
+          </div>
+        )
       )}
 
       {hover && !picker && (

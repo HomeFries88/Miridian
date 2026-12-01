@@ -63,6 +63,22 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
+  // Hide events from the matrix (remembered on this device).
+  const [showEvents, setShowEvents] = useState(() => {
+    try {
+      return localStorage.getItem('eisen.showEvents') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggleEvents = (on: boolean) => {
+    setShowEvents(on);
+    try {
+      localStorage.setItem('eisen.showEvents', on ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  };
   const [mobileTab, setMobileTab] = useState<'input' | 'list' | 'matrix'>('matrix');
   const narrow = useNarrow();
   const phone = useNarrow(600); // phone layout: compact header, stats move to Home
@@ -231,12 +247,17 @@ export function App() {
       title="MATRIX"
       tour="matrix"
       right={
-        <label className="toggle">
-          <input type="checkbox" checked={showCompleted} onChange={(e) => setShowCompleted(e.target.checked)} /> show done
-        </label>
+        <span className="toggles">
+          <label className="toggle">
+            <input type="checkbox" checked={showEvents} onChange={(e) => toggleEvents(e.target.checked)} /> show events
+          </label>
+          <label className="toggle">
+            <input type="checkbox" checked={showCompleted} onChange={(e) => setShowCompleted(e.target.checked)} /> show done
+          </label>
+        </span>
       }
     >
-      <MatrixChart onEdit={setEditId} showCompleted={showCompleted} touch={narrow} />
+      <MatrixChart onEdit={setEditId} showCompleted={showCompleted} showEvents={showEvents} touch={narrow} />
     </Panel>
   );
 

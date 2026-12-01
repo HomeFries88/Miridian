@@ -315,6 +315,8 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 .panel-tools { margin-left: auto; font-size: 12px; }
 .panel-body { flex: 1; min-height: 0; overflow: auto; padding: 10px; font-size: clamp(12px, 2.4cqi, 14px); }
 .toggle { display: flex; align-items: center; gap: 6px; color: var(--dim); cursor: pointer; }
+.toggles { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
+.toggle { white-space: nowrap; }
 
 /* forms */
 .form { display: grid; gap: 4px; }
