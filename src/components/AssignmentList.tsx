@@ -2,6 +2,11 @@ import { forwardRef, useDeferredValue, useEffect, useMemo, useRef, useState } fr
 import { actions, useStore } from '../store';
 import { dueLabel, fmtMinutes } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
+import { freqLabel } from '../lib/recurrence';
+import type { Assignment } from '../types';
+
+type Row = { a: Assignment; s: ReturnType<typeof score> };
+const OPEN_KEY = 'eisen.recurOpen';
 
 type Sort = 'priority' | 'due' | 'created';
 type Filter = 'active' | 'completed' | 'all';
@@ -39,6 +44,107 @@ export const AssignmentList = forwardRef<HTMLInputElement, { onEdit: (id: string
       });
   }, [assignments, today, now, daily, dq, sort, filter]);
 
+  // Repeating series fold up into their own section so they don't flood the list.
+  // An occurrence that's due today or overdue also stays in the main list, so nothing urgent hides.
+  const seriesSize = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const a of assignments) if (a.recurrenceId) m.set(a.recurrenceId, (m.get(a.recurrenceId) ?? 0) + 1);
+    return m;
+  }, [assignments]);
+  const inSeries = (a: Assignment) => !!a.recurrenceId && (seriesSize.get(a.recurrenceId) ?? 0) > 1;
+  const main = rows.filter((x) => !inSeries(x.a) || (!x.a.completed && x.s.d <= 0));
+  const groups = useMemo(() => {
+    const m = new Map<string, Row[]>();
+    for (const x of rows) {
+      if (!inSeries(x.a)) continue;
+      const g = m.get(x.a.recurrenceId!);
+      if (g) g.push(x);
+      else m.set(x.a.recurrenceId!, [x]);
+    }
+    return [...m].map(([rid, list]) => {
+      list.sort((x, y) => x.a.dueDate.localeCompare(y.a.dueDate) || (x.a.dueTime ?? '').localeCompare(y.a.dueTime ?? ''));
+      const all = assignments.filter((a) => a.recurrenceId === rid);
+      const next = list.find((x) => !x.a.completed && x.s.d >= 0) ?? list.find((x) => !x.a.completed) ?? list[list.length - 1];
+      return { rid, list, next, done: all.filter((a) => a.completed).length };
+    }).sort((x, y) => x.next.a.dueDate.localeCompare(y.next.a.dueDate) || x.next.a.title.localeCompare(y.next.a.title));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, seriesSize, assignments, today]);
+  const [secOpen, setSecOpen] = useState(() => {
+    try {
+      return localStorage.getItem(OPEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSec = () => {
+    setSecOpen((o) => {
+      try {
+        localStorage.setItem(OPEN_KEY, o ? '0' : '1');
+      } catch {
+        /* ignore */
+      }
+      return !o;
+    });
+  };
+  const [openSeries, setOpenSeries] = useState<Set<string>>(() => new Set());
+  const toggleSeries = (rid: string) =>
+    setOpenSeries((cur) => {
+      const n = new Set(cur);
+      if (n.has(rid)) n.delete(rid);
+      else n.add(rid);
+      return n;
+    });
+  const searching = dq.trim() !== '';
+
+  const renderRow = ({ a, s }: Row) => {
+    const pct = Math.min(100, (a.minutesLogged / Math.max(a.estimatedMinutes, 1)) * 100);
+    // Tasks have no minutes, so "all time logged" is always true — the checkbox is enough.
+    const readyToFinish = !a.completed && s.remaining === 0 && a.type !== 'task';
+    return (
+      <li
+        key={a.id}
+        data-hid={a.id}
+        className={`row ${a.completed ? 'done' : ''} ${a.id === hoverId ? 'is-hot' : ''}`}
+        onMouseEnter={() => actions.hover(a.id)}
+        onMouseLeave={() => actions.hover(null)}
+        onFocus={() => actions.hover(a.id)}
+        onBlur={() => actions.hover(null)}
+      >
+        <input
+          type="checkbox"
+          className="check"
+          checked={a.completed}
+          onChange={() => actions.toggleComplete(a.id)}
+          aria-label={`Mark ${a.title} ${a.completed ? 'not complete' : 'complete'}`}
+        />
+        <button className="row-main" onClick={() => { actions.hover(null); onEdit(a.id); }} title={a.title}>
+          <span className="row-title">
+            <span className="strike">{a.title}</span>
+          </span>
+          <span className="row-meta">
+            <span className={`tag tag-${a.type}`}>{TYPE_META[a.type].short}</span>
+            {inSeries(a) && <span className="recur-mark" title="Repeats">↻</span>}
+            <span className={`due ${s.d < 0 ? 'overdue' : s.d <= 1 ? 'soon' : ''}`}>{dueLabel(s.d)}</span>
+            {a.type !== 'task' && <span className="mins">{fmtMinutes(s.remaining)} left</span>}
+          </span>
+          <span className="bars">
+            <span className="pbar" title={`Priority ${s.P.toFixed(1)}`}>
+              <i style={{ width: `${s.P * 10}%`, background: priorityColor(s.P, theme) }} />
+            </span>
+            <span className="progress" title={`${a.minutesLogged} of ${a.estimatedMinutes} min logged`}>
+              <i style={{ width: `${pct}%` }} />
+            </span>
+          </span>
+        </button>
+        {readyToFinish && (
+          <button className="chip done-q" onClick={() => actions.toggleComplete(a.id)}>
+            Done?
+          </button>
+        )}
+      </li>
+    );
+  };
+
   const counts = {
     active: assignments.filter((a) => !a.completed).length,
     completed: assignments.filter((a) => a.completed).length,
@@ -75,56 +181,43 @@ export const AssignmentList = forwardRef<HTMLInputElement, { onEdit: (id: string
         </div>
       </div>
       <ul className="rows" ref={listRef}>
-        {rows.length === 0 && (
+        {main.length === 0 && groups.length === 0 && (
           <li className="empty">{assignments.length === 0 ? 'No assignments yet. Add one above.' : q ? `No match for “${q}”.` : 'Nothing here.'}</li>
         )}
-        {rows.map(({ a, s }) => {
-          const pct = Math.min(100, (a.minutesLogged / Math.max(a.estimatedMinutes, 1)) * 100);
-          // Tasks have no minutes, so "all time logged" is always true — the checkbox is enough.
-          const readyToFinish = !a.completed && s.remaining === 0 && a.type !== 'task';
-          return (
-            <li
-              key={a.id}
-              data-hid={a.id}
-              className={`row ${a.completed ? 'done' : ''} ${a.id === hoverId ? 'is-hot' : ''}`}
-              onMouseEnter={() => actions.hover(a.id)}
-              onMouseLeave={() => actions.hover(null)}
-              onFocus={() => actions.hover(a.id)}
-              onBlur={() => actions.hover(null)}
-            >
-              <input
-                type="checkbox"
-                className="check"
-                checked={a.completed}
-                onChange={() => actions.toggleComplete(a.id)}
-                aria-label={`Mark ${a.title} ${a.completed ? 'not complete' : 'complete'}`}
-              />
-              <button className="row-main" onClick={() => { actions.hover(null); onEdit(a.id); }} title={a.title}>
-                <span className="row-title">
-                  <span className="strike">{a.title}</span>
-                </span>
-                <span className="row-meta">
-                  <span className={`tag tag-${a.type}`}>{TYPE_META[a.type].short}</span>
-                  <span className={`due ${s.d < 0 ? 'overdue' : s.d <= 1 ? 'soon' : ''}`}>{dueLabel(s.d)}</span>
-                  {a.type !== 'task' && <span className="mins">{fmtMinutes(s.remaining)} left</span>}
-                </span>
-                <span className="bars">
-                  <span className="pbar" title={`Priority ${s.P.toFixed(1)}`}>
-                    <i style={{ width: `${s.P * 10}%`, background: priorityColor(s.P, theme) }} />
-                  </span>
-                  <span className="progress" title={`${a.minutesLogged} of ${a.estimatedMinutes} min logged`}>
-                    <i style={{ width: `${pct}%` }} />
-                  </span>
-                </span>
-              </button>
-              {readyToFinish && (
-                <button className="chip done-q" onClick={() => actions.toggleComplete(a.id)}>
-                  Done?
-                </button>
-              )}
-            </li>
-          );
-        })}
+        {main.map(renderRow)}
+        {groups.length > 0 && (
+          <li className="recur-sec">
+            <button className="recur-head" onClick={toggleSec} aria-expanded={secOpen || searching}>
+              <span className="chev" aria-hidden>{secOpen || searching ? '▾' : '▸'}</span>
+              <span>↻ Recurring</span>
+              <span className="dim">
+                {groups.length} series · {groups.reduce((t, g) => t + g.list.length, 0)} item{groups.reduce((t, g) => t + g.list.length, 0) === 1 ? '' : 's'}
+              </span>
+            </button>
+            {(secOpen || searching) && (
+              <ul className="recur-groups">
+                {groups.map((g) => {
+                  const open = openSeries.has(g.rid) || searching;
+                  const a = g.next.a;
+                  const how = a.repeat ? freqLabel(a.repeat) : `${seriesSize.get(g.rid)} times`;
+                  return (
+                    <li key={g.rid} className="recur-group">
+                      <button className="recur-series" onClick={() => toggleSeries(g.rid)} aria-expanded={open}>
+                        <span className="chev" aria-hidden>{open ? '▾' : '▸'}</span>
+                        <span className="recur-title">{a.title}</span>
+                        <span className="recur-info">
+                          {how} · {g.next.a.completed ? 'all done' : `next ${dueLabel(g.next.s.d)}`}
+                          {g.done > 0 && ` · ${g.done} done`}
+                        </span>
+                      </button>
+                      {open && <ul className="rows recur-rows">{g.list.map(renderRow)}</ul>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </li>
+        )}
       </ul>
     </div>
   );

@@ -658,3 +658,22 @@ button.home-stat:hover, button.home-stat:focus-visible { border-color: var(--sky
 .tour-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .tour-nav { margin-left: auto; display: flex; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .tour-spot, .tour-card { transition: none; } }
+
+/* Repeating series fold up at the bottom of the assignment list */
+.recur-mark { color: var(--sky); font-size: 12px; line-height: 1; }
+.recur-sec { list-style: none; display: grid; gap: 4px; margin-top: 4px; }
+.recur-head, .recur-series {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; text-align: left; cursor: pointer;
+  background: transparent; border: 1px dashed var(--cerulean); padding: 6px 8px; color: inherit; font: inherit;
+}
+.recur-head { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+.recur-head:hover, .recur-series:hover { border-color: var(--sky); }
+.recur-head .dim { margin-left: auto; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.chev { width: 10px; flex: none; color: var(--sky); }
+.recur-groups { list-style: none; margin: 0; padding: 0 0 0 12px; display: grid; gap: 4px; }
+.recur-group { display: grid; gap: 4px; }
+.recur-series { border-style: solid; border-color: rgb(0 126 167 / 0.5); flex-wrap: wrap; row-gap: 2px; }
+.recur-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recur-info { font-size: 11px; color: var(--dim); white-space: nowrap; }
+.recur-rows { padding-left: 18px; }
+.recur-count .recur-until { width: auto; min-height: 34px; padding: 4px 26px 4px 6px; }

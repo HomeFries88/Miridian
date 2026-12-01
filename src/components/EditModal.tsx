@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { actions, useStore } from '../store';
 import { FormFields, ScorePreview, validate, type FormValues } from './AssignmentForm';
+import { freqLabel } from '../lib/recurrence';
 
 export function Modal(props: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
@@ -92,8 +93,14 @@ export function EditModal({ id, onClose }: { id: string; onClose: () => void }) 
         />
         <ScorePreview v={v} />
         {err && <p className="err" role="alert">{err}</p>}
-        {a.recurrenceId && seriesCount > 1 && (
-          <p className="dim small" style={{ margin: 0 }}>Part of a repeating series of {seriesCount}. Editing here changes only this one.</p>
+        {a.repeat ? (
+          <p className="dim small" style={{ margin: 0 }}>
+            Repeats {freqLabel(a.repeat)}, with no end. Editing here changes only this one; new ones copy the latest.
+          </p>
+        ) : (
+          a.recurrenceId && seriesCount > 1 && (
+            <p className="dim small" style={{ margin: 0 }}>Part of a repeating series of {seriesCount}. Editing here changes only this one.</p>
+          )
         )}
         <div className="modal-actions">
           <button type="button" className="btn danger" onClick={() => { actions.remove(a.id); onClose(); }}>
@@ -101,7 +108,12 @@ export function EditModal({ id, onClose }: { id: string; onClose: () => void }) 
           </button>
           {a.recurrenceId && seriesCount > 1 && (
             <button type="button" className="btn danger" onClick={() => { actions.removeSeries(a.recurrenceId!); onClose(); }} title="Delete every occurrence in this series">
-              Delete all {seriesCount}
+              {a.repeat ? 'Delete series' : `Delete all ${seriesCount}`}
+            </button>
+          )}
+          {a.repeat && (
+            <button type="button" className="btn" onClick={() => { actions.stopRepeating(a.id); onClose(); }} title="Keep this one and earlier; no more after it">
+              Stop after this
             </button>
           )}
           <span className="grow" />

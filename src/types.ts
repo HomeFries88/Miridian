@@ -14,6 +14,7 @@ export interface Assignment {
   createdAt: string;
   sourceId?: string; // e.g. 'gcal:<eventId>' — set for imported items, used to avoid duplicates
   recurrenceId?: string; // shared by all occurrences created from one recurring entry
+  repeat?: 'daily' | 'weekly' | 'weekdays' | 'biweekly'; // set on a series that repeats forever (new occurrences keep coming)
   updatedAt?: number; // epoch ms of the last change (set by the store) — newest wins when syncing
 }
 

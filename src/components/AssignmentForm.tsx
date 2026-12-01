@@ -3,7 +3,7 @@ import type { AssignmentType } from '../types';
 import { actions, useStore } from '../store';
 import { addDays, daysBetween, fmtMinutes } from '../lib/dates';
 import { IMPORTANCE_LEVELS, QUADRANT_META, TYPE_META, importance, quadrantOf, urgency } from '../lib/scoring';
-import { NO_RECUR, recurDates, seriesId, type RecurValue } from '../lib/recurrence';
+import { NO_RECUR, freqLabel, recurDates, seriesId, type RecurValue } from '../lib/recurrence';
 import { RecurrenceControls } from './RecurrenceControls';
 
 export interface FormValues {
@@ -170,7 +170,11 @@ export const AssignmentForm = forwardRef<HTMLInputElement>(function AssignmentFo
     const title = v.title.trim();
     const base = { title, dueTime: v.dueTime || undefined, type: v.type, estimatedMinutes: v.type === 'task' ? 0 : v.estimatedMinutes, importanceBoost: v.type === 'task' ? v.importanceBoost || undefined : undefined };
     const dates = recurDates(v.dueDate, recur.freq, recur.count);
-    if (dates.length > 1) {
+    if (recur.freq !== 'none' && recur.forever) {
+      // The first one now; the next ones keep appearing on their own, about two weeks ahead.
+      actions.addMany([{ ...base, dueDate: v.dueDate, recurrenceId: seriesId(), repeat: recur.freq }]);
+      actions.toast(`Added “${title}” — repeats ${freqLabel(recur.freq)}`);
+    } else if (dates.length > 1) {
       const rid = seriesId();
       actions.addMany(dates.map((dueDate) => ({ ...base, dueDate, recurrenceId: rid })));
       actions.toast(`Added ${dates.length} × “${title}”`);
@@ -193,7 +197,9 @@ export const AssignmentForm = forwardRef<HTMLInputElement>(function AssignmentFo
       {/* Pinned to the bottom of the panel so it's always reachable on short screens. */}
       <div className="form-submit">
         {err && <p className="err" role="alert">{err}</p>}
-        <button type="submit" className="btn primary wide">{count > 1 ? `+ Add ${count} occurrences` : '+ Add assignment'}</button>
+        <button type="submit" className="btn primary wide">
+          {recur.freq !== 'none' && recur.forever ? '+ Add repeating' : count > 1 ? `+ Add ${count} occurrences` : '+ Add assignment'}
+        </button>
       </div>
     </form>
   );

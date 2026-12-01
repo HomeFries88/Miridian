@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import type { Assignment, AssignmentType, DailyPlan, PersistedState, Settings, Tombstone } from './types';
 import { DEFAULT_SETTINGS } from './types';
-import { addDays, nowMinutes, todayISO } from './lib/dates';
+import { addDays, nowMinutes, parseLocal, todayISO } from './lib/dates';
+import { topUpSeries, type RecurFreq } from './lib/recurrence';
 import { generatePlan, regenerateRemaining } from './lib/scheduler';
 import { connectCloud, connectSupabase, disconnectCloud, hasCloud, loadLocal, save, type SaveStatus } from './lib/platform';
 import { getSupabase, type AuthUser } from './lib/supabase';
@@ -103,7 +104,31 @@ let state: AppState = {
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
+/**
+ * Keep repeating series tidy: forever-series get their next occurrences, and a
+ * repeating event whose day has passed is checked off (it happened) — unless it was
+ * touched after that day, e.g. un-checked on purpose. Returns `s` itself when nothing changed.
+ */
+function withSeries(s: AppState): AppState {
+  const now = Date.now();
+  let changed = false;
+  let assignments = s.assignments.map((a) => {
+    if (!a.recurrenceId || a.type !== 'event' || a.completed || a.dueDate >= s.today) return a;
+    const dayEnd = parseLocal(a.dueDate).getTime() + 864e5;
+    if ((a.updatedAt ?? 0) >= dayEnd) return a;
+    changed = true;
+    return { ...a, completed: true, completedAt: new Date(dayEnd - 60_000).toISOString(), updatedAt: now };
+  });
+  const added = topUpSeries(assignments, s.deleted, s.today, now);
+  if (added.length) {
+    assignments = [...assignments, ...added];
+    changed = true;
+  }
+  return changed ? { ...s, assignments } : s;
+}
+
 function syncPlan(s: AppState, force = false): AppState {
+  s = withSeries(s);
   const p = s.plan;
   const fresh = () => ({ ...s, plan: generatePlan(s.assignments, s.settings, s.today, { nowMin: nowMinutes() }) });
   if (!p || p.date !== s.today) return fresh();
@@ -170,7 +195,8 @@ state = syncPlan(state);
 let toastSeq = 0;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-type ImportCand = { sourceId: string; title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number; recurrenceId?: string };
+type ImportCand = { sourceId: string; title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number; recurrenceId?: string; repeat?: RecurFreq };
+const asRepeat = (f?: RecurFreq) => (f && f !== 'none' ? f : undefined);
 
 /** Add imported items as assignments, skipping any whose sourceId is already present. */
 function commitImported(cands: ImportCand[], sourceLabel: string, noun: string): number {
@@ -190,6 +216,7 @@ function commitImported(cands: ImportCand[], sourceLabel: string, noun: string):
       createdAt: new Date().toISOString(),
       sourceId: c.sourceId,
       recurrenceId: c.recurrenceId,
+      repeat: asRepeat(c.repeat),
     }));
   if (!toAdd.length) {
     actions.toast(`Nothing new to import — those ${noun}s are already in your list.`);
@@ -222,10 +249,10 @@ export const actions = {
     set(syncPlan({ ...state, assignments: [...state.assignments, a] }));
   },
   /** Add several assignments at once (e.g. the occurrences of a recurring entry). */
-  addMany(inputs: Array<{ title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number; recurrenceId?: string }>) {
+  addMany(inputs: Array<{ title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number; recurrenceId?: string; repeat?: RecurFreq }>) {
     if (!inputs.length) return;
     const now = new Date().toISOString();
-    const toAdd: Assignment[] = inputs.map((i) => ({ id: uid(), ...i, minutesLogged: 0, completed: false, createdAt: now }));
+    const toAdd: Assignment[] = inputs.map((i) => ({ id: uid(), ...i, repeat: asRepeat(i.repeat), minutesLogged: 0, completed: false, createdAt: now }));
     set(syncPlan({ ...state, assignments: [...state.assignments, ...toAdd] }));
   },
   /** Delete every occurrence sharing a recurrenceId (with undo). */
@@ -236,6 +263,26 @@ export const actions = {
     set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
     actions.toast(`Deleted ${members.length} occurrences`, () => {
       set(syncPlan({ ...state, assignments: [...state.assignments, ...members], toast: undefined }, !!state.plan?.locked));
+    }, 6000);
+  },
+  /** End a forever series after occurrence `id`: no new ones, and the open ones after it go (with undo). */
+  stopRepeating(id: string) {
+    const at = state.assignments.find((a) => a.id === id);
+    if (!at?.recurrenceId) return;
+    const rid = at.recurrenceId;
+    const before = state.assignments;
+    const later = (a: Assignment) => a.recurrenceId === rid && a.dueDate > at.dueDate && !a.completed;
+    const assignments = before
+      .filter((a) => !later(a))
+      .map((a) => {
+        if (a.recurrenceId !== rid || !a.repeat) return a;
+        const { repeat: _r, ...rest } = a;
+        return rest;
+      });
+    const gone = before.length - assignments.length;
+    set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
+    actions.toast(`“${at.title}” won’t repeat after ${parseLocal(at.dueDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${gone ? ` (${gone} later removed)` : ''}`, () => {
+      set(syncPlan({ ...state, assignments: before, toast: undefined }, !!state.plan?.locked));
     }, 6000);
   },
   update(id: string, patch: Partial<Assignment>) {
@@ -289,8 +336,10 @@ export const actions = {
     const now = Date.now();
     const iso = todayISO();
     if (iso !== state.today) {
-      // Day rolled over: refresh `today` and regenerate the plan as usual.
-      set(syncPlan({ ...state, today: iso, now }), { persist: false });
+      // Day rolled over: refresh `today` and regenerate the plan as usual. Saved only if
+      // repeating series changed (new occurrences, past events checked off).
+      const next = syncPlan({ ...state, today: iso, now });
+      set(next, { persist: next.assignments !== state.assignments });
     } else {
       set({ ...state, now }, { persist: false });
     }

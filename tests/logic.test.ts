@@ -123,3 +123,31 @@ console.log('scheduler: example plan and overload (230) match');
   assert.ok(sameContent(merge(settled, clean, NOW), settled));
   console.log('auto-sync: sample assignments are removed everywhere and stay removed');
 }
+
+// ---- Forever-repeating series ----
+{
+  const { topUpSeries, SERIES_AHEAD_DAYS } = await import('../src/lib/recurrence');
+  const NOW = 1_800_000_000_000;
+  const first: Assignment = { ...mk('gym', 'event', 60, 0), recurrenceId: 'r1', repeat: 'weekly', dueTime: '17:00' };
+  const added = topUpSeries([first], [], today, NOW);
+  // Weekly, two weeks ahead → the next 2 weeks, copying time/type/length, with series+date ids.
+  assert.deepEqual(added.map((a) => a.id), [`r1@${addDays(today, 7)}`, `r1@${addDays(today, 14)}`]);
+  assert.ok(added.every((a) => a.dueTime === '17:00' && a.type === 'event' && a.repeat === 'weekly' && !a.completed));
+  // Already full → nothing more; same result on any device (deterministic ids).
+  assert.equal(topUpSeries([first, ...added], [], today, NOW).length, 0);
+  assert.deepEqual(topUpSeries([first], [], today, NOW + 5).map((a) => a.id), added.map((a) => a.id));
+  // A deleted occurrence isn't made again; the series carries on past it.
+  const later = topUpSeries([first, added[0]], [{ id: added[1].id, at: NOW }], addDays(today, 7), NOW); // a week on
+  assert.ok(!later.some((a) => a.id === added[1].id));
+  assert.equal(later[0].id, `r1@${addDays(today, 21)}`);
+  // Daily covers the whole window; weeks away from the app skip the missed days (no back-fill).
+  const daily: Assignment = { ...mk('read', 'daily', 20, -30), recurrenceId: 'r2', repeat: 'daily' };
+  const d2 = topUpSeries([daily], [], today, NOW);
+  assert.equal(d2[0].dueDate, today);
+  assert.equal(d2[d2.length - 1].dueDate, addDays(today, SERIES_AHEAD_DAYS));
+  // Weekdays never land on a weekend; a series that stopped (no `repeat`) gets nothing.
+  const wk = topUpSeries([{ ...daily, recurrenceId: 'r3', repeat: 'weekdays', dueDate: today }], [], today, NOW);
+  assert.ok(wk.every((a) => ![0, 6].includes(new Date(`${a.dueDate}T12:00`).getDay())));
+  assert.equal(topUpSeries([{ ...first, repeat: undefined }], [], today, NOW).length, 0);
+  console.log('recurrence: forever series top up ahead, skip deleted/missed dates, and stop when told');
+}
