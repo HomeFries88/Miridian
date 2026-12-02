@@ -28,25 +28,51 @@ const sharedAlertsAllowed = () => {
 const pad = (n: number) => String(n).padStart(2, '0');
 const mmss = (sec: number) => `${pad(Math.floor(sec / 60))}:${pad(Math.floor(sec % 60))}`;
 
-/** A short beep via Web Audio (no asset needed). */
-function beep() {
+/**
+ * Alarm-clock style alert via Web Audio (no asset needed): three bursts of four
+ * quick "beep-beep-beep-beep"s, about 2 seconds in all. Hard to miss, but the tone is
+ * rounded off (filtered) and kept at a moderate volume so it isn't harsh.
+ */
+let audio: AudioContext | null = null;
+export function alarm() {
   try {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
-    const ctx = new Ctx();
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = 'sine';
-    o.frequency.value = 880;
-    o.connect(g);
-    g.connect(ctx.destination);
-    const t = ctx.currentTime;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
-    o.start(t);
-    o.stop(t + 0.52);
-    o.onended = () => ctx.close();
+    audio ??= new Ctx(); // one shared context — browsers limit how many a page may open
+    const ctx = audio;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {}); // may be refused until the page is clicked
+
+    // Square wave = the classic digital alarm-clock buzz; the low-pass takes the edge off.
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 2400;
+    const volume = ctx.createGain();
+    volume.gain.value = 0.12; // moderate (a bit under the old ping) — square waves sound louder than their gain
+    filter.connect(volume);
+    volume.connect(ctx.destination);
+
+    const BEEP = 0.075, GAP = 0.055, BURSTS = 3, PER_BURST = 4, PAUSE = 0.4;
+    let t = ctx.currentTime + 0.05;
+    for (let burst = 0; burst < BURSTS; burst++) {
+      for (let i = 0; i < PER_BURST; i++) {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'square';
+        o.frequency.value = 1320;
+        o.connect(g);
+        g.connect(filter);
+        // Short fades in and out so each beep is crisp but doesn't click.
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(1, t + 0.005);
+        g.gain.setValueAtTime(1, t + BEEP - 0.01);
+        g.gain.linearRampToValueAtTime(0, t + BEEP);
+        o.start(t);
+        o.stop(t + BEEP + 0.01);
+        t += BEEP + GAP;
+      }
+      t += PAUSE;
+    }
+    setTimeout(() => volume.disconnect(), (t - ctx.currentTime + 0.5) * 1000); // tidy up once it's played
   } catch {
     /* ignore */
   }
@@ -117,7 +143,7 @@ export function FocusTimer() {
         /* ignore */
       }
     }
-    beep();
+    alarm();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSig]);
 
@@ -126,7 +152,8 @@ export function FocusTimer() {
       const ok = notifySupported() ? await requestNotify() : false;
       actions.setSettings({ planAlerts: true });
       broadcastAlerts(true);
-      actions.toast(ok ? 'Plan alerts on — a nudge at each block.' : 'Plan alerts on (allow notifications for pop-ups too).');
+      alarm(); // let them hear what it sounds like (this click also unlocks sound for later)
+      actions.toast(ok ? 'Plan alerts on — this alarm plays at each block.' : 'Plan alerts on — this alarm plays at each block (allow notifications for pop-ups too).');
     } else {
       actions.setSettings({ planAlerts: false });
       broadcastAlerts(false);
