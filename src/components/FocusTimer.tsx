@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { actions, getState, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin } from '../lib/dates';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
+import { alarm } from '../lib/sounds';
 
 /**
  * Shared on/off switch for plan alerts across every open tab of this browser.
@@ -27,56 +28,6 @@ const sharedAlertsAllowed = () => {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const mmss = (sec: number) => `${pad(Math.floor(sec / 60))}:${pad(Math.floor(sec % 60))}`;
-
-/**
- * Alarm-clock style alert via Web Audio (no asset needed): three bursts of four
- * quick "beep-beep-beep-beep"s, about 2 seconds in all. Hard to miss, but the tone is
- * rounded off (filtered) and kept at a moderate volume so it isn't harsh.
- */
-let audio: AudioContext | null = null;
-export function alarm() {
-  try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    audio ??= new Ctx(); // one shared context — browsers limit how many a page may open
-    const ctx = audio;
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {}); // may be refused until the page is clicked
-
-    // Square wave = the classic digital alarm-clock buzz; the low-pass takes the edge off.
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 2400;
-    const volume = ctx.createGain();
-    volume.gain.value = 0.12; // moderate (a bit under the old ping) — square waves sound louder than their gain
-    filter.connect(volume);
-    volume.connect(ctx.destination);
-
-    const BEEP = 0.075, GAP = 0.055, BURSTS = 3, PER_BURST = 4, PAUSE = 0.4;
-    let t = ctx.currentTime + 0.05;
-    for (let burst = 0; burst < BURSTS; burst++) {
-      for (let i = 0; i < PER_BURST; i++) {
-        const o = ctx.createOscillator();
-        const g = ctx.createGain();
-        o.type = 'square';
-        o.frequency.value = 1320;
-        o.connect(g);
-        g.connect(filter);
-        // Short fades in and out so each beep is crisp but doesn't click.
-        g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(1, t + 0.005);
-        g.gain.setValueAtTime(1, t + BEEP - 0.01);
-        g.gain.linearRampToValueAtTime(0, t + BEEP);
-        o.start(t);
-        o.stop(t + BEEP + 0.01);
-        t += BEEP + GAP;
-      }
-      t += PAUSE;
-    }
-    setTimeout(() => volume.disconnect(), (t - ctx.currentTime + 0.5) * 1000); // tidy up once it's played
-  } catch {
-    /* ignore */
-  }
-}
 
 /** Live schedule tracker for the Plan: current block + countdown, with alerts at each transition. */
 export function FocusTimer() {

@@ -1,0 +1,98 @@
+/**
+ * The app's sounds, made with Web Audio (no audio files needed):
+ *  - alarm(): plan alerts — an alarm-clock "beep-beep-beep-beep", hard to miss;
+ *  - chime(): finishing something in the plan — a short, bright "ta-da".
+ */
+
+let audio: AudioContext | null = null;
+/** One shared audio context (browsers limit how many a page may open). */
+function audioCtx(): AudioContext | null {
+  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return null;
+  audio ??= new Ctx();
+  if (audio.state === 'suspended') audio.resume().catch(() => {}); // may be refused until the page is clicked
+  return audio;
+}
+
+/**
+ * Alarm-clock style alert via Web Audio (no asset needed): three bursts of four
+ * quick "beep-beep-beep-beep"s, about 2 seconds in all. Hard to miss, but the tone is
+ * rounded off (filtered) and kept at a moderate volume so it isn't harsh.
+ */
+export function alarm() {
+  try {
+    const ctx = audioCtx();
+    if (!ctx) return;
+
+    // Square wave = the classic digital alarm-clock buzz; the low-pass takes the edge off.
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 2400;
+    const volume = ctx.createGain();
+    volume.gain.value = 0.12; // moderate (a bit under the old ping) — square waves sound louder than their gain
+    filter.connect(volume);
+    volume.connect(ctx.destination);
+
+    const BEEP = 0.075, GAP = 0.055, BURSTS = 3, PER_BURST = 4, PAUSE = 0.4;
+    let t = ctx.currentTime + 0.05;
+    for (let burst = 0; burst < BURSTS; burst++) {
+      for (let i = 0; i < PER_BURST; i++) {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'square';
+        o.frequency.value = 1320;
+        o.connect(g);
+        g.connect(filter);
+        // Short fades in and out so each beep is crisp but doesn't click.
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(1, t + 0.005);
+        g.gain.setValueAtTime(1, t + BEEP - 0.01);
+        g.gain.linearRampToValueAtTime(0, t + BEEP);
+        o.start(t);
+        o.stop(t + BEEP + 0.01);
+        t += BEEP + GAP;
+      }
+      t += PAUSE;
+    }
+    setTimeout(() => volume.disconnect(), (t - ctx.currentTime + 0.5) * 1000); // tidy up once it's played
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Completion chime: three quick rising notes (C–E–G) with a soft bell-like fade,
+ * about half a second. Warm sine tones, quieter than the alarm — a reward, not an alert.
+ */
+export function chime() {
+  try {
+    const ctx = audioCtx();
+    if (!ctx) return;
+    const volume = ctx.createGain();
+    volume.gain.value = 0.1; // softer than the alarm
+    volume.connect(ctx.destination);
+    const notes = [1046.5, 1318.5, 1568]; // C6, E6, G6 — a major chord, played upward
+    const t0 = ctx.currentTime + 0.02;
+    notes.forEach((freq, i) => {
+      const t = t0 + i * 0.075;
+      const ring = i === notes.length - 1 ? 0.5 : 0.25; // the last note rings out
+      // A sine plus a quiet octave above gives a little "bell" shimmer.
+      for (const [mult, level] of [[1, 1], [2, 0.25]] as const) {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.value = freq * mult;
+        o.connect(g);
+        g.connect(volume);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(level, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + ring);
+        o.start(t);
+        o.stop(t + ring + 0.02);
+      }
+    });
+    setTimeout(() => volume.disconnect(), 1200);
+  } catch {
+    /* ignore */
+  }
+}

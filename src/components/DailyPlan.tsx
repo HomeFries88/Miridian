@@ -4,6 +4,7 @@ import { fmt12, fmtMinutes, prettyDate } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
 import { SchedulerControls } from './SchedulerControls';
 import { FocusTimer } from './FocusTimer';
+import { chime } from '../lib/sounds';
 
 export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () => void; onOpenSettings: () => void }) {
   const plan = useStore((s) => s.plan);
@@ -121,7 +122,7 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
                   <small>{fmt12(b.end)}</small>
                 </time>
                 <label className="blk-body">
-                  <input type="checkbox" className="check" checked={b.done} onChange={() => actions.toggleBlock(b.id)} aria-label={`Block ${fmt12(b.start)} done`} />
+                  <input type="checkbox" className="check" checked={b.done} onChange={() => { if (!b.done) chime(); actions.toggleBlock(b.id); }} aria-label={`Block ${fmt12(b.start)} done`} />
                   <span className="segs">
                     {b.segments.map((s) => {
                       const a = byId.get(s.assignmentId);
@@ -149,7 +150,7 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
               const s = score(a, today, settings.dailyStudyMinutes);
               return (
                 <li key={a.id} className={`row ${a.completed ? 'done' : ''}`}>
-                  <input type="checkbox" className="check" checked={a.completed} onChange={() => actions.toggleComplete(a.id)} aria-label={`Mark ${a.title} complete`} />
+                  <input type="checkbox" className="check" checked={a.completed} onChange={() => { if (!a.completed) chime(); actions.toggleComplete(a.id); }} aria-label={`Mark ${a.title} complete`} />
                   <span className="todo-main">
                     <span className="row-title">
                       <span className="strike">{a.title}</span>
