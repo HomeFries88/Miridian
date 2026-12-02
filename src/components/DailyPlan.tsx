@@ -56,33 +56,35 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
         <i style={{ width: `${total ? (doneMin / total) * 100 : 0}%` }} />
       </div>
 
-      <FocusTimer />
-
-      {plan && plan.overloadMinutes > 0 && (
-        <div className="overload no-print" role="status">
-          <b>OVERLOAD · {fmtMinutes(plan.overloadMinutes)} over</b>
-          <span>
-            Didn't fit today:{' '}
-            {plan.overload.map((o, i) => (
-              <span key={o.assignmentId}>
-                {i > 0 && ', '}
-                {titleOf(o.assignmentId)} {o.minutes}m
-              </span>
-            ))}
-          </span>
-          <span className="ov-actions">
-            <button className="btn small" onClick={onOpenSettings}>
-              Raise budget ({fmtMinutes(settings.dailyStudyMinutes)})
-            </button>
-            <button className="btn small" onClick={onOpenMatrix}>
-              Open matrix
-            </button>
-          </span>
-        </div>
-      )}
-
+      {/* The Up next card and overload notice live in the middle column, so when the budget
+          changes they can grow, shrink or vanish without moving the Scheduler beside them. */}
       <div className="plan-grid">
         <SchedulerControls />
+        <div className="plan-main">
+          <FocusTimer />
+
+          {plan && plan.overloadMinutes > 0 && (
+            <div className="overload no-print" role="status">
+              <b>OVERLOAD · {fmtMinutes(plan.overloadMinutes)} over</b>
+              <span>
+                Didn't fit today:{' '}
+                {plan.overload.map((o, i) => (
+                  <span key={o.assignmentId}>
+                    {i > 0 && ', '}
+                    {titleOf(o.assignmentId)} {o.minutes}m
+                  </span>
+                ))}
+              </span>
+              <span className="ov-actions">
+                <button className="btn small" onClick={onOpenSettings}>
+                  Raise budget ({fmtMinutes(settings.dailyStudyMinutes)})
+                </button>
+                <button className="btn small" onClick={onOpenMatrix}>
+                  Open matrix
+                </button>
+              </span>
+            </div>
+          )}
         <ol className="timeline" aria-label="Schedule" data-tour="timeline">
           {(!plan || plan.blocks.length === 0) && (
             <li className="empty">
@@ -137,6 +139,7 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
             ),
           )}
         </ol>
+        </div>
 
         <section className="todo">
           <h2>[ TODAY'S TO-DO ]</h2>
