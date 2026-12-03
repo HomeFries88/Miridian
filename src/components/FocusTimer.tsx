@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { actions, getState, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin } from '../lib/dates';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
-import { alarm, chime } from '../lib/sounds';
+import { alarm, breakOver, chime } from '../lib/sounds';
 import type { PlanBlock } from '../types';
 
 /**
@@ -86,6 +86,7 @@ export function FocusTimer() {
 
   // Alerts at each change of block:
   //  - a study block's time ran out (and it wasn't already checked off) → a chime;
+  //  - a break ran out → a "ding-dong" doorbell (instead of the alarm);
   //  - a new block starts → the alarm (just after the chime, if both happen together).
   // Both follow the Alerts switch.
   const alertsRef = useRef(alertsOn);
@@ -108,12 +109,20 @@ export function FocusTimer() {
       }
     };
 
-    // Did a study block just run its full time? (Not when the plan was merely rebuilt.)
+    // Did the previous block just run its full time? (Not when the plan was merely rebuilt.)
     const ended = lastRef.current;
     const d = new Date();
     const sec = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
-    const timeUp = !!ended && ended.b.kind === 'study' && !ended.b.done && sec >= ended.e - 1 && sec < ended.e + 120;
+    const ranOut = !!ended && sec >= ended.e - 1 && sec < ended.e + 120;
+    const timeUp = ranOut && ended!.b.kind === 'study' && !ended!.b.done;
     if (timeUp) chime();
+
+    // A break just ended → its own "ding-dong" in place of the usual alarm.
+    if (ranOut && ended!.b.kind === 'break' && activeSig) {
+      send("Miridian — break's over", `Back to it: ${headOf(activeRef.current!.b).detail}`);
+      breakOver();
+      return;
+    }
 
     if (!activeSig) {
       // Nothing starts right away (last block, or a gap) — the chime is the whole alert.

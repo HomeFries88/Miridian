@@ -1,7 +1,8 @@
 /**
  * The app's sounds, made with Web Audio (no audio files needed):
  *  - alarm(): plan alerts — an alarm-clock "beep-beep-beep-beep", hard to miss;
- *  - chime(): finishing something in the plan — a short, bright "ta-da".
+ *  - chime(): finishing something in the plan — a short, bright "ta-da";
+ *  - breakOver(): a break just ended — a "ding-dong, ding-dong" doorbell, time to get back to it.
  */
 
 let audio: AudioContext | null = null;
@@ -92,6 +93,50 @@ export function chime() {
       }
     });
     setTimeout(() => volume.disconnect(), 1200);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Break's over: a doorbell "ding-dong, ding-dong" (E6 down to C6, twice), about 2 seconds.
+ * Clearly different from the alarm's buzz and the chime's quick rising "ta-da", and loud
+ * enough to call you back from a break without being harsh (bell tones, no buzz).
+ */
+export function breakOver() {
+  try {
+    const ctx = audioCtx();
+    if (!ctx) return;
+    const volume = ctx.createGain();
+    volume.gain.value = 0.18; // between the chime and the alarm in loudness — bells carry without buzzing
+    volume.connect(ctx.destination);
+    const DING = 1318.5, DONG = 1046.5; // E6, C6
+    const t0 = ctx.currentTime + 0.03;
+    const hits: [number, number][] = [
+      [0, DING],
+      [0.38, DONG],
+      [1.0, DING],
+      [1.38, DONG],
+    ];
+    for (const [at, freq] of hits) {
+      const t = t0 + at;
+      const ring = 0.9;
+      // A sine with a soft upper partial: a struck-bell sound.
+      for (const [mult, level] of [[1, 1], [2.76, 0.18]] as const) {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.value = freq * mult;
+        o.connect(g);
+        g.connect(volume);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(level, t + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + ring * (mult === 1 ? 1 : 0.4));
+        o.start(t);
+        o.stop(t + ring + 0.02);
+      }
+    }
+    setTimeout(() => volume.disconnect(), 3000);
   } catch {
     /* ignore */
   }

@@ -6,7 +6,7 @@ import { SchedulerControls } from './SchedulerControls';
 import { FocusTimer } from './FocusTimer';
 import { chime } from '../lib/sounds';
 
-export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () => void; onOpenSettings: () => void }) {
+export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
   const plan = useStore((s) => s.plan);
   const assignments = useStore((s) => s.assignments);
   const settings = useStore((s) => s.settings);
@@ -43,6 +43,15 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
     let e = hhmmToMin(b.end);
     if (e <= s) e = 24 * 60;
     return nowMin >= e ? ' past' : nowMin >= s ? ' now' : '';
+  };
+
+  // "Add to budget": raise the budget by exactly what didn't fit (the Scheduler allows up to 12h).
+  const MAX_BUDGET = 720;
+  const raiseTo = Math.min(settings.dailyStudyMinutes + (plan?.overloadMinutes ?? 0), MAX_BUDGET);
+  const raiseBudget = () => {
+    const before = settings.dailyStudyMinutes;
+    actions.setSettings({ dailyStudyMinutes: raiseTo });
+    actions.toast(`Study budget raised to ${fmtMinutes(raiseTo)}`, () => actions.setSettings({ dailyStudyMinutes: before }));
   };
 
   const titleOf = (id: string) => byId.get(id)?.title ?? 'Deleted assignment';
@@ -91,9 +100,13 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
                 <span className="dim">Your study time ends at {fmt12(settings.studyEndTime || '23:00')} — change it in the Scheduler.</span>
               )}
               <span className="ov-actions">
-                <button className="btn small" onClick={onOpenSettings}>
-                  Raise budget ({fmtMinutes(settings.dailyStudyMinutes)})
-                </button>
+                {/* Adds exactly the time that didn't fit. Not offered when the study end time is
+                    what's full — more budget wouldn't fit either. */}
+                {!plan.windowCut && raiseTo > settings.dailyStudyMinutes && (
+                  <button className="btn small" onClick={raiseBudget} title={`Raise today's study budget to ${fmtMinutes(raiseTo)}`}>
+                    + Add {fmtMinutes(raiseTo - settings.dailyStudyMinutes)} to budget
+                  </button>
+                )}
                 <button className="btn small" onClick={onOpenMatrix}>
                   Open matrix
                 </button>
