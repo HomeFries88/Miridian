@@ -4,6 +4,7 @@ import { fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
 import { SchedulerControls } from './SchedulerControls';
 import { FocusTimer } from './FocusTimer';
+import { WorkPicker } from './WorkPicker';
 import { chime } from '../lib/sounds';
 
 export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
@@ -80,7 +81,9 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
       {/* The Up next card and overload notice live in the middle column, so when the budget
           changes they can grow, shrink or vanish without moving the Scheduler beside them. */}
       <div className="plan-grid">
+        {/* Left to right: set the times → choose the work → do it. */}
         <SchedulerControls />
+        <WorkPicker />
         <div className="plan-main">
           <FocusTimer />
 

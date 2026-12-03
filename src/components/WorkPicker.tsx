@@ -4,7 +4,7 @@ import { fmtMinutes, parseLocal } from '../lib/dates';
 import { score } from '../lib/scoring';
 
 /**
- * "Work on": choose which assignments today's plan uses. Nothing checked = Miridian
+ * "Work on" (the column between the Scheduler and the schedule): choose which assignments today's plan uses. Nothing checked = Miridian
  * picks by priority (the usual plan). Checking some gives the day's budget to just those.
  */
 export function WorkPicker() {
@@ -31,7 +31,7 @@ export function WorkPicker() {
   };
 
   return (
-    <div className="work-pick">
+    <aside className="work-pick no-print" aria-label="Choose what to work on">
       <h2>[ WORK ON ]</h2>
       <p className="dim small">
         {chosen.size ? `Only what you checked (${chosen.size}).` : 'Check what you want to do today — or leave it to Miridian.'}
@@ -60,6 +60,6 @@ export function WorkPicker() {
           ))}
         </ul>
       )}
-    </div>
+    </aside>
   );
 }

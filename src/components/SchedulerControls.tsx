@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { hhmmToMin } from '../lib/dates';
 import { actions, useStore } from '../store';
-import { WorkPicker } from './WorkPicker';
 
 type NumKey = 'dailyStudyMinutes' | 'blockMinutes' | 'breakMinutes';
 
@@ -75,7 +74,6 @@ export function SchedulerControls() {
         <input id="p-break" type="number" min={0} max={60} step={5} value={settings.breakMinutes} onChange={num('breakMinutes', 0, 60)} />
       </div>
       <p className="dim small">Editing these rebuilds today’s schedule.</p>
-      <WorkPicker />
     </aside>
   );
 }
