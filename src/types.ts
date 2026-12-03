@@ -27,6 +27,7 @@ export interface Tombstone {
 export interface Settings {
   dailyStudyMinutes: number;
   studyStartTime: string; // 'HH:mm'
+  studyEndTime: string; // 'HH:mm' — no study is scheduled after this (and never past midnight)
   blockMinutes: number;
   breakMinutes: number;
   matrixMaxDays: number;
@@ -55,6 +56,7 @@ export interface DailyPlan {
   locked: boolean;
   overloadMinutes: number;
   overload: PlanSegment[];
+  windowCut?: boolean; // some study didn't fit before the study end time
 }
 
 export interface PersistedState {
@@ -83,6 +85,7 @@ export interface Scores {
 export const DEFAULT_SETTINGS: Settings = {
   dailyStudyMinutes: 180,
   studyStartTime: '16:00',
+  studyEndTime: '23:00',
   blockMinutes: 45,
   breakMinutes: 10,
   matrixMaxDays: 21,

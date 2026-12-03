@@ -507,7 +507,7 @@ select {
   /* One column: the Scheduler goes first (so nothing above it can move it) and compact,
      with no pinning, so it never floats over the schedule while scrolling. */
   .plan-scheduler { position: static; grid-template-columns: 1fr 1fr; column-gap: 10px; }
-  .plan-scheduler > h2, .plan-scheduler > p { grid-column: 1 / -1; }
+  .plan-scheduler > h2, .plan-scheduler > p, .plan-scheduler > .sched-wide { grid-column: 1 / -1; }
 }
 .plan-main { min-width: 0; }
 .plan-main > .focus-card { margin: 0 0 12px; }

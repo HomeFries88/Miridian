@@ -76,6 +76,9 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
                   </span>
                 ))}
               </span>
+              {plan.windowCut && (
+                <span className="dim">Your study time ends at {fmt12(settings.studyEndTime || '23:00')} — change it in the Scheduler.</span>
+              )}
               <span className="ov-actions">
                 <button className="btn small" onClick={onOpenSettings}>
                   Raise budget ({fmtMinutes(settings.dailyStudyMinutes)})
@@ -91,7 +94,11 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
             <li className="empty">
               <p>Nothing scheduled.</p>
               <p className="dim">
-                {assignments.some((a) => !a.completed) ? 'All remaining work is logged. Mark tasks done, or add new ones.' : 'Add assignments in the Matrix window to build a plan.'}
+                {plan?.windowCut
+                  ? `Your study time for today ended at ${fmt12(settings.studyEndTime || '23:00')}. Change the end time in the Scheduler to keep going.`
+                  : assignments.some((a) => !a.completed)
+                    ? 'All remaining work is logged. Mark tasks done, or add new ones.'
+                    : 'Add assignments in the Matrix window to build a plan.'}
               </p>
               <button className="btn" onClick={onOpenMatrix}>
                 Go to matrix

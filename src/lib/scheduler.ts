@@ -12,6 +12,10 @@ export interface PlanOptions {
 }
 
 const ceil15 = (m: number) => Math.ceil(m / 15) * 15;
+/** Last minute of the day: a plan never runs past midnight. */
+export const DAY_END = 24 * 60 - 1;
+/** The study end time in minutes (capped at 11:59 PM). */
+export const studyEndMin = (settings: Settings) => Math.min(hhmmToMin(settings.studyEndTime || '23:00') || DAY_END, DAY_END);
 let seq = 0;
 const blockId = () => `b${Date.now().toString(36)}${(seq++).toString(36)}`;
 
@@ -28,7 +32,7 @@ export function busyToday(assignments: Assignment[], today: string): BusyBlock[]
     .filter((a) => a.type === 'event' && !a.completed && a.dueDate === today && a.dueTime)
     .map((a) => {
       const start = hhmmToMin(a.dueTime!);
-      return { start, end: start + Math.max(a.estimatedMinutes, 15), assignmentId: a.id };
+      return { start, end: Math.min(start + Math.max(a.estimatedMinutes, 15), DAY_END), assignmentId: a.id }; // shown up to midnight
     })
     .sort((x, y) => x.start - y.start || x.end - y.end);
 }
@@ -111,10 +115,22 @@ export function chunk(pieces: PlanSegment[], blockMinutes: number): PlanSegment[
  * fixed events. Study never overlaps an event; when a study block won't fit before
  * the next event, the event is placed first and study resumes after it. An event
  * stands in for a break, so no extra break is inserted next to one.
+ *
+ * Study stays inside the study window: nothing runs past `endMin`. A block that would
+ * is shortened to fit (if at least 15 minutes are left), and whatever doesn't fit is
+ * added to `cut`. Events are still shown after the end time — they're commitments.
  */
-export function layout(studyBlocks: PlanSegment[][], settings: Settings, startMin: number, events: BusyBlock[] = []): PlanBlock[] {
+export function layout(
+  studyBlocks: PlanSegment[][],
+  settings: Settings,
+  startMin: number,
+  events: BusyBlock[] = [],
+  endMin: number = DAY_END,
+  cut: PlanSegment[] = [],
+): PlanBlock[] {
   const out: PlanBlock[] = [];
   const len = (segs: PlanSegment[]) => segs.reduce((s, x) => s + x.minutes, 0);
+  const drop = (segs: PlanSegment[]) => segs.forEach((x) => x.minutes > 0 && cut.push({ ...x }));
   let t = startMin;
   let bi = 0; // next study block
   let ei = 0; // next event (events are sorted by start)
@@ -126,13 +142,35 @@ export function layout(studyBlocks: PlanSegment[][], settings: Settings, startMi
 
     if (sb) {
       const pre = needBreak ? settings.breakMinutes : 0;
-      const studyMin = len(sb);
+      const full = len(sb);
+      const room = endMin - t - pre; // minutes left before the study end time
+      if (room < Math.min(15, full)) {
+        // The study window is over: everything still unplaced didn't fit today.
+        studyBlocks.slice(bi).forEach(drop);
+        bi = studyBlocks.length;
+        continue;
+      }
+      const studyMin = Math.min(full, room);
       if (!ev || t + pre + studyMin <= ev.start) {
+        if (studyMin < full) {
+          // Last block of the window: shorten it to fit; the rest (and anything after) is cut.
+          let left = studyMin;
+          const keep: PlanSegment[] = [];
+          for (const x of sb) {
+            const take = Math.min(x.minutes, left);
+            if (take > 0) keep.push({ ...x, minutes: take });
+            if (x.minutes > take) cut.push({ ...x, minutes: x.minutes - take });
+            left -= take;
+          }
+          studyBlocks.slice(bi + 1).forEach(drop);
+          studyBlocks = [...studyBlocks.slice(0, bi), keep];
+        }
+        const segs = studyBlocks[bi];
         if (needBreak) {
           out.push({ id: blockId(), start: minToHHMM(t), end: minToHHMM(t + settings.breakMinutes), kind: 'break', segments: [], done: false });
           t += settings.breakMinutes;
         }
-        out.push({ id: blockId(), start: minToHHMM(t), end: minToHHMM(t + studyMin), kind: 'study', segments: sb, done: false });
+        out.push({ id: blockId(), start: minToHHMM(t), end: minToHHMM(t + studyMin), kind: 'study', segments: segs, done: false });
         t += studyMin;
         bi++;
         needBreak = true;
@@ -167,13 +205,20 @@ export function generatePlan(
   opts: PlanOptions = {},
 ): DailyPlan {
   const budget = opts.budgetMinutes ?? settings.dailyStudyMinutes;
-  const { ordered, overload, overloadMinutes } = allocate(assignments, settings, today, budget);
+  const { ordered, overload } = allocate(assignments, settings, today, budget);
   let start = hhmmToMin(settings.studyStartTime);
   if (opts.nowMin !== undefined && opts.nowMin > start) start = ceil15(opts.nowMin);
   if (opts.startAtMin !== undefined) start = Math.max(start, opts.startAtMin);
+  const endMin = studyEndMin(settings);
   const events = busyToday(assignments, today).filter((e) => e.end > start);
-  const blocks = layout(chunk(ordered, settings.blockMinutes), settings, start, events);
-  return { date: today, blocks, locked: false, overloadMinutes, overload };
+  const cut: PlanSegment[] = [];
+  const blocks = layout(chunk(ordered, settings.blockMinutes), settings, start, events, endMin, cut);
+  // Study that didn't fit before the end time joins the "didn't fit today" list.
+  const all = new Map<string, number>();
+  for (const o of [...overload, ...cut]) all.set(o.assignmentId, (all.get(o.assignmentId) ?? 0) + o.minutes);
+  const merged = [...all].map(([assignmentId, minutes]) => ({ assignmentId, minutes }));
+  const overloadMinutes = merged.reduce((t, o) => t + o.minutes, 0);
+  return { date: today, blocks, locked: false, overloadMinutes, overload: merged, windowCut: cut.length > 0 };
 }
 
 /** Rebuild the unchecked part of a plan, keeping completed blocks. */

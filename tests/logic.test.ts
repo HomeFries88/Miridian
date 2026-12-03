@@ -49,6 +49,32 @@ const plan2 = generatePlan([cases[0][0], cases[1][0], cases[2][0], cases[3][0]],
 assert.equal(plan2.overloadMinutes, 230);
 console.log('scheduler: example plan and overload (230) match');
 
+// ── Study window: nothing scheduled after the end time, and never past midnight ──
+{
+  const three = [cases[1][0], cases[2][0], cases[3][0]]; // 170 min of study, as above
+  const show = (p: ReturnType<typeof generatePlan>) => p.blocks.map((b) => `${b.start}-${b.end} ${b.kind}`);
+  // Ends at 18:05 → the 17:50 block is cut to 15 min and the rest goes to "didn't fit".
+  const p1 = generatePlan(three, { ...DEFAULT_SETTINGS, studyEndTime: '18:05' }, today);
+  assert.deepEqual(show(p1).slice(-1), ['17:50-18:05 study']);
+  assert.ok(p1.blocks.every((b) => b.end <= '18:05'));
+  assert.equal(p1.overloadMinutes, 170 - (45 + 45 + 15));
+  assert.equal(p1.windowCut, true);
+  // Fewer than 15 minutes left after a break → no stub block; it all moves to "didn't fit".
+  const p2 = generatePlan(three, { ...DEFAULT_SETTINGS, studyEndTime: '17:05' }, today);
+  assert.deepEqual(show(p2), ['16:00-16:45 study']);
+  assert.equal(p2.overloadMinutes, 170 - 45);
+  // Already past the end time → nothing scheduled, everything listed as didn't fit.
+  const p3 = generatePlan(three, DEFAULT_SETTINGS, today, { nowMin: 23 * 60 + 10 });
+  assert.equal(p3.blocks.length, 0);
+  assert.equal(p3.overloadMinutes, 170);
+  // A late start with the end set to 11:59 PM stops before midnight (no wrap to 00:xx).
+  const p4 = generatePlan(three, { ...DEFAULT_SETTINGS, studyEndTime: '23:59' }, today, { nowMin: 22 * 60 + 30 });
+  assert.ok(p4.blocks.length > 0 && p4.blocks.every((b) => b.start >= '22:30' && b.end <= '23:59' && b.end > b.start));
+  // A window that fits everything changes nothing.
+  assert.deepEqual(show(generatePlan(three, { ...DEFAULT_SETTINGS, studyEndTime: '22:00' }, today)), show(plan));
+  console.log('scheduler: study window end time is respected, and plans never cross midnight');
+}
+
 // ── Auto-sync merge: newest change wins, per item ─────────────────────────────
 {
   const T = (n: number) => 1_800_000_000_000 + n * 1000; // fixed timestamps

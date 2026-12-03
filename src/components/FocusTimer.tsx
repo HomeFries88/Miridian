@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { actions, getState, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin } from '../lib/dates';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
-import { alarm } from '../lib/sounds';
+import { alarm, chime } from '../lib/sounds';
+import type { PlanBlock } from '../types';
 
 /**
  * Shared on/off switch for plan alerts across every open tab of this browser.
@@ -54,10 +55,19 @@ export function FocusTimer() {
   }, []);
 
   const byId = useMemo(() => new Map(assignments.map((a) => [a.id, a.title])), [assignments]);
-  const blocks = useMemo(
-    () => (plan?.blocks ?? []).map((b) => ({ b, s: hhmmToMin(b.start) * 60, e: hhmmToMin(b.end) * 60 })),
-    [plan],
-  );
+  const blocks = useMemo(() => {
+    // Plans stop before midnight; an older saved plan might still run past it — ignore
+    // anything after the wrap rather than mistiming it.
+    const out: { b: PlanBlock; s: number; e: number }[] = [];
+    for (const b of plan?.blocks ?? []) {
+      const s = hhmmToMin(b.start) * 60;
+      let e = hhmmToMin(b.end) * 60;
+      if (out.length && s < out[out.length - 1].s) break; // wrapped past midnight
+      if (e <= s) e = 24 * 3600; // ends at/after midnight → treat as ending at midnight
+      out.push({ b, s, e });
+    }
+    return out;
+  }, [plan]);
 
   const now = new Date();
   const secNow = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
@@ -74,29 +84,52 @@ export function FocusTimer() {
     return { head: 'Focus', detail: titlesOf(b.segments) };
   };
 
-  // Fire an alert whenever the active block changes (to a real block).
+  // Alerts at each change of block:
+  //  - a study block's time ran out (and it wasn't already checked off) → a chime;
+  //  - a new block starts → the alarm (just after the chime, if both happen together).
+  // Both follow the Alerts switch.
   const alertsRef = useRef(alertsOn);
   alertsRef.current = alertsOn;
   const activeRef = useRef(active);
   activeRef.current = active;
+  const lastRef = useRef(active); // the block that was active as of the previous render
   const prevRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     const prev = prevRef.current;
     prevRef.current = activeSig;
     if (prev === undefined || prev === activeSig) return; // first mount / no real transition
-    if (!activeSig || !alertsRef.current || !sharedAlertsAllowed()) return; // entered a gap, or alerts off (here or in another tab)
-    const b = activeRef.current!.b;
-    const { head, detail } = headOf(b);
-    if (notifyPermission() === 'granted') {
+    if (!alertsRef.current || !sharedAlertsAllowed()) return; // alerts off (here or in another tab)
+    const send = (title: string, body: string) => {
+      if (notifyPermission() !== 'granted') return;
       try {
-        new Notification(`Miridian plan alert — ${head}`, { body: `${detail}\n(Turn off: Plan → Alerts)`, tag: 'miridian-focus' });
+        new Notification(title, { body: `${body}\n(Turn off: Plan → Alerts)`, tag: 'miridian-focus' });
       } catch {
         /* ignore */
       }
+    };
+
+    // Did a study block just run its full time? (Not when the plan was merely rebuilt.)
+    const ended = lastRef.current;
+    const d = new Date();
+    const sec = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    const timeUp = !!ended && ended.b.kind === 'study' && !ended.b.done && sec >= ended.e - 1 && sec < ended.e + 120;
+    if (timeUp) chime();
+
+    if (!activeSig) {
+      // Nothing starts right away (last block, or a gap) — the chime is the whole alert.
+      if (timeUp) send('Miridian — study block done', `${headOf(ended!.b).detail}\nCheck it off in your plan.`);
+      return;
     }
-    alarm();
+    const { head, detail } = headOf(activeRef.current!.b);
+    send(`Miridian plan alert — ${head}`, detail);
+    if (timeUp) setTimeout(alarm, 700); // let the chime finish first
+    else alarm();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSig]);
+  // Remember what's active for the next render (runs after the check above).
+  useEffect(() => {
+    lastRef.current = active;
+  });
 
   const toggleAlerts = async () => {
     if (!alertsOn) {
