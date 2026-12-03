@@ -103,10 +103,52 @@ console.log('scheduler: example plan and overload (230) match');
   // A deleted assignment drops out of the kept blocks; an emptied block goes away.
   const noChem = rebuildPlan(base, three.filter((a) => a.id !== 'chem'), DEFAULT_SETTINGS, at(16, 30));
   assert.ok(!noChem.blocks.some((b) => b.segments.some((x) => x.assignmentId === 'chem')));
-  // Moving the end time before now still lets the running block finish.
+  // An end time that cuts into the running block shortens it (the timer keeps going, to 5:20).
+  const cutRun = rebuildPlan(base, three, { ...DEFAULT_SETTINGS, studyEndTime: '17:20' }, at(17, 10));
+  assert.deepEqual(show(cutRun), ['16:00-16:45 study', '16:45-16:55 break', '16:55-17:20 study']);
+  assert.equal(cutRun.blocks[2].id, base.blocks[2].id); // same block, so no alert fires
+  assert.deepEqual(cutRun.blocks[2].segments, [{ assignmentId: 'chem', minutes: 15 }, { assignmentId: 'essay', minutes: 10 }]);
+  // Widening the window again restores the cut block to its full size (same block).
+  const back = rebuildPlan(cutRun, three, DEFAULT_SETTINGS, at(17, 12));
+  assert.deepEqual(back.blocks.slice(0, 3).map(({ full, ...b }) => b), base.blocks.slice(0, 3));
+  assert.equal(back.blocks[2].full, undefined);
+  // An end time already past: the running block stops there; nothing more is planned.
   const ended = rebuildPlan(base, three, { ...DEFAULT_SETTINGS, studyEndTime: '17:00' }, at(17, 10));
-  assert.deepEqual(ended.blocks, base.blocks.slice(0, 3));
-  console.log('scheduler: rebuilding keeps past + running blocks and plans only what comes after');
+  assert.deepEqual(show(ended), ['16:00-16:45 study', '16:45-16:55 break', '16:55-17:00 study']);
+  // Moving the start time later drops unchecked blocks before it; the plan starts there.
+  const later = rebuildPlan(base, three, { ...DEFAULT_SETTINGS, studyStartTime: '20:00' }, at(17, 10));
+  assert.equal(later.blocks[0].start, '20:00');
+  // …and a start time inside the running block trims its front (it keeps running).
+  const mid = rebuildPlan(base, three, { ...DEFAULT_SETTINGS, studyStartTime: '17:00' }, at(17, 10));
+  assert.deepEqual(show(mid).slice(0, 2), ['17:00-17:40 study', '17:40-17:50 break']);
+  // Checked-off work is never moved or trimmed, even outside the new window.
+  const doneFirst = { ...base, blocks: base.blocks.map((b, i) => (i === 0 ? { ...b, done: true } : b)), locked: true };
+  const kept = rebuildPlan(doneFirst, three, { ...DEFAULT_SETTINGS, studyStartTime: '20:00' }, at(17, 10));
+  assert.deepEqual(kept.blocks[0], doneFirst.blocks[0]);
+  console.log('scheduler: rebuilding keeps past + running blocks, fits them to a new study window');
+}
+
+// ── Choosing what to work on today ──
+{
+  const all = [cases[0][0], cases[1][0], cases[2][0], cases[3][0], cases[4][0]];
+  const ids = (p: ReturnType<typeof generatePlan>) => new Set(p.blocks.flatMap((b) => b.segments.map((x) => x.assignmentId)));
+  const picked = generatePlan(all, DEFAULT_SETTINGS, today, { picks: ['essay', 'calc'] });
+  assert.deepEqual([...ids(picked)].sort(), ['calc', 'essay']);
+  assert.deepEqual(picked.picks, ['essay', 'calc']);
+  // The budget goes to what you picked (essay has 360 m left, so it fills the 180 m day).
+  const mins = picked.blocks.reduce((t, b) => t + b.segments.reduce((s, x) => s + x.minutes, 0), 0);
+  assert.equal(mins, 180);
+  // Unpicked work isn't listed as "didn't fit".
+  assert.ok(picked.overload.every((o) => ['essay', 'calc'].includes(o.assignmentId)));
+  // A pick that's all done just leaves less to plan; no picks = the usual automatic plan.
+  const small = generatePlan(all, DEFAULT_SETTINGS, today, { picks: ['spanish'] });
+  assert.deepEqual([...ids(small)], ['spanish']);
+  assert.deepEqual(generatePlan(all, DEFAULT_SETTINGS, today, { picks: [] }).blocks.map((b) => b.kind), generatePlan(all, DEFAULT_SETTINGS, today).blocks.map((b) => b.kind));
+  // Rebuilding keeps your picks.
+  const re = rebuildPlan(picked, all, { ...DEFAULT_SETTINGS, blockMinutes: 30 }, 15 * 60);
+  assert.deepEqual(re.picks, ['essay', 'calc']);
+  assert.deepEqual([...ids(re)].sort(), ['calc', 'essay']);
+  console.log('scheduler: chosen assignments get the day; picks survive a rebuild');
 }
 
 // ── Auto-sync merge: newest change wins, per item ─────────────────────────────

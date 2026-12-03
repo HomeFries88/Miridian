@@ -9,6 +9,8 @@ export interface PlanOptions {
   budgetMinutes?: number;
   /** Earliest start, minutes since midnight. */
   startAtMin?: number;
+  /** Only plan these assignments (your own choice for today). Unset/empty = pick by priority. */
+  picks?: string[];
 }
 
 const ceil15 = (m: number) => Math.ceil(m / 15) * 15;
@@ -38,9 +40,11 @@ export function busyToday(assignments: Assignment[], today: string): BusyBlock[]
 }
 
 /** Step 1–4: decide how many minutes each task gets today. */
-export function allocate(assignments: Assignment[], settings: Settings, today: string, budget: number) {
+export function allocate(assignments: Assignment[], settings: Settings, today: string, budget: number, picks?: string[]) {
+  const chosen = picks?.length ? new Set(picks) : null;
   const active = assignments
     .filter((a) => !a.completed && a.type !== 'event' && a.type !== 'task') // events are commitments, tasks are 0-time markers — neither is study work
+    .filter((a) => !chosen || chosen.has(a.id))
     .map((a) => ({ a, s: score(a, today, settings.dailyStudyMinutes) }))
     .filter((x) => x.s.remaining > 0)
     .sort((x, y) => y.s.P - x.s.P || x.a.dueDate.localeCompare(y.a.dueDate));
@@ -62,13 +66,14 @@ export function allocate(assignments: Assignment[], settings: Settings, today: s
     if (quota - give > 0) overload.push({ assignmentId: a.id, minutes: quota - give });
   }
 
-  // Pull ahead: at most one extra block per task
+  // Pull ahead: at most one extra block per task — or, for work you chose yourself,
+  // as much as is left of it, so your budget goes to what you picked.
   for (const { a, s } of active) {
     const left = budget - used;
     if (left <= 0) break;
     const already = alloc.get(a.id) ?? 0;
     const rest = s.remaining - already;
-    const extra = Math.min(rest, settings.blockMinutes, left);
+    const extra = Math.min(rest, chosen ? rest : settings.blockMinutes, left);
     if (extra > 0 && (extra >= 15 || extra === rest)) {
       alloc.set(a.id, already + extra);
       used += extra;
@@ -205,7 +210,7 @@ export function generatePlan(
   opts: PlanOptions = {},
 ): DailyPlan {
   const budget = opts.budgetMinutes ?? settings.dailyStudyMinutes;
-  const { ordered, overload } = allocate(assignments, settings, today, budget);
+  const { ordered, overload } = allocate(assignments, settings, today, budget, opts.picks);
   let start = hhmmToMin(settings.studyStartTime);
   if (opts.nowMin !== undefined && opts.nowMin > start) start = ceil15(opts.nowMin);
   if (opts.startAtMin !== undefined) start = Math.max(start, opts.startAtMin);
@@ -218,14 +223,51 @@ export function generatePlan(
   for (const o of [...overload, ...cut]) all.set(o.assignmentId, (all.get(o.assignmentId) ?? 0) + o.minutes);
   const merged = [...all].map(([assignmentId, minutes]) => ({ assignmentId, minutes }));
   const overloadMinutes = merged.reduce((t, o) => t + o.minutes, 0);
-  return { date: today, blocks, locked: false, overloadMinutes, overload: merged, windowCut: cut.length > 0 };
+  const picks = opts.picks?.length ? opts.picks : undefined;
+  return { date: today, blocks, locked: false, overloadMinutes, overload: merged, windowCut: cut.length > 0, ...(picks && { picks }) };
+}
+
+/**
+ * Cut a block down to [from, to]: a study block keeps its first minutes (in order).
+ * The block remembers its original size (`full`), so a later, wider window restores it.
+ */
+function trimBlock(block: PlanBlock, from: number, to: number): PlanBlock {
+  const { full, ...rest } = block;
+  const b: PlanBlock = full ? { ...rest, ...full } : rest;
+  const s = hhmmToMin(b.start);
+  let e = hhmmToMin(b.end);
+  if (e <= s) e = DAY_END;
+  if (s >= from && e <= to) return full ? b : block;
+  const ns = Math.max(s, from);
+  const ne = Math.min(e, to);
+  let left = ne - ns;
+  const segments: PlanSegment[] = [];
+  if (b.kind === 'study') {
+    for (const x of b.segments) {
+      const take = Math.min(x.minutes, left);
+      if (take > 0) segments.push({ ...x, minutes: take });
+      left -= take;
+    }
+  }
+  return {
+    ...b,
+    start: minToHHMM(ns),
+    end: minToHHMM(ne),
+    segments: b.kind === 'study' ? segments : b.segments,
+    full: { start: b.start, end: b.end, segments: b.segments },
+  };
 }
 
 /**
  * Rebuild today's plan without touching what has already happened. Every block that
- * has started (past ones and the one running now) stays exactly where it is, as does
- * anything up to the last checked-off block; only the part after that is planned again.
- * So changing a setting never stops the running block or wipes the morning's work.
+ * has started (past ones and the one running now) stays where it is, as does anything
+ * up to the last checked-off block; only the part after that is planned again. So
+ * changing a setting never stops the running block or wipes the morning's work.
+ *
+ * The study window still wins, though: unchecked study (and breaks) outside the new
+ * start–end time is removed, and a block the new time cuts into is shortened — the
+ * running block too, whose timer then counts down to the new end. Checked-off work
+ * and events stay as they were.
  *
  * Study minutes already in the kept part count against today's budget, and unchecked
  * ones count as planned for their task so it isn't scheduled twice.
@@ -247,19 +289,37 @@ export function rebuildPlan(
     prevStart = s;
     if (s <= nowMin || (b.kind === 'study' && b.done)) freeze = i;
   }
-  // Tidy the kept part: drop work for deleted assignments and events that were removed.
+  const picks = plan.picks?.filter((id) => byId.has(id));
+  // Tidy the kept part: drop work for deleted assignments and events that were removed,
+  // and fit unchecked study and breaks into the current study window.
+  const winStart = hhmmToMin(settings.studyStartTime);
+  const winEnd = studyEndMin(settings);
   const kept: PlanBlock[] = [];
   for (const b of plan.blocks.slice(0, freeze + 1)) {
-    if (b.kind === 'break') kept.push(b);
-    else if (b.kind === 'event') {
+    if (b.kind === 'event') {
       if (byId.get(b.segments[0]?.assignmentId ?? '')?.type === 'event') kept.push(b);
-    } else {
-      const segments = b.segments.filter((x) => byId.has(x.assignmentId));
-      if (segments.length) kept.push(segments.length === b.segments.length ? b : { ...b, segments });
+      continue;
     }
+    let block = b;
+    if (b.kind === 'study') {
+      const segments = b.segments.filter((x) => byId.has(x.assignmentId));
+      if (!segments.length) continue;
+      if (segments.length !== b.segments.length) block = { ...b, segments };
+      if (b.done) {
+        kept.push(block); // real work you did — never moved or trimmed
+        continue;
+      }
+    }
+    const size = block.full ?? block;
+    const s = hhmmToMin(size.start);
+    let e = hhmmToMin(size.end);
+    if (e <= s) e = DAY_END;
+    if (e <= winStart || s >= winEnd) continue; // wholly outside the study window
+    block = trimBlock(block, winStart, winEnd);
+    if (hhmmToMin(block.end) > hhmmToMin(block.start)) kept.push(block);
   }
   while (kept.length && kept[kept.length - 1].kind === 'break' && hhmmToMin(kept[kept.length - 1].start) > nowMin) kept.pop();
-  if (!kept.some((b) => b.kind !== 'break')) return generatePlan(assignments, settings, plan.date, { nowMin });
+  if (!kept.some((b) => b.kind !== 'break')) return generatePlan(assignments, settings, plan.date, { nowMin, picks });
 
   const last = kept[kept.length - 1];
   const lastStart = hhmmToMin(last.start);
@@ -285,6 +345,7 @@ export function rebuildPlan(
     nowMin: nowMin >= lastEnd ? nowMin : undefined, // in a gap: start from now; else right after the running block
     budgetMinutes: Math.max(settings.dailyStudyMinutes - used, 0),
     startAtMin: lastEnd + breakAfter,
+    picks,
   });
   const blocks = [...kept];
   if (breakAfter && fresh.blocks.length) {

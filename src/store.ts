@@ -329,6 +329,12 @@ export const actions = {
   setSettings(patch: Partial<Settings>) {
     set(syncPlan({ ...state, settings: { ...state.settings, ...patch } }, !!state.plan?.locked));
   },
+  /** Choose which assignments today's plan works on (empty/undefined = pick by priority). */
+  setPicks(picks?: string[]) {
+    const plan = state.plan;
+    if (!plan) return;
+    set(syncPlan({ ...state, plan: { ...plan, picks: picks?.length ? picks : undefined } }, true));
+  },
   setToday(iso: string) {
     if (iso !== state.today) set(syncPlan({ ...state, today: iso }));
   },

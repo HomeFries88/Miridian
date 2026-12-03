@@ -48,6 +48,8 @@ export interface PlanBlock {
   kind: 'study' | 'break' | 'event'; // 'event' = a fixed commitment the plan schedules around
   segments: PlanSegment[];
   done: boolean;
+  /** Set when the study window cut this block short: its original size, so widening the window restores it. */
+  full?: { start: string; end: string; segments: PlanSegment[] };
 }
 
 export interface DailyPlan {
@@ -57,6 +59,8 @@ export interface DailyPlan {
   overloadMinutes: number;
   overload: PlanSegment[];
   windowCut?: boolean; // some study didn't fit before the study end time
+  /** Assignments you chose to work on today; when unset, Miridian picks by priority. */
+  picks?: string[];
 }
 
 export interface PersistedState {

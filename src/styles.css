@@ -507,7 +507,7 @@ select {
   /* One column: the Scheduler goes first (so nothing above it can move it) and compact,
      with no pinning, so it never floats over the schedule while scrolling. */
   .plan-scheduler { position: static; grid-template-columns: 1fr 1fr; column-gap: 10px; }
-  .plan-scheduler > h2, .plan-scheduler > p, .plan-scheduler > .sched-wide { grid-column: 1 / -1; }
+  .plan-scheduler > h2, .plan-scheduler > p, .plan-scheduler > .sched-wide, .plan-scheduler > .work-pick { grid-column: 1 / -1; }
 }
 .plan-main { min-width: 0; }
 .plan-main > .focus-card { margin: 0 0 12px; }
@@ -520,6 +520,20 @@ select {
 .sched-field { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-width: 0; } /* boxes stay level when a label wraps */
 .plan-scheduler input { width: 100%; }
 .plan-scheduler p { margin: 6px 0 0; }
+/* Work on: pick today's assignments (inside the Scheduler). */
+.work-pick { border-top: 1px solid var(--cerulean); margin-top: 10px; padding-top: 10px; display: grid; gap: 6px; min-width: 0; }
+.work-pick h2 { margin: 0; }
+.work-pick > p { margin: 0; }
+.work-pick > .btn { justify-self: start; }
+.work-pick ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 260px; overflow-y: auto; }
+.plan-scheduler .work-pick label { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 4px 2px; cursor: pointer; color: inherit; font-size: 12px; }
+.plan-scheduler .work-pick input.check { width: 16px; height: 16px; margin-top: 1px; }
+.plan-scheduler .work-pick input.check:checked::after { font-size: 11px; }
+.work-pick label:hover { background: var(--space-2); }
+.wp-main { display: grid; min-width: 0; }
+.wp-title { overflow-wrap: anywhere; }
+.work-pick label.on .wp-title { font-weight: 700; }
+.wp-meta { font-size: 10px; color: var(--dim); }
 .feedback-window { height: 100%; overflow: auto; max-width: 720px; margin: 0 auto; padding: 12px clamp(8px, 3vw, 32px) 40px; }
 .feedback-card { border: 1px solid var(--cerulean); background: var(--space); padding: 16px; display: grid; gap: 10px; }
 /* live focus timer in the Plan */

@@ -35,6 +35,7 @@ export function FocusTimer() {
   const plan = useStore((s) => s.plan);
   const assignments = useStore((s) => s.assignments);
   const alertsOn = useStore((s) => !!s.settings.planAlerts);
+  const studyEnd = useStore((s) => s.settings.studyEndTime || '23:00');
   const [, force] = useState(0);
 
   // Follow alert on/off changes made in other tabs.
@@ -175,7 +176,10 @@ export function FocusTimer() {
   } else {
     state = 'done';
     head = 'All done';
-    detail = 'Schedule finished for today — nice work.';
+    detail =
+      secNow >= hhmmToMin(studyEnd) * 60
+        ? `Your study time ended at ${fmt12(studyEnd)} — nice work.`
+        : 'Schedule finished for today — nice work.';
   }
 
   return (
