@@ -1,7 +1,7 @@
 // Run with: npx tsx tests/logic.test.ts   (or adapt to Vitest)
 import assert from 'node:assert/strict';
 import { score } from '../src/lib/scoring';
-import { generatePlan } from '../src/lib/scheduler';
+import { generatePlan, rebuildPlan } from '../src/lib/scheduler';
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
@@ -73,6 +73,40 @@ console.log('scheduler: example plan and overload (230) match');
   // A window that fits everything changes nothing.
   assert.deepEqual(show(generatePlan(three, { ...DEFAULT_SETTINGS, studyEndTime: '22:00' }, today)), show(plan));
   console.log('scheduler: study window end time is respected, and plans never cross midnight');
+}
+
+// ── Rebuilding mid-day keeps what has started (the running block keeps going) ──
+{
+  const three = [cases[1][0], cases[2][0], cases[3][0]];
+  const base = generatePlan(three, DEFAULT_SETTINGS, today); // 16:00–19:20, as above
+  const show = (p: ReturnType<typeof generatePlan>) => p.blocks.map((b) => `${b.start}-${b.end} ${b.kind}`);
+  const studyMin = (p: ReturnType<typeof generatePlan>) =>
+    p.blocks.filter((b) => b.kind === 'study').reduce((t, b) => t + b.segments.reduce((s, x) => s + x.minutes, 0), 0);
+  const at = (h: number, m: number) => h * 60 + m;
+
+  // 5:10 PM, mid-block: lowering the budget keeps the past + running blocks, same ids.
+  const low = rebuildPlan(base, three, { ...DEFAULT_SETTINGS, dailyStudyMinutes: 60 }, at(17, 10));
+  assert.deepEqual(low.blocks, base.blocks.slice(0, 3));
+  // Raising it keeps them too, then plans more after a break — within the new budget.
+  const high = rebuildPlan(base, three, { ...DEFAULT_SETTINGS, dailyStudyMinutes: 240 }, at(17, 10));
+  assert.deepEqual(high.blocks.slice(0, 3), base.blocks.slice(0, 3));
+  assert.equal(show(high)[3], '17:40-17:50 break');
+  assert.ok(studyMin(high) > studyMin(base) && studyMin(high) <= 240);
+  // Work already in the kept blocks isn't scheduled twice (chem had 15 m there).
+  const chemNew = high.blocks.slice(3).flatMap((b) => b.segments).filter((x) => x.assignmentId === 'chem');
+  assert.ok(chemNew.reduce((t, x) => t + x.minutes, 0) <= 180 - 60);
+  // During a break: the break stays, the next study block starts right when it ends.
+  const brk = rebuildPlan(base, three, { ...DEFAULT_SETTINGS, blockMinutes: 30 }, at(16, 50));
+  assert.deepEqual(show(brk).slice(0, 3), ['16:00-16:45 study', '16:45-16:55 break', '16:55-17:25 study']);
+  // Before the plan starts nothing is frozen — same as a fresh plan.
+  assert.deepEqual(show(rebuildPlan(base, three, DEFAULT_SETTINGS, at(15, 0))), show(base));
+  // A deleted assignment drops out of the kept blocks; an emptied block goes away.
+  const noChem = rebuildPlan(base, three.filter((a) => a.id !== 'chem'), DEFAULT_SETTINGS, at(16, 30));
+  assert.ok(!noChem.blocks.some((b) => b.segments.some((x) => x.assignmentId === 'chem')));
+  // Moving the end time before now still lets the running block finish.
+  const ended = rebuildPlan(base, three, { ...DEFAULT_SETTINGS, studyEndTime: '17:00' }, at(17, 10));
+  assert.deepEqual(ended.blocks, base.blocks.slice(0, 3));
+  console.log('scheduler: rebuilding keeps past + running blocks and plans only what comes after');
 }
 
 // ── Auto-sync merge: newest change wins, per item ─────────────────────────────

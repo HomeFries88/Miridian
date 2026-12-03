@@ -3,7 +3,7 @@ import type { Assignment, AssignmentType, DailyPlan, PersistedState, Settings, T
 import { DEFAULT_SETTINGS } from './types';
 import { addDays, nowMinutes, parseLocal, todayISO } from './lib/dates';
 import { topUpSeries, type RecurFreq } from './lib/recurrence';
-import { generatePlan, regenerateRemaining } from './lib/scheduler';
+import { generatePlan, rebuildPlan } from './lib/scheduler';
 import { connectCloud, connectSupabase, disconnectCloud, hasCloud, loadLocal, save, type SaveStatus } from './lib/platform';
 import { getSupabase, type AuthUser } from './lib/supabase';
 import { connectGoogleInbox } from './lib/googleAuth';
@@ -132,8 +132,9 @@ function syncPlan(s: AppState, force = false): AppState {
   const p = s.plan;
   const fresh = () => ({ ...s, plan: generatePlan(s.assignments, s.settings, s.today, { nowMin: nowMinutes() }) });
   if (!p || p.date !== s.today) return fresh();
-  if (p.locked) return force ? { ...s, plan: regenerateRemaining(p, s.assignments, s.settings, nowMinutes()) } : s;
-  return fresh();
+  if (p.locked && !force) return s;
+  // Same day: keep everything that has already started (and the running block) as is.
+  return { ...s, plan: rebuildPlan(p, s.assignments, s.settings, nowMinutes()) };
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { actions, useStore } from '../store';
-import { fmt12, fmtMinutes, prettyDate } from '../lib/dates';
+import { fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
 import { SchedulerControls } from './SchedulerControls';
 import { FocusTimer } from './FocusTimer';
@@ -11,6 +11,7 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
   const assignments = useStore((s) => s.assignments);
   const settings = useStore((s) => s.settings);
   const today = useStore((s) => s.today);
+  const now = useStore((s) => s.now); // advances each minute, so past/now marks stay current
   const byId = useMemo(() => new Map(assignments.map((a) => [a.id, a])), [assignments]);
 
   const study = plan?.blocks.filter((b) => b.kind === 'study') ?? [];
@@ -33,6 +34,16 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan, byId]);
   const completedToday = assignments.filter((a) => a.completed && a.completedAt?.slice(0, 10) === today && !todo.some((t) => t.a.id === a.id));
+
+  // Where each block sits relative to the clock: finished, running now, or still to come.
+  const d = new Date(now);
+  const nowMin = d.getHours() * 60 + d.getMinutes();
+  const when = (b: { start: string; end: string }) => {
+    const s = hhmmToMin(b.start);
+    let e = hhmmToMin(b.end);
+    if (e <= s) e = 24 * 60;
+    return nowMin >= e ? ' past' : nowMin >= s ? ' now' : '';
+  };
 
   const titleOf = (id: string) => byId.get(id)?.title ?? 'Deleted assignment';
 
@@ -107,12 +118,12 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
           )}
           {plan?.blocks.map((b) =>
             b.kind === 'break' ? (
-              <li key={b.id} className="brk">
+              <li key={b.id} className={`brk${when(b)}`}>
                 <time>{fmt12(b.start)}</time>
                 <span>— break {settings.breakMinutes}m —</span>
               </li>
             ) : b.kind === 'event' ? (
-              <li key={b.id} className="evt">
+              <li key={b.id} className={`evt${when(b)}`}>
                 <time>
                   {fmt12(b.start)}
                   <small>{fmt12(b.end)}</small>
@@ -123,10 +134,11 @@ export function DailyPlan({ onOpenMatrix, onOpenSettings }: { onOpenMatrix: () =
                 </span>
               </li>
             ) : (
-              <li key={b.id} className={`blk ${b.done ? 'done' : ''}`}>
+              <li key={b.id} className={`blk${b.done ? ' done' : ''}${when(b)}`}>
                 <time>
                   {fmt12(b.start)}
                   <small>{fmt12(b.end)}</small>
+                  {when(b) === ' now' && <span className="now-tag">NOW</span>}
                 </time>
                 <label className="blk-body">
                   <input type="checkbox" className="check" checked={b.done} onChange={() => { if (!b.done) chime(); actions.toggleBlock(b.id); }} aria-label={`Block ${fmt12(b.start)} done`} />

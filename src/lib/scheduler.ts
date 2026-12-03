@@ -221,31 +221,76 @@ export function generatePlan(
   return { date: today, blocks, locked: false, overloadMinutes, overload: merged, windowCut: cut.length > 0 };
 }
 
-/** Rebuild the unchecked part of a plan, keeping completed blocks. */
-export function regenerateRemaining(
+/**
+ * Rebuild today's plan without touching what has already happened. Every block that
+ * has started (past ones and the one running now) stays exactly where it is, as does
+ * anything up to the last checked-off block; only the part after that is planned again.
+ * So changing a setting never stops the running block or wipes the morning's work.
+ *
+ * Study minutes already in the kept part count against today's budget, and unchecked
+ * ones count as planned for their task so it isn't scheduled twice.
+ */
+export function rebuildPlan(
   plan: DailyPlan,
   assignments: Assignment[],
   settings: Settings,
-  nowMin?: number,
+  nowMin: number,
 ): DailyPlan {
-  const doneBlocks = plan.blocks.filter((b) => b.kind === 'study' && b.done);
-  if (!doneBlocks.length) {
-    return generatePlan(assignments, settings, plan.date, { nowMin });
+  const byId = new Map(assignments.map((a) => [a.id, a]));
+  // How far the plan is frozen: through the last block that has started or is checked off.
+  let freeze = -1;
+  let prevStart = -1;
+  for (let i = 0; i < plan.blocks.length; i++) {
+    const b = plan.blocks[i];
+    const s = hhmmToMin(b.start);
+    if (s < prevStart) break; // an old plan that wrapped past midnight — ignore the rest
+    prevStart = s;
+    if (s <= nowMin || (b.kind === 'study' && b.done)) freeze = i;
   }
-  const usedMin = doneBlocks.reduce((t, b) => t + b.segments.reduce((s, x) => s + x.minutes, 0), 0);
-  const lastEnd = Math.max(...doneBlocks.map((b) => hhmmToMin(b.end)));
-  const fresh = generatePlan(assignments, settings, plan.date, {
-    nowMin,
-    budgetMinutes: Math.max(settings.dailyStudyMinutes - usedMin, 0),
-    startAtMin: lastEnd + settings.breakMinutes,
-  });
-  const merged: PlanBlock[] = [];
-  doneBlocks.forEach((b, i) => {
-    merged.push(b);
-    if (i < doneBlocks.length - 1 || fresh.blocks.length) {
-      const s = hhmmToMin(b.end);
-      merged.push({ id: blockId(), start: b.end, end: minToHHMM(s + settings.breakMinutes), kind: 'break', segments: [], done: false });
+  // Tidy the kept part: drop work for deleted assignments and events that were removed.
+  const kept: PlanBlock[] = [];
+  for (const b of plan.blocks.slice(0, freeze + 1)) {
+    if (b.kind === 'break') kept.push(b);
+    else if (b.kind === 'event') {
+      if (byId.get(b.segments[0]?.assignmentId ?? '')?.type === 'event') kept.push(b);
+    } else {
+      const segments = b.segments.filter((x) => byId.has(x.assignmentId));
+      if (segments.length) kept.push(segments.length === b.segments.length ? b : { ...b, segments });
     }
+  }
+  while (kept.length && kept[kept.length - 1].kind === 'break' && hhmmToMin(kept[kept.length - 1].start) > nowMin) kept.pop();
+  if (!kept.some((b) => b.kind !== 'break')) return generatePlan(assignments, settings, plan.date, { nowMin });
+
+  const last = kept[kept.length - 1];
+  const lastStart = hhmmToMin(last.start);
+  let lastEnd = hhmmToMin(last.end);
+  if (lastEnd <= lastStart) lastEnd = DAY_END;
+
+  // Budget and per-task progress, counting what's already in the kept part.
+  let used = 0;
+  const planned = new Map<string, number>();
+  for (const b of kept) {
+    if (b.kind !== 'study') continue;
+    for (const x of b.segments) {
+      used += x.minutes;
+      if (!b.done) planned.set(x.assignmentId, (planned.get(x.assignmentId) ?? 0) + x.minutes);
+    }
+  }
+  const counted = planned.size
+    ? assignments.map((a) => (planned.has(a.id) ? { ...a, minutesLogged: a.minutesLogged + planned.get(a.id)! } : a))
+    : assignments;
+
+  const breakAfter = last.kind === 'study' ? settings.breakMinutes : 0;
+  const fresh = generatePlan(counted, settings, plan.date, {
+    nowMin: nowMin >= lastEnd ? nowMin : undefined, // in a gap: start from now; else right after the running block
+    budgetMinutes: Math.max(settings.dailyStudyMinutes - used, 0),
+    startAtMin: lastEnd + breakAfter,
   });
-  return { ...fresh, blocks: [...merged, ...fresh.blocks], locked: true };
+  const blocks = [...kept];
+  if (breakAfter && fresh.blocks.length) {
+    const end = Math.min(lastEnd + breakAfter, hhmmToMin(fresh.blocks[0].start));
+    if (end > lastEnd) blocks.push({ id: blockId(), start: minToHHMM(lastEnd), end: minToHHMM(end), kind: 'break', segments: [], done: false });
+  }
+  blocks.push(...fresh.blocks);
+  return { ...fresh, blocks, locked: blocks.some((b) => b.kind === 'study' && b.done) };
 }
