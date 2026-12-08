@@ -1,7 +1,7 @@
 // Run with: npx tsx tests/logic.test.ts   (or adapt to Vitest)
 import assert from 'node:assert/strict';
 import { score } from '../src/lib/scoring';
-import { generatePlan, rebuildPlan, segDone } from '../src/lib/scheduler';
+import { generatePlan, rebuildPlan, segDone, splitEven } from '../src/lib/scheduler';
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
@@ -220,6 +220,45 @@ console.log('scheduler: example plan and overload (230) match');
   assert.deepEqual(re.picks, ['essay', 'calc']);
   assert.deepEqual([...ids(re)].sort(), ['calc', 'essay']);
   console.log('scheduler: chosen assignments get the day; picks survive a rebuild');
+}
+
+// ── Un-ticking a task in "Work on" takes it out of blocks that haven't finished ──
+{
+  const all = [cases[2][0], cases[4][0]];
+  const s = { ...DEFAULT_SETTINGS, studyStartTime: '16:00', studyEndTime: '23:00', blockMinutes: 45 };
+  const blk = (id: string, start: string, end: string, segs: { assignmentId: string; minutes: number; done?: boolean }[]) =>
+    ({ id, start, end, kind: 'study' as const, segments: segs, done: false });
+  const base = {
+    date: today,
+    locked: false,
+    overloadMinutes: 0,
+    overload: [],
+    picks: ['essay'],
+    blocks: [
+      blk('past', '16:00', '16:45', [{ assignmentId: 'essay', minutes: 30 }, { assignmentId: 'calc', minutes: 15 }]),
+      { id: 'br', start: '16:45', end: '17:15', kind: 'break' as const, segments: [], done: false },
+      blk('now', '17:15', '18:00', [{ assignmentId: 'essay', minutes: 35 }, { assignmentId: 'calc', minutes: 10 }]),
+    ],
+  };
+  const re = rebuildPlan(base, all, s, 17 * 60 + 30);
+  // Finished block: kept as history. Running block: calc comes out and the block ends after essay's 35 m.
+  assert.deepEqual(re.blocks[0].segments.map((x) => x.assignmentId), ['essay', 'calc']);
+  const now = re.blocks.find((b) => b.start === '17:15')!;
+  assert.deepEqual(now.segments.map((x) => x.assignmentId), ['essay']);
+  assert.equal(now.end, '17:50');
+  assert.ok(!re.blocks.slice(2).some((b) => b.segments.some((x) => x.assignmentId === 'calc')));
+  // Checked-off calc work stays, though.
+  const checked = { ...base, blocks: [...base.blocks.slice(0, 2), blk('now', '17:15', '18:00', [{ assignmentId: 'essay', minutes: 35 }, { assignmentId: 'calc', minutes: 10, done: true }])] };
+  const re2 = rebuildPlan(checked, all, s, 17 * 60 + 30);
+  assert.deepEqual(re2.blocks.find((b) => b.start === '17:15')!.segments.map((x) => x.assignmentId), ['essay', 'calc']);
+  // Without picks, nothing is taken out.
+  const re3 = rebuildPlan({ ...base, picks: undefined }, all, s, 17 * 60 + 30);
+  assert.equal(re3.blocks.find((b) => b.start === '17:15')!.segments.length, 2);
+  // Splitting a block's time between tasks: 5-minute steps, all of it used.
+  assert.deepEqual(splitEven(45, 2), [25, 20]);
+  assert.deepEqual(splitEven(45, 3), [15, 15, 15]);
+  assert.deepEqual(splitEven(47, 2), [27, 20]);
+  console.log('scheduler: un-picked work leaves unfinished blocks; block time splits evenly');
 }
 
 // ── Auto-sync merge: newest change wins, per item ─────────────────────────────

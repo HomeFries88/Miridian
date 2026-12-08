@@ -29,6 +29,14 @@ const ceil15 = (m: number) => Math.ceil(m / 15) * 15;
 export const segDone = (b: PlanBlock, x: PlanSegment) => b.done || !!x.done;
 /** Is any of the block's work checked off? */
 export const anyDone = (b: PlanBlock) => b.kind === 'study' && b.segments.some((x) => segDone(b, x));
+/** Split `total` minutes into `n` parts in 5-minute steps (any odd minutes go to the first). */
+export function splitEven(total: number, n: number): number[] {
+  const steps = Math.floor(total / 5);
+  const out = Array.from({ length: n }, (_, i) => (Math.floor(steps / n) + (i < steps % n ? 1 : 0)) * 5);
+  out[0] += total - steps * 5;
+  return out;
+}
+
 /** Last minute of the day: a plan never runs past midnight. */
 export const DAY_END = 24 * 60 - 1;
 /** The study end time in minutes (capped at 11:59 PM). */
@@ -321,6 +329,7 @@ export function rebuildPlan(
   const winStart = hhmmToMin(settings.studyStartTime);
   const winEnd = studyEndMin(settings);
   const kept: PlanBlock[] = [];
+  const picked = picks?.length ? new Set(picks) : null;
   for (const b of plan.blocks.slice(0, freeze + 1)) {
     if (b.kind === 'event') {
       if (byId.get(b.segments[0]?.assignmentId ?? '')?.type === 'event') kept.push(b);
@@ -328,9 +337,21 @@ export function rebuildPlan(
     }
     let block = b;
     if (b.kind === 'study') {
-      const segments = b.segments.filter((x) => byId.has(x.assignmentId));
+      // A block that hasn't finished yet only works on what you chose in "Work on":
+      // unchecked work for anything you un-ticked there comes out (finished blocks stay as history).
+      const s = hhmmToMin(b.start);
+      let e = hhmmToMin(b.end);
+      if (e <= s) e = DAY_END;
+      const open = e > nowMin;
+      const segments = b.segments.filter(
+        (x) => byId.has(x.assignmentId) && (segDone(b, x) || !open || !picked || picked.has(x.assignmentId)),
+      );
       if (!segments.length) continue;
-      if (segments.length !== b.segments.length) block = { ...b, segments };
+      if (segments.length !== b.segments.length) {
+        const { full: _full, ...rest } = b; // its old size held the removed work
+        const mins = segments.reduce((t, x) => t + x.minutes, 0);
+        block = { ...rest, segments, end: minToHHMM(Math.min(s + mins, DAY_END)) };
+      }
       if (anyDone(b)) {
         kept.push(block); // has work you checked off — never moved or trimmed
         continue;

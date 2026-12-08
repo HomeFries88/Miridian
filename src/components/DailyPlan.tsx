@@ -215,9 +215,9 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                   )}
                   {editing === b.id && !b.done && (
                     <div className="blk-editor no-print" role="group" aria-label={`Change the ${fmt12(b.start)} block`}>
-                      <span className="dim small">Work on instead:</span>
+                      <span className="dim small">Tasks in this block:</span>
                       {b.segments.map((s, i) => (
-                        <div key={`${i}-${s.assignmentId}`} className="blk-editor-row">
+                        <div key={`${i}-${s.assignmentId}`} className={`blk-editor-row${b.segments.length > 1 ? ' removable' : ''}`}>
                           <select
                             value={s.assignmentId}
                             onChange={(e) => actions.editBlock(b.id, i, e.target.value)}
@@ -233,8 +233,42 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                             ))}
                           </select>
                           <em>{s.minutes}m</em>
+                          {b.segments.length > 1 && (
+                            <button
+                              className="blk-remove"
+                              onClick={() => actions.removeFromBlock(b.id, i)}
+                              disabled={segDone(b, s)}
+                              aria-label={`Take ${titleOf(s.assignmentId)} out of this block`}
+                              title={segDone(b, s) ? 'Checked off — uncheck it to remove it' : 'Take it out (its time goes to the rest of this block)'}
+                            >
+                              ×
+                            </button>
+                          )}
                         </div>
                       ))}
+                      {(() => {
+                        const inBlock = new Set(b.segments.filter((s) => !segDone(b, s)).map((s) => s.assignmentId));
+                        const extra = choices.filter((a) => !inBlock.has(a.id));
+                        return (
+                          extra.length > 0 && (
+                            <div className="blk-editor-row blk-add">
+                              <select
+                                value=""
+                                onChange={(e) => e.target.value && actions.addToBlock(b.id, e.target.value)}
+                                aria-label="Add a task to this block"
+                                title="Same time slot — the block's time is split between its tasks"
+                              >
+                                <option value="">+ Add a task (same time slot)…</option>
+                                {extra.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.title}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )
+                        );
+                      })()}
                       <span className="blk-editor-foot">
                         {b.edited && <span className="dim small">Edited — later blocks re-plan around it.</span>}
                         <button className="btn small" onClick={() => setEditing(null)}>

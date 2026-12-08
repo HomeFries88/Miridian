@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import type { Assignment, AssignmentType, DailyPlan, PersistedState, PlanBlock, PlanSegment, Settings, Tombstone } from './types';
 import { DEFAULT_SETTINGS } from './types';
-import { addDays, fmt12, fmtMinutes, hhmmToMin, nowMinutes, parseLocal, todayISO } from './lib/dates';
+import { addDays, fmt12, fmtMinutes, hhmmToMin, minToHHMM, nowMinutes, parseLocal, todayISO } from './lib/dates';
 import { topUpSeries, type RecurFreq } from './lib/recurrence';
-import { anyDone, generatePlan, rebuildPlan, segDone } from './lib/scheduler';
+import { anyDone, generatePlan, rebuildPlan, segDone, splitEven } from './lib/scheduler';
 import { connectCloud, connectSupabase, disconnectCloud, hasCloud, loadLocal, save, type SaveStatus } from './lib/platform';
 import { getSupabase, type AuthUser } from './lib/supabase';
 import { connectGoogleInbox } from './lib/googleAuth';
@@ -125,6 +125,18 @@ function withSeries(s: AppState): AppState {
     changed = true;
   }
   return changed ? { ...s, assignments } : s;
+}
+
+/**
+ * Save a hand-changed block: it's marked edited (so rebuilds keep it), and the plan after
+ * it is re-planned around it. A task you put in it by hand joins your "Work on" choices,
+ * if you've made some, so the next rebuild doesn't take it straight back out.
+ */
+function commitBlock(plan: DailyPlan, block: PlanBlock, added?: string) {
+  const next: PlanBlock = { ...block, edited: true };
+  delete next.full; // the block's size is now whatever it is
+  const picks = added && plan.picks?.length && !plan.picks.includes(added) ? [...plan.picks, added] : plan.picks;
+  set(syncPlan({ ...state, plan: { ...plan, picks, blocks: plan.blocks.map((b) => (b.id === block.id ? next : b)) } }, true));
 }
 
 function syncPlan(s: AppState, force = false): AppState {
@@ -374,12 +386,54 @@ export const actions = {
       if (same) same.minutes += x.minutes;
       else segments.push({ assignmentId: id, minutes: x.minutes, ...(done && { done }) });
     });
-    const next: PlanBlock = { ...block, segments, edited: true };
-    delete next.full; // the block's size is now whatever it is
     const before = plan;
-    set(syncPlan({ ...state, plan: { ...plan, blocks: plan.blocks.map((b) => (b.id === blockId ? next : b)) } }, true));
+    commitBlock(plan, { ...block, segments }, assignmentId);
     const title = state.assignments.find((a) => a.id === assignmentId)?.title ?? 'that';
     actions.toast(`${fmt12(block.start)} block: now ${title}`, () => set({ ...state, plan: before }));
+  },
+  /**
+   * Add another task to a plan block without moving it: the block keeps its time slot and
+   * its unchecked time is split evenly between its unchecked tasks and the new one.
+   */
+  addToBlock(blockId: string, assignmentId: string) {
+    const plan = state.plan;
+    const block = plan?.blocks.find((b) => b.id === blockId);
+    if (!plan || !block || block.kind !== 'study' || block.done) return;
+    const done = block.segments.filter((x) => segDone(block, x)).map((x) => ({ ...x, done: true }));
+    const open = block.segments.filter((x) => !segDone(block, x));
+    if (open.some((x) => x.assignmentId === assignmentId)) return;
+    const ids = [...open.map((x) => x.assignmentId), assignmentId];
+    const total = open.reduce((t, x) => t + x.minutes, 0);
+    if (total < ids.length * 5) {
+      actions.toast(`Not enough time left in the ${fmt12(block.start)} block to add another task.`);
+      return;
+    }
+    const mins = splitEven(total, ids.length);
+    const segments: PlanSegment[] = [...done, ...ids.map((id, i) => ({ assignmentId: id, minutes: mins[i] }))];
+    const before = plan;
+    commitBlock(plan, { ...block, segments }, assignmentId);
+    const title = state.assignments.find((a) => a.id === assignmentId)?.title ?? 'That task';
+    actions.toast(`${title} added to the ${fmt12(block.start)} block — ${mins[mins.length - 1]}m`, () => set({ ...state, plan: before }));
+  },
+  /** Take an unchecked task out of a block; its time goes to the block's other unchecked tasks. */
+  removeFromBlock(blockId: string, index: number) {
+    const plan = state.plan;
+    const block = plan?.blocks.find((b) => b.id === blockId);
+    const seg = block?.segments[index];
+    if (!plan || !block || !seg || block.kind !== 'study' || block.segments.length < 2 || segDone(block, seg)) return;
+    const rest = block.segments.filter((_, i) => i !== index).map((x) => ({ ...x, ...(segDone(block, x) && { done: true }) }));
+    const open = rest.filter((x) => !x.done);
+    if (open.length) {
+      // Same time slot: share the freed minutes out among what's left.
+      const mins = splitEven(open.reduce((t, x) => t + x.minutes, 0) + seg.minutes, open.length);
+      open.forEach((x, i) => (x.minutes = mins[i]));
+    }
+    const s = hhmmToMin(block.start);
+    const end = open.length ? block.end : minToHHMM(s + rest.reduce((t, x) => t + x.minutes, 0)); // only checked-off work left → it ends there
+    const before = plan;
+    commitBlock(plan, { ...block, segments: rest, end });
+    const title = state.assignments.find((a) => a.id === seg.assignmentId)?.title ?? 'That task';
+    actions.toast(`${title} taken out of the ${fmt12(block.start)} block`, () => set({ ...state, plan: before }));
   },
   regenerate() {
     // A fresh plan: hand edits to blocks that haven't started yet are let go.
