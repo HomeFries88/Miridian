@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { actions, getState, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin } from '../lib/dates';
-import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
+import { notifySupported, requestNotify } from '../lib/notify';
 import { alarm, breakOver, chime } from '../lib/sounds';
+import { getAttention } from '../lib/attention';
+import { closePopout, openPopout, popoutSupported, syncTheme, usePopout } from '../lib/popout';
 import type { PlanBlock } from '../types';
 
 /**
@@ -30,36 +33,29 @@ const sharedAlertsAllowed = () => {
 const pad = (n: number) => String(n).padStart(2, '0');
 const mmss = (sec: number) => `${pad(Math.floor(sec / 60))}:${pad(Math.floor(sec % 60))}`;
 
-/** Live schedule tracker for the Plan: current block + countdown, with alerts at each transition. */
-export function FocusTimer() {
-  const plan = useStore((s) => s.plan);
-  const assignments = useStore((s) => s.assignments);
-  const alertsOn = useStore((s) => !!s.settings.planAlerts);
-  const studyEnd = useStore((s) => s.settings.studyEndTime || '23:00');
+type Timed = { b: PlanBlock; s: number; e: number };
+
+/** Re-render every second (smooth countdown + boundary detection). */
+function useSecondTick() {
   const [, force] = useState(0);
-
-  // Follow alert on/off changes made in other tabs.
-  useEffect(() => {
-    const on = (e: StorageEvent) => {
-      if (e.key !== ALERT_KEY || !e.newValue) return;
-      const want = e.newValue.startsWith('1');
-      if (want !== !!getState().settings.planAlerts) actions.setSettings({ planAlerts: want });
-    };
-    window.addEventListener('storage', on);
-    return () => window.removeEventListener('storage', on);
-  }, []);
-
-  // Tick every second for a smooth countdown + boundary detection.
   useEffect(() => {
     const t = setInterval(() => force((x) => x + 1), 1000);
     return () => clearInterval(t);
   }, []);
+}
+
+/** Where today's plan stands right now: the running block, the next one, and what to show. */
+function useClock() {
+  const plan = useStore((s) => s.plan);
+  const assignments = useStore((s) => s.assignments);
+  const studyEnd = useStore((s) => s.settings.studyEndTime || '23:00');
+  useSecondTick();
 
   const byId = useMemo(() => new Map(assignments.map((a) => [a.id, a.title])), [assignments]);
   const blocks = useMemo(() => {
     // Plans stop before midnight; an older saved plan might still run past it — ignore
     // anything after the wrap rather than mistiming it.
-    const out: { b: PlanBlock; s: number; e: number }[] = [];
+    const out: Timed[] = [];
     for (const b of plan?.blocks ?? []) {
       const s = hhmmToMin(b.start) * 60;
       let e = hhmmToMin(b.end) * 60;
@@ -79,17 +75,80 @@ export function FocusTimer() {
   const activeSig = active ? `${active.b.start}|${active.b.kind}` : null;
 
   const titlesOf = (segs: { assignmentId: string }[]) => segs.map((seg) => byId.get(seg.assignmentId) ?? '…').join(' + ');
-  const headOf = (b: NonNullable<typeof active>['b']): { head: string; detail: string } => {
+  const headOf = (b: PlanBlock): { head: string; detail: string } => {
     if (b.kind === 'break') return { head: 'Break', detail: 'Rest your eyes ☕' };
     if (b.kind === 'event') return { head: 'Event', detail: titlesOf(b.segments) };
     return { head: 'Focus', detail: titlesOf(b.segments) };
   };
 
-  // Alerts at each change of block:
-  //  - a study block's time ran out (and it wasn't already checked off) → a chime;
-  //  - a break ran out → a "ding-dong" doorbell (instead of the alarm);
-  //  - a new block starts → the alarm (just after the chime, if both happen together).
-  // Both follow the Alerts switch.
+  let view: { state: 'active' | 'soon' | 'done'; head: string; detail: string; remain: number; pct: number } | null = null;
+  if (blocks.length) {
+    if (active) {
+      const { head, detail } = headOf(active.b);
+      view = { state: 'active', head, detail, remain: active.e - secNow, pct: ((secNow - active.s) / (active.e - active.s)) * 100 };
+    } else if (upcoming) {
+      const { head: h, detail: d } = headOf(upcoming.b);
+      view = { state: 'soon', head: 'Up next', detail: `${h === 'Focus' ? d : h} at ${fmt12(upcoming.b.start)}`, remain: upcoming.s - secNow, pct: 0 };
+    } else {
+      const ended = secNow >= hhmmToMin(studyEnd) * 60;
+      view = { state: 'done', head: 'All done', detail: ended ? `Your study time ended at ${fmt12(studyEnd)} — nice work.` : 'Schedule finished for today — nice work.', remain: 0, pct: 0 };
+    }
+  }
+  return { active, activeSig, headOf, view };
+}
+
+type View = ReturnType<typeof useClock>['view'];
+
+/** The countdown itself — used by the card in the Plan and by the pop-out window. */
+function ClockFace({ view }: { view: NonNullable<View> }) {
+  return (
+    <div className="focus-main">
+      <div className="focus-head">
+        <span className="focus-kind">{view.head}</span>
+        {view.state !== 'done' && (
+          <span className="focus-clock">{view.state === 'active' ? mmss(view.remain) : `in ${fmtMinutes(Math.ceil(view.remain / 60))}`}</span>
+        )}
+      </div>
+      <div className="focus-detail">{view.detail}</div>
+      {view.state === 'active' && (
+        <div className="focus-bar" aria-hidden>
+          <i style={{ width: `${Math.min(Math.max(view.pct, 0), 100)}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Runs app-wide (whatever page you're on): fires the plan alerts at each change of
+ * block and draws the pop-out timer window when it's open.
+ *  - a study block's time ran out (and it wasn't already checked off) → a chime;
+ *  - a break ran out → a "ding-dong" doorbell (instead of the alarm);
+ *  - a new block starts → the alarm (just after the chime, if both happen together).
+ * Each also brings up a notification that stays until clicked (clicking jumps to the
+ * Miridian tab) and flashes the tab title while you're elsewhere. All follow the Alerts switch.
+ */
+export function PlanAlerts() {
+  const alertsOn = useStore((s) => !!s.settings.planAlerts);
+  const theme = useStore((s) => s.settings.theme);
+  const { active, activeSig, headOf, view } = useClock();
+  const pip = usePopout();
+  const [pingAt, setPingAt] = useState(0); // the pop-out flashes for a few seconds after an alert
+
+  // Follow alert on/off changes made in other tabs.
+  useEffect(() => {
+    const on = (e: StorageEvent) => {
+      if (e.key !== ALERT_KEY || !e.newValue) return;
+      const want = e.newValue.startsWith('1');
+      if (want !== !!getState().settings.planAlerts) actions.setSettings({ planAlerts: want });
+    };
+    window.addEventListener('storage', on);
+    return () => window.removeEventListener('storage', on);
+  }, []);
+
+  // Keep the pop-out's colors in step with the theme.
+  useEffect(() => syncTheme(pip), [pip, theme]);
+
   const alertsRef = useRef(alertsOn);
   alertsRef.current = alertsOn;
   const activeRef = useRef(active);
@@ -101,14 +160,7 @@ export function FocusTimer() {
     prevRef.current = activeSig;
     if (prev === undefined || prev === activeSig) return; // first mount / no real transition
     if (!alertsRef.current || !sharedAlertsAllowed()) return; // alerts off (here or in another tab)
-    const send = (title: string, body: string) => {
-      if (notifyPermission() !== 'granted') return;
-      try {
-        new Notification(title, { body: `${body}\n(Turn off: Plan → Alerts)`, tag: 'miridian-focus' });
-      } catch {
-        /* ignore */
-      }
-    };
+    setPingAt(Date.now());
 
     // Did the previous block just run its full time? (Not when the plan was merely rebuilt.)
     const ended = lastRef.current;
@@ -120,18 +172,18 @@ export function FocusTimer() {
 
     // A break just ended → its own "ding-dong" in place of the usual alarm.
     if (ranOut && ended!.b.kind === 'break' && activeSig) {
-      send("Miridian — break's over", `Back to it: ${headOf(activeRef.current!.b).detail}`);
+      getAttention("Miridian — break's over", `Back to it: ${headOf(activeRef.current!.b).detail}`, "🔔 Break's over!");
       breakOver();
       return;
     }
 
     if (!activeSig) {
       // Nothing starts right away (last block, or a gap) — the chime is the whole alert.
-      if (timeUp) send('Miridian — study block done', `${headOf(ended!.b).detail}\nCheck it off in your plan.`);
+      if (timeUp) getAttention('Miridian — study block done', `${headOf(ended!.b).detail}\nCheck it off in your plan.`, '✅ Block done!');
       return;
     }
     const { head, detail } = headOf(activeRef.current!.b);
-    send(`Miridian plan alert — ${head}`, detail);
+    getAttention(`Miridian plan alert — ${head}`, detail, head === 'Break' ? '☕ Break time!' : head === 'Event' ? `📅 ${detail}` : `⏰ Focus: ${detail}`);
     if (timeUp) setTimeout(alarm, 700); // let the chime finish first
     else alarm();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -140,6 +192,29 @@ export function FocusTimer() {
   useEffect(() => {
     lastRef.current = active;
   });
+
+  if (!pip) return null;
+  const ping = Date.now() - pingAt < 4000;
+  return createPortal(
+    <div className={`focus-card pip-card focus-${view?.state ?? 'done'}${ping ? ' pip-ping' : ''}`}>
+      {view ? (
+        <ClockFace view={view} />
+      ) : (
+        <div className="focus-main">
+          <span className="focus-kind">Miridian</span>
+          <div className="focus-detail">Nothing scheduled right now.</div>
+        </div>
+      )}
+    </div>,
+    pip.document.body,
+  );
+}
+
+/** The timer card in the Plan: countdown, Alerts switch and the pop-out button. */
+export function FocusTimer() {
+  const alertsOn = useStore((s) => !!s.settings.planAlerts);
+  const { view } = useClock();
+  const pip = usePopout();
 
   const toggleAlerts = async () => {
     if (!alertsOn) {
@@ -155,51 +230,30 @@ export function FocusTimer() {
     }
   };
 
-  if (!plan || blocks.length === 0) return null;
+  const togglePopout = async () => {
+    if (pip) return closePopout();
+    try {
+      await openPopout();
+    } catch {
+      actions.toast('The pop-out timer needs Chrome, with Miridian open in its own tab.');
+    }
+  };
 
-  let state: 'active' | 'soon' | 'done';
-  let head = '';
-  let detail = '';
-  let remain = 0;
-  let pct = 0;
-  if (active) {
-    state = 'active';
-    ({ head, detail } = headOf(active.b));
-    remain = active.e - secNow;
-    pct = ((secNow - active.s) / (active.e - active.s)) * 100;
-  } else if (upcoming) {
-    state = 'soon';
-    const { head: h, detail: d } = headOf(upcoming.b);
-    head = 'Up next';
-    detail = `${h === 'Focus' ? d : h} at ${fmt12(upcoming.b.start)}`;
-    remain = upcoming.s - secNow;
-  } else {
-    state = 'done';
-    head = 'All done';
-    detail =
-      secNow >= hhmmToMin(studyEnd) * 60
-        ? `Your study time ended at ${fmt12(studyEnd)} — nice work.`
-        : 'Schedule finished for today — nice work.';
-  }
-
+  if (!view) return null;
   return (
-    <div className={`focus-card no-print focus-${state}`} aria-live="polite">
-      <div className="focus-main">
-        <div className="focus-head">
-          <span className="focus-kind">{head}</span>
-          {state !== 'done' && <span className="focus-clock">{state === 'active' ? mmss(remain) : `in ${fmtMinutes(Math.ceil(remain / 60))}`}</span>}
-        </div>
-        <div className="focus-detail">{detail}</div>
-        {state === 'active' && (
-          <div className="focus-bar" aria-hidden>
-            <i style={{ width: `${Math.min(Math.max(pct, 0), 100)}%` }} />
-          </div>
+    <div className={`focus-card no-print focus-${view.state}`} aria-live="polite">
+      <ClockFace view={view} />
+      <div className="focus-side">
+        {popoutSupported() && (
+          <button className="btn small focus-pop" onClick={togglePopout} title="A small timer window that stays on top of your other windows">
+            {pip ? 'Close pop-out' : '⧉ Pop out'}
+          </button>
         )}
+        <label className="focus-toggle" title="Alert me at each block and break">
+          <input type="checkbox" checked={alertsOn} onChange={toggleAlerts} />
+          Alerts
+        </label>
       </div>
-      <label className="focus-toggle" title="Alert me at each block and break">
-        <input type="checkbox" checked={alertsOn} onChange={toggleAlerts} />
-        Alerts
-      </label>
     </div>
   );
 }

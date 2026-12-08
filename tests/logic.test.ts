@@ -128,6 +128,27 @@ console.log('scheduler: example plan and overload (230) match');
   console.log('scheduler: rebuilding keeps past + running blocks, fits them to a new study window');
 }
 
+// ── "Add to plan": only the overload that fits before the end time is worth adding ──
+{
+  const all = [cases[0][0], cases[1][0], cases[2][0], cases[3][0], cases[4][0]];
+  const S = { ...DEFAULT_SETTINGS, studyEndTime: '23:00' };
+  const study = (p: ReturnType<typeof generatePlan>) =>
+    p.blocks.filter((b) => b.kind === 'study').reduce((t, b) => t + b.segments.reduce((n, x) => n + x.minutes, 0), 0);
+  for (const now of [15 * 60, 21 * 60 + 50]) {
+    const p = rebuildPlan(generatePlan(all, S, today), all, S, now);
+    const raisedAll = rebuildPlan(p, all, { ...S, dailyStudyMinutes: S.dailyStudyMinutes + p.overloadMinutes }, now);
+    const fits = study(raisedAll) - study(p);
+    assert.ok(fits > 0 && fits < p.overloadMinutes, `some but not all fits at ${now}`);
+    // Raising by just what fits adds exactly that much…
+    const applied = rebuildPlan(p, all, { ...S, dailyStudyMinutes: S.dailyStudyMinutes + fits }, now);
+    assert.equal(study(applied) - study(p), fits);
+    // …and afterwards there's no more room, so the button goes away.
+    const again = rebuildPlan(applied, all, { ...S, dailyStudyMinutes: S.dailyStudyMinutes + fits + applied.overloadMinutes }, now);
+    assert.equal(study(again), study(applied));
+  }
+  console.log('scheduler: "add to plan" adds only what fits before the end time');
+}
+
 // ── Choosing what to work on today ──
 {
   const all = [cases[0][0], cases[1][0], cases[2][0], cases[3][0], cases[4][0]];

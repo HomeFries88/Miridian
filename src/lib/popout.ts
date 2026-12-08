@@ -1,0 +1,73 @@
+/**
+ * Pop-out timer: a small always-on-top window (Chrome's Document Picture-in-Picture)
+ * that shows the countdown while you work in other tabs or apps. It must be opened
+ * from a click. The window is shared app-wide so it survives switching pages.
+ */
+import { useSyncExternalStore } from 'react';
+
+type PipApi = { requestWindow: (opts: { width: number; height: number }) => Promise<Window> };
+const api = (): PipApi | undefined => (window as unknown as { documentPictureInPicture?: PipApi }).documentPictureInPicture;
+
+export const popoutSupported = () => typeof window !== 'undefined' && !!api();
+
+let win: Window | null = null;
+const subs = new Set<() => void>();
+const setWin = (w: Window | null) => {
+  win = w;
+  subs.forEach((f) => f());
+};
+
+/** The open pop-out window, or null. Re-renders when it opens or closes. */
+export const usePopout = () =>
+  useSyncExternalStore(
+    (cb) => {
+      subs.add(cb);
+      return () => subs.delete(cb);
+    },
+    () => win,
+  );
+
+/** Copy the app's look (style sheets + theme colors) into the pop-out. */
+function copyStyles(to: Window) {
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      const style = to.document.createElement('style');
+      style.textContent = Array.from(sheet.cssRules)
+        .map((r) => r.cssText)
+        .join('\n');
+      to.document.head.appendChild(style);
+    } catch {
+      // A sheet from another site can't be read — link to it instead.
+      if (sheet.href) {
+        const link = to.document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = sheet.href;
+        to.document.head.appendChild(link);
+      }
+    }
+  }
+  syncTheme(to);
+}
+
+/** Theme colors live on <html style="--sky: …">; keep the pop-out matching. */
+export function syncTheme(to: Window | null = win) {
+  if (to) to.document.documentElement.style.cssText = document.documentElement.style.cssText;
+}
+
+/** Open the pop-out (from a click). Throws if the browser refuses. */
+export async function openPopout() {
+  const pip = api();
+  if (!pip) throw new Error('unsupported');
+  if (win) return;
+  const w = await pip.requestWindow({ width: 340, height: 150 });
+  copyStyles(w);
+  w.document.title = 'Miridian timer';
+  w.document.body.className = 'pip-body';
+  w.addEventListener('pagehide', () => setWin(null));
+  setWin(w);
+}
+
+export function closePopout() {
+  win?.close();
+  setWin(null);
+}

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Assignment, AssignmentType, DailyPlan, PersistedState, Settings, Tombstone } from './types';
 import { DEFAULT_SETTINGS } from './types';
-import { addDays, nowMinutes, parseLocal, todayISO } from './lib/dates';
+import { addDays, fmt12, fmtMinutes, nowMinutes, parseLocal, todayISO } from './lib/dates';
 import { topUpSeries, type RecurFreq } from './lib/recurrence';
 import { generatePlan, rebuildPlan } from './lib/scheduler';
 import { connectCloud, connectSupabase, disconnectCloud, hasCloud, loadLocal, save, type SaveStatus } from './lib/platform';
@@ -135,6 +135,26 @@ function syncPlan(s: AppState, force = false): AppState {
   if (p.locked && !force) return s;
   // Same day: keep everything that has already started (and the running block) as is.
   return { ...s, plan: rebuildPlan(p, s.assignments, s.settings, nowMinutes()) };
+}
+
+const studyMinutes = (p?: DailyPlan) =>
+  (p?.blocks ?? []).filter((b) => b.kind === 'study').reduce((t, b) => t + b.segments.reduce((n, x) => n + x.minutes, 0), 0);
+export const MAX_BUDGET = 720; // the Scheduler's upper limit (12h)
+
+/**
+ * What "Add to budget" can really do right now: rebuild today's plan with the budget
+ * raised by the overload, and see how much more study actually lands before the study
+ * end time. Raising the budget by more than that would only inflate the number.
+ */
+export function budgetRoom(s: AppState = state): { overload: number; fits: number } {
+  const plan = s.plan;
+  const overload = plan?.overloadMinutes ?? 0;
+  const budget = s.settings.dailyStudyMinutes;
+  const want = Math.min(budget + overload, MAX_BUDGET);
+  if (!plan || overload <= 0 || want <= budget) return { overload, fits: 0 };
+  const now = studyMinutes(syncPlan(s, true).plan);
+  const more = studyMinutes(syncPlan({ ...s, settings: { ...s.settings, dailyStudyMinutes: want } }, true).plan);
+  return { overload, fits: Math.max(more - now, 0) };
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -328,6 +348,24 @@ export const actions = {
   },
   setSettings(patch: Partial<Settings>) {
     set(syncPlan({ ...state, settings: { ...state.settings, ...patch } }, !!state.plan?.locked));
+  },
+  /** "Add to budget": raise today's budget by just the overload time that fits before the end time. */
+  addOverloadToBudget() {
+    const { overload, fits } = budgetRoom();
+    const end = state.settings.studyEndTime || '23:00';
+    const endLabel = fmt12(end);
+    if (fits <= 0) {
+      actions.toast(`No room left before your study end time (${endLabel}). Move the end time later to fit more.`);
+      return;
+    }
+    const before = state.settings.dailyStudyMinutes;
+    actions.setSettings({ dailyStudyMinutes: Math.min(before + fits, MAX_BUDGET) });
+    const rest = overload - fits;
+    actions.toast(
+      `Added ${fmtMinutes(fits)} to today's plan${rest > 0 ? ` — the other ${fmtMinutes(rest)} doesn't fit before ${endLabel}` : ''}`,
+      () => actions.setSettings({ dailyStudyMinutes: before }),
+      rest > 0 ? 6000 : 4000,
+    );
   },
   /** Choose which assignments today's plan works on (empty/undefined = pick by priority). */
   setPicks(picks?: string[]) {

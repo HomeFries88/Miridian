@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { actions, useStore } from '../store';
+import { actions, budgetRoom, MAX_BUDGET, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
 import { SchedulerControls } from './SchedulerControls';
@@ -46,14 +46,8 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
     return nowMin >= e ? ' past' : nowMin >= s ? ' now' : '';
   };
 
-  // "Add to budget": raise the budget by exactly what didn't fit (the Scheduler allows up to 12h).
-  const MAX_BUDGET = 720;
-  const raiseTo = Math.min(settings.dailyStudyMinutes + (plan?.overloadMinutes ?? 0), MAX_BUDGET);
-  const raiseBudget = () => {
-    const before = settings.dailyStudyMinutes;
-    actions.setSettings({ dailyStudyMinutes: raiseTo });
-    actions.toast(`Study budget raised to ${fmtMinutes(raiseTo)}`, () => actions.setSettings({ dailyStudyMinutes: before }));
-  };
+  // "Add to budget": how much of the overload would really fit before the study end time.
+  const room = useMemo(() => budgetRoom(), [plan, settings, assignments, now]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const titleOf = (id: string) => byId.get(id)?.title ?? 'Deleted assignment';
 
@@ -99,15 +93,14 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                   </span>
                 ))}
               </span>
-              {plan.windowCut && (
+              {(plan.windowCut || (room.fits < room.overload && settings.dailyStudyMinutes + room.fits < MAX_BUDGET)) && (
                 <span className="dim">Your study time ends at {fmt12(settings.studyEndTime || '23:00')} — change it in the Scheduler.</span>
               )}
               <span className="ov-actions">
-                {/* Adds exactly the time that didn't fit. Not offered when the study end time is
-                    what's full — more budget wouldn't fit either. */}
-                {!plan.windowCut && raiseTo > settings.dailyStudyMinutes && (
-                  <button className="btn small" onClick={raiseBudget} title={`Raise today's study budget to ${fmtMinutes(raiseTo)}`}>
-                    + Add {fmtMinutes(raiseTo - settings.dailyStudyMinutes)} to budget
+                {/* Adds only the time that fits before the study end time (none fits → not offered). */}
+                {room.fits > 0 && (
+                  <button className="btn small" onClick={() => actions.addOverloadToBudget()} title="Raise today's study budget by the time that fits">
+                    + Add {fmtMinutes(room.fits)} to plan
                   </button>
                 )}
                 <button className="btn small" onClick={onOpenMatrix}>
