@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { actions, budgetRoom, MAX_BUDGET, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
@@ -40,6 +40,22 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
   // Editing a block: which one is open, and what it could be changed to (open study
   // work, highest priority first).
   const [editing, setEditing] = useState<string | null>(null);
+  // Changing one break's length: which break, and what's typed so far (applied on Enter or leaving the box).
+  const [breakEdit, setBreakEditState] = useState<{ id: string; value: string } | null>(null);
+  const breakRef = useRef(breakEdit); // the live value, so Enter/Escape and the blur that follows act once
+  const setBreakEdit = (v: { id: string; value: string } | null) => {
+    breakRef.current = v;
+    setBreakEditState(v);
+  };
+  const commitBreak = () => {
+    const cur = breakRef.current;
+    if (!cur) return;
+    setBreakEdit(null);
+    const v = Number(cur.value);
+    const b = plan?.blocks.find((x) => x.id === cur.id);
+    if (!b || cur.value.trim() === '' || !Number.isFinite(v)) return;
+    if (Math.round(v) !== hhmmToMin(b.end) - hhmmToMin(b.start)) actions.setBreak(cur.id, v);
+  };
   useEffect(() => {
     if (!editing) return;
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setEditing(null);
@@ -169,12 +185,57 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
               </button>
             </li>
           )}
-          {plan?.blocks.map((b) =>
+          {plan?.blocks.map((b, bi) =>
             b.kind === 'break' ? (
-              <li key={b.id} className={`brk${when(b)}`}>
-                <time>{fmt12(b.start)}</time>
-                <span>— break {Math.max(hhmmToMin(b.end) - hhmmToMin(b.start), 0)}m —</span>
-              </li>
+              (() => {
+                const prev = plan.blocks[bi - 1];
+                const len = Math.max(hhmmToMin(b.end) - hhmmToMin(b.start), 0);
+                const canEdit = when(b) !== ' past' && prev?.kind === 'study';
+                const custom = prev?.kind === 'study' && prev.breakAfter !== undefined;
+                return (
+                  <li key={b.id} className={`brk${when(b)}${custom ? ' custom' : ''}`}>
+                    <time>{fmt12(b.start)}</time>
+                    <span className="brk-body">
+                      {breakEdit?.id === b.id ? (
+                        <span className="brk-form">
+                          — break{' '}
+                          <input
+                            type="number"
+                            min={0}
+                            max={120}
+                            step={5}
+                            autoFocus
+                            onFocus={(e) => e.target.select()} // typing replaces the old number
+                            value={breakEdit.value}
+                            onChange={(e) => setBreakEdit({ id: b.id, value: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') commitBreak();
+                              if (e.key === 'Escape') setBreakEdit(null);
+                            }}
+                            onBlur={commitBreak}
+                            aria-label={`Length of the ${fmt12(b.start)} break, in minutes`}
+                          />{' '}
+                          min —
+                        </span>
+                      ) : (
+                        <span>
+                          — break {len}m —{custom && <small className="brk-custom" title="You set this break's length"> set by you</small>}
+                        </span>
+                      )}
+                      {canEdit && breakEdit?.id !== b.id && (
+                        <button
+                          className="brk-edit no-print"
+                          onClick={() => setBreakEdit({ id: b.id, value: String(len) })}
+                          aria-label={`Change the length of the ${fmt12(b.start)} break`}
+                          title="Change this break's length"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                );
+              })()
             ) : b.kind === 'event' ? (
               <li key={b.id} className={`evt${when(b)}`}>
                 <time>
@@ -229,10 +290,7 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                       aria-label={`Edit the ${fmt12(b.start)} block`}
                       title="Change what you'll work on in this block"
                     >
-                      <svg className="pencil" viewBox="0 0 16 16" width="14" height="14" aria-hidden>
-                        <path d="M11.3 1.7a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L5.6 13.4 1.8 14.2l.8-3.8z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-                        <path d="M9.8 3.2l3 3" stroke="currentColor" strokeWidth="1.5" />
-                      </svg>
+                      <Pencil size={14} />
                       <span className="blk-edit-label">Edit task</span>
                     </button>
                   )}
@@ -348,5 +406,15 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
         </section>
       </div>
     </div>
+  );
+}
+
+/** The little pencil on things you can change. */
+function Pencil({ size }: { size: number }) {
+  return (
+    <svg className="pencil" viewBox="0 0 16 16" width={size} height={size} aria-hidden>
+      <path d="M11.3 1.7a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L5.6 13.4 1.8 14.2l.8-3.8z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M9.8 3.2l3 3" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
   );
 }

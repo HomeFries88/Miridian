@@ -437,12 +437,34 @@ export const actions = {
     const title = state.assignments.find((a) => a.id === seg.assignmentId)?.title ?? 'That task';
     actions.toast(`${title} taken out of the ${fmt12(block.start)} block`, () => set({ ...state, plan: before }));
   },
+  /**
+   * Set one break's length by hand (0 = no break). It's kept with the block before it, so it
+   * survives rebuilds; everything after it moves to fit. Undo puts the plan back.
+   */
+  setBreak(breakId: string, minutes: number) {
+    const plan = state.plan;
+    const i = plan?.blocks.findIndex((b) => b.id === breakId) ?? -1;
+    const before = i > 0 ? plan!.blocks[i - 1] : undefined;
+    if (!plan || plan.blocks[i]?.kind !== 'break' || before?.kind !== 'study') return;
+    const m = Math.min(Math.max(Math.round(minutes), 0), 120);
+    const brk = plan.blocks[i];
+    const s = hhmmToMin(brk.start);
+    const now = nowMinutes();
+    if (hhmmToMin(brk.end) <= now && s < now) return; // already over
+    const was = plan;
+    const blocks = plan.blocks.map((b, j) => (j === i - 1 ? { ...b, breakAfter: m } : b));
+    set(syncPlan({ ...state, plan: { ...plan, blocks } }, true));
+    const label = m === 0 ? 'No break' : `${m}m break`;
+    actions.toast(`${label} after the ${fmt12(before.start)} block — the rest of the plan moved to fit`, () => set({ ...state, plan: was }));
+  },
   regenerate() {
-    // A fresh plan: hand edits to blocks that haven't started yet are let go.
+    // A fresh plan: hand edits (and hand-set breaks) on blocks that haven't started yet are let go.
     const nowMin = nowMinutes();
     const plan = state.plan && {
       ...state.plan,
-      blocks: state.plan.blocks.map((b) => (b.edited && hhmmToMin(b.start) > nowMin ? { ...b, edited: undefined } : b)),
+      blocks: state.plan.blocks.map((b) =>
+        (b.edited || b.breakAfter !== undefined) && hhmmToMin(b.start) > nowMin ? { ...b, edited: undefined, breakAfter: undefined } : b,
+      ),
     };
     set(syncPlan({ ...state, plan }, true));
     actions.toast('Plan regenerated');

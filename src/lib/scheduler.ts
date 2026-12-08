@@ -168,8 +168,12 @@ export function layout(
   events: BusyBlock[] = [],
   endMin: number = DAY_END,
   cut: PlanSegment[] = [],
-  /** breakFirst: a break is owed before the first study block. studyOnly: stop once the study blocks are placed (leave later events). */
-  opts: { breakFirst?: boolean; studyOnly?: boolean } = {},
+  /**
+   * firstBreak: minutes of break owed before the first study block. breakAfter: a hand-set
+   * break length after study block i (else the usual one). studyOnly: stop once the study
+   * blocks are placed (leave later events).
+   */
+  opts: { firstBreak?: number; breakAfter?: (i: number) => number | undefined; studyOnly?: boolean } = {},
 ): PlanBlock[] {
   const out: PlanBlock[] = [];
   const len = (segs: PlanSegment[]) => segs.reduce((s, x) => s + x.minutes, 0);
@@ -177,14 +181,14 @@ export function layout(
   let t = startMin;
   let bi = 0; // next study block
   let ei = 0; // next event (events are sorted by start)
-  let needBreak = !!opts.breakFirst; // a break is owed before the next study block
+  let owed = opts.firstBreak ?? 0; // minutes of break owed before the next study block
 
   while (bi < studyBlocks.length || (ei < events.length && !opts.studyOnly)) {
     const ev = ei < events.length ? events[ei] : null;
     const sb = bi < studyBlocks.length ? studyBlocks[bi] : null;
 
     if (sb) {
-      const pre = needBreak ? settings.breakMinutes : 0;
+      const pre = owed;
       const full = len(sb);
       const room = endMin - t - pre; // minutes left before the study end time
       if (room < Math.min(15, full)) {
@@ -209,14 +213,14 @@ export function layout(
           studyBlocks = [...studyBlocks.slice(0, bi), keep];
         }
         const segs = studyBlocks[bi];
-        if (needBreak) {
-          out.push({ id: blockId(), start: minToHHMM(t), end: minToHHMM(t + settings.breakMinutes), kind: 'break', segments: [], done: false });
-          t += settings.breakMinutes;
+        if (owed > 0) {
+          out.push({ id: blockId(), start: minToHHMM(t), end: minToHHMM(t + owed), kind: 'break', segments: [], done: false });
+          t += owed;
         }
         out.push({ id: blockId(), start: minToHHMM(t), end: minToHHMM(t + studyMin), kind: 'study', segments: segs, done: false });
         t += studyMin;
+        owed = opts.breakAfter?.(bi) ?? settings.breakMinutes;
         bi++;
-        needBreak = true;
         continue;
       }
     }
@@ -232,7 +236,7 @@ export function layout(
       });
       t = Math.max(t, ev.end);
       ei++;
-      needBreak = false; // the event itself is the break
+      owed = 0; // the event itself is the break
       continue;
     }
 
@@ -336,7 +340,7 @@ export function rebuildPlan(
     prevStart = s;
     // (A block starting this very minute can still be re-planned — e.g. a break you just
     // shortened by mistake can be stretched back.)
-    if (s < nowMin || (b.kind === 'study' && (anyDone(b) || b.edited))) freeze = i;
+    if (s < nowMin || (b.kind === 'study' && (anyDone(b) || b.edited || b.breakAfter !== undefined))) freeze = i;
   }
   const frozen = plan.blocks.slice(0, freeze + 1);
   const firstAhead = frozen.findIndex((b) => hhmmToMin(b.start) >= nowMin);
@@ -348,6 +352,8 @@ export function rebuildPlan(
   const winStart = hhmmToMin(settings.studyStartTime);
   const winEnd = studyEndMin(settings);
   const events = busyToday(assignments, plan.date);
+  /** The break owed after a block: its hand-set length, else the usual one (none after an event or break). */
+  const breakOf = (b: PlanBlock | undefined) => (b?.kind === 'study' ? (b.breakAfter ?? settings.breakMinutes) : 0);
 
   // Which work a kept block holds on to: never deleted assignments; and a block that hasn't
   // finished only works on what you chose in "Work on" (unchecked work for anything you
@@ -386,13 +392,14 @@ export function rebuildPlan(
     const f = fit(block);
     if (f) kept.push(f);
   }
-  // A break you're on now takes the current break length (ending now at the earliest,
-  // and never running into an event).
+  // A break you're on now takes the current break length — or the one you set for it —
+  // ending now at the earliest, and never running into an event.
   const lastK = kept[kept.length - 1];
   if (lastK?.kind === 'break' && endOf(lastK) >= nowMin) {
     const s = hhmmToMin(lastK.start);
     const nextEvent = events.find((e) => e.start >= s)?.start ?? DAY_END;
-    const end = Math.min(Math.max(s + settings.breakMinutes, nowMin), nextEvent);
+    const len = kept[kept.length - 2]?.kind === 'study' ? breakOf(kept[kept.length - 2]) : settings.breakMinutes;
+    const end = Math.min(Math.max(s + len, nowMin), nextEvent);
     if (end !== endOf(lastK)) kept[kept.length - 1] = { ...lastK, end: minToHHMM(end), full: undefined };
   }
 
@@ -400,11 +407,11 @@ export function rebuildPlan(
   if (ahead.length) {
     const prev = kept[kept.length - 1];
     let cursor = prev ? endOf(prev) : winStart;
-    let breakFirst = prev?.kind === 'study';
+    let firstBreak = breakOf(prev);
     if (!prev || nowMin > cursor) {
       // Nothing running: start from now (on the quarter hour), like a fresh plan would.
-      cursor = Math.max(nowMin > winStart ? ceil15(nowMin) : winStart, cursor + (breakFirst ? settings.breakMinutes : 0));
-      breakFirst = false;
+      cursor = Math.max(nowMin > winStart ? ceil15(nowMin) : winStart, cursor + firstBreak);
+      firstBreak = 0;
     }
     if (!prev || prev.kind !== 'event') cursor = Math.max(cursor, winStart);
     const segsOf = (b: PlanBlock) =>
@@ -417,7 +424,7 @@ export function rebuildPlan(
       events.filter((e) => e.end > cursor),
       DAY_END,
       [],
-      { breakFirst, studyOnly: true },
+      { firstBreak, breakAfter: (i) => work[i]?.b.breakAfter, studyOnly: true },
     );
     let k = 0;
     for (const nb of laid) {
@@ -451,7 +458,7 @@ export function rebuildPlan(
     }
   }
 
-  const breakAfter = last.kind === 'study' ? settings.breakMinutes : 0;
+  const breakAfter = breakOf(last);
   const fresh = generatePlan(assignments, settings, plan.date, {
     today,
     nowMin: nowMin > lastEnd ? nowMin : undefined, // in a gap: start from now; else right after the last kept block

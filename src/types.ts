@@ -52,6 +52,8 @@ export interface PlanBlock {
   done: boolean;
   /** You changed what this block works on: rebuilds keep it as is (until ↻ Regenerate). */
   edited?: boolean;
+  /** Study blocks: a break length you set by hand for the break right after this block (minutes). */
+  breakAfter?: number;
   /** Set when the study window cut this block short: its original size, so widening the window restores it. */
   full?: { start: string; end: string; segments: PlanSegment[] };
 }

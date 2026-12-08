@@ -195,6 +195,28 @@ console.log('scheduler: example plan and overload (230) match');
   console.log('scheduler: hand-edited blocks survive rebuilds (re-timed to new breaks); the rest re-plans around them');
 }
 
+// ── One break's length set by hand ──
+{
+  const three = [cases[1][0], cases[2][0], cases[3][0]];
+  const base = generatePlan(three, DEFAULT_SETTINGS, today); // 16:00 chem45 · 16:45 break · 16:55 … · 17:40 break · 17:50 …
+  const at = (p: typeof base) => p.blocks.slice(0, 6).map((b) => `${b.start}-${b.end} ${b.kind}`);
+  // The break after the 4:55 block becomes 30 m: just that break grows; everything after moves.
+  const set30 = { ...base, blocks: base.blocks.map((b, i) => (i === 2 ? { ...b, breakAfter: 30 } : b)) };
+  const re = rebuildPlan(set30, three, DEFAULT_SETTINGS, 15 * 60);
+  assert.deepEqual(at(re), ['16:00-16:45 study', '16:45-16:55 break', '16:55-17:40 study', '17:40-18:10 break', '18:10-18:55 study', '18:55-19:05 break']);
+  // It survives a later change of the usual break length (which applies to the other breaks).
+  const re2 = rebuildPlan(re, three, { ...DEFAULT_SETTINGS, breakMinutes: 5 }, 15 * 60);
+  assert.deepEqual(at(re2), ['16:00-16:45 study', '16:45-16:50 break', '16:50-17:35 study', '17:35-18:05 break', '18:05-18:50 study', '18:50-18:55 break']);
+  // 0 = no break at all.
+  const none = rebuildPlan({ ...base, blocks: base.blocks.map((b, i) => (i === 0 ? { ...b, breakAfter: 0 } : b)) }, three, DEFAULT_SETTINGS, 15 * 60);
+  assert.deepEqual(at(none).slice(0, 2), ['16:00-16:45 study', '16:45-17:30 study']);
+  // On that break right now: it takes your length, not the usual one.
+  const onIt = rebuildPlan({ ...base, blocks: base.blocks.map((b, i) => (i === 0 ? { ...b, breakAfter: 25 } : b)) }, three, DEFAULT_SETTINGS, 16 * 60 + 50);
+  assert.equal(onIt.blocks[1].end, '17:10');
+  assert.equal(onIt.blocks[2].start, '17:10');
+  console.log('scheduler: one break can be set by hand; it survives rebuilds and the rest moves to fit');
+}
+
 // ── One checkbox per task: a partly checked-off block ──
 {
   const three = [cases[1][0], cases[2][0], cases[3][0]];
