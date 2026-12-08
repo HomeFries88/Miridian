@@ -3,7 +3,7 @@ import type { Assignment, AssignmentType, DailyPlan, PersistedState, PlanBlock, 
 import { DEFAULT_SETTINGS } from './types';
 import { addDays, fmt12, fmtMinutes, hhmmToMin, minToHHMM, nowMinutes, parseLocal, todayISO } from './lib/dates';
 import { topUpSeries, type RecurFreq } from './lib/recurrence';
-import { anyDone, generatePlan, rebuildPlan, segDone, splitEven } from './lib/scheduler';
+import { anyDone, generatePlan, isFinished, rebuildPlan, segDone, splitEven } from './lib/scheduler';
 import { connectCloud, connectSupabase, disconnectCloud, hasCloud, loadLocal, save, type SaveStatus } from './lib/platform';
 import { getSupabase, type AuthUser } from './lib/supabase';
 import { connectGoogleInbox } from './lib/googleAuth';
@@ -135,7 +135,9 @@ function withSeries(s: AppState): AppState {
 function commitBlock(plan: DailyPlan, block: PlanBlock, added?: string) {
   const next: PlanBlock = { ...block, edited: true };
   delete next.full; // the block's size is now whatever it is
-  const picks = added && plan.picks?.length && !plan.picks.includes(added) ? [...plan.picks, added] : plan.picks;
+  // (Finished work added for extra practice isn't a "Work on" choice — it stays in the block regardless.)
+  const a = added ? state.assignments.find((x) => x.id === added) : undefined;
+  const picks = a && !isFinished(a) && plan.picks?.length && !plan.picks.includes(a.id) ? [...plan.picks, a.id] : plan.picks;
   set(syncPlan({ ...state, plan: { ...plan, picks, blocks: plan.blocks.map((b) => (b.id === block.id ? next : b)) } }, true));
 }
 

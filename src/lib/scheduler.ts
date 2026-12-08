@@ -1,6 +1,6 @@
 import type { Assignment, DailyPlan, PlanBlock, PlanSegment, Settings } from '../types';
 import { hhmmToMin, minToHHMM } from './dates';
-import { score } from './scoring';
+import { remainingMinutes, score } from './scoring';
 
 export interface PlanOptions {
   /** Minutes since midnight; when later than studyStartTime, the plan starts at the next quarter hour. */
@@ -37,6 +37,8 @@ export function splitEven(total: number, n: number): number[] {
   return out;
 }
 
+/** Already finished (checked done, or no time left) — in a block it's extra practice you added by hand. */
+export const isFinished = (a: Assignment) => a.completed || remainingMinutes(a) <= 0;
 /** Last minute of the day: a plan never runs past midnight. */
 export const DAY_END = 24 * 60 - 1;
 /** The study end time in minutes (capped at 11:59 PM). */
@@ -166,6 +168,8 @@ export function layout(
   events: BusyBlock[] = [],
   endMin: number = DAY_END,
   cut: PlanSegment[] = [],
+  /** breakFirst: a break is owed before the first study block. studyOnly: stop once the study blocks are placed (leave later events). */
+  opts: { breakFirst?: boolean; studyOnly?: boolean } = {},
 ): PlanBlock[] {
   const out: PlanBlock[] = [];
   const len = (segs: PlanSegment[]) => segs.reduce((s, x) => s + x.minutes, 0);
@@ -173,9 +177,9 @@ export function layout(
   let t = startMin;
   let bi = 0; // next study block
   let ei = 0; // next event (events are sorted by start)
-  let needBreak = false; // a break is owed before the next study block
+  let needBreak = !!opts.breakFirst; // a break is owed before the next study block
 
-  while (bi < studyBlocks.length || ei < events.length) {
+  while (bi < studyBlocks.length || (ei < events.length && !opts.studyOnly)) {
     const ev = ei < events.length ? events[ei] : null;
     const sb = bi < studyBlocks.length ? studyBlocks[bi] : null;
 
@@ -294,9 +298,13 @@ function trimBlock(block: PlanBlock, from: number, to: number): PlanBlock {
 
 /**
  * Rebuild today's plan without touching what has already happened. Every block that
- * has started (past ones and the one running now) stays where it is, as does anything
- * up to the last checked-off or hand-edited block; only the part after that is planned again. So
- * changing a setting never stops the running block or wipes the morning's work.
+ * has started (past ones and the one running now) stays where it is; only what's still
+ * to come is planned again. So changing a setting never stops the running block or
+ * wipes the morning's work.
+ *
+ * Blocks still to come that you checked off or edited by hand keep what's in them, in
+ * order, but are re-timed with the current block and break lengths. A break you're on
+ * right now is stretched or cut to the current break length too.
  *
  * The study window still wins, though: unchecked study (and breaks) outside the new
  * start–end time is removed, and a block the new time cuts into is shortened — the
@@ -313,7 +321,12 @@ export function rebuildPlan(
   nowMin: number,
 ): DailyPlan {
   const byId = new Map(assignments.map((a) => [a.id, a]));
-  // How far the plan is frozen: through the last block that has started or is checked off.
+  const endOf = (b: { start: string; end: string }) => {
+    const s = hhmmToMin(b.start);
+    const e = hhmmToMin(b.end);
+    return e <= s ? DAY_END : e;
+  };
+  // How far the plan is kept: through the last block that has started, is checked off or was edited.
   let freeze = -1;
   let prevStart = -1;
   for (let i = 0; i < plan.blocks.length; i++) {
@@ -321,57 +334,109 @@ export function rebuildPlan(
     const s = hhmmToMin(b.start);
     if (s < prevStart) break; // an old plan that wrapped past midnight — ignore the rest
     prevStart = s;
-    if (s <= nowMin || (b.kind === 'study' && (anyDone(b) || b.edited))) freeze = i;
+    // (A block starting this very minute can still be re-planned — e.g. a break you just
+    // shortened by mistake can be stretched back.)
+    if (s < nowMin || (b.kind === 'study' && (anyDone(b) || b.edited))) freeze = i;
   }
+  const frozen = plan.blocks.slice(0, freeze + 1);
+  const firstAhead = frozen.findIndex((b) => hhmmToMin(b.start) >= nowMin);
+  const started = firstAhead < 0 ? frozen : frozen.slice(0, firstAhead);
+  const ahead = firstAhead < 0 ? [] : frozen.slice(firstAhead).filter((b) => b.kind === 'study'); // re-timed below
+
   const picks = plan.picks?.filter((id) => byId.has(id));
-  // Tidy the kept part: drop work for deleted assignments and events that were removed,
-  // and fit unchecked study and breaks into the current study window.
+  const picked = picks?.length ? new Set(picks) : null;
   const winStart = hhmmToMin(settings.studyStartTime);
   const winEnd = studyEndMin(settings);
+  const events = busyToday(assignments, plan.date);
+
+  // Which work a kept block holds on to: never deleted assignments; and a block that hasn't
+  // finished only works on what you chose in "Work on" (unchecked work for anything you
+  // un-ticked comes out; checked-off work and finished work added for practice stay).
+  const keepSeg = (b: PlanBlock, x: PlanSegment, open: boolean) =>
+    byId.has(x.assignmentId) && (segDone(b, x) || !open || !picked || picked.has(x.assignmentId) || isFinished(byId.get(x.assignmentId)!));
+  /** Fit a study block or break into the study window (checked-off work is never trimmed). */
+  const fit = (block: PlanBlock): PlanBlock | null => {
+    if (anyDone(block)) return block;
+    const size = block.full ?? block;
+    const s = hhmmToMin(size.start);
+    const e = endOf(size);
+    if (e <= winStart || s >= winEnd) return null; // wholly outside the study window
+    const out = trimBlock(block, winStart, winEnd);
+    return hhmmToMin(out.end) > hhmmToMin(out.start) ? out : null;
+  };
+
+  // 1) Blocks that have started: tidied, but left at their times.
   const kept: PlanBlock[] = [];
-  const picked = picks?.length ? new Set(picks) : null;
-  for (const b of plan.blocks.slice(0, freeze + 1)) {
+  for (const b of started) {
     if (b.kind === 'event') {
       if (byId.get(b.segments[0]?.assignmentId ?? '')?.type === 'event') kept.push(b);
       continue;
     }
     let block = b;
     if (b.kind === 'study') {
-      // A block that hasn't finished yet only works on what you chose in "Work on":
-      // unchecked work for anything you un-ticked there comes out (finished blocks stay as history).
       const s = hhmmToMin(b.start);
-      let e = hhmmToMin(b.end);
-      if (e <= s) e = DAY_END;
-      const open = e > nowMin;
-      const segments = b.segments.filter(
-        (x) => byId.has(x.assignmentId) && (segDone(b, x) || !open || !picked || picked.has(x.assignmentId)),
-      );
+      const segments = b.segments.filter((x) => keepSeg(b, x, endOf(b) > nowMin));
       if (!segments.length) continue;
       if (segments.length !== b.segments.length) {
         const { full: _full, ...rest } = b; // its old size held the removed work
         const mins = segments.reduce((t, x) => t + x.minutes, 0);
         block = { ...rest, segments, end: minToHHMM(Math.min(s + mins, DAY_END)) };
       }
-      if (anyDone(b)) {
-        kept.push(block); // has work you checked off — never moved or trimmed
+    }
+    const f = fit(block);
+    if (f) kept.push(f);
+  }
+  // A break you're on now takes the current break length (ending now at the earliest,
+  // and never running into an event).
+  const lastK = kept[kept.length - 1];
+  if (lastK?.kind === 'break' && endOf(lastK) >= nowMin) {
+    const s = hhmmToMin(lastK.start);
+    const nextEvent = events.find((e) => e.start >= s)?.start ?? DAY_END;
+    const end = Math.min(Math.max(s + settings.breakMinutes, nowMin), nextEvent);
+    if (end !== endOf(lastK)) kept[kept.length - 1] = { ...lastK, end: minToHHMM(end), full: undefined };
+  }
+
+  // 2) Checked-off or edited blocks still to come: same work, same order, new times.
+  if (ahead.length) {
+    const prev = kept[kept.length - 1];
+    let cursor = prev ? endOf(prev) : winStart;
+    let breakFirst = prev?.kind === 'study';
+    if (!prev || nowMin > cursor) {
+      // Nothing running: start from now (on the quarter hour), like a fresh plan would.
+      cursor = Math.max(nowMin > winStart ? ceil15(nowMin) : winStart, cursor + (breakFirst ? settings.breakMinutes : 0));
+      breakFirst = false;
+    }
+    if (!prev || prev.kind !== 'event') cursor = Math.max(cursor, winStart);
+    const segsOf = (b: PlanBlock) =>
+      (anyDone(b) ? b.segments : (b.full?.segments ?? b.segments)).filter((x) => keepSeg(b, x, true)).map((x) => ({ ...x }));
+    const work = ahead.map((b) => ({ b, segs: segsOf(b) })).filter((x) => x.segs.length);
+    const laid = layout(
+      work.map((x) => x.segs),
+      settings,
+      cursor,
+      events.filter((e) => e.end > cursor),
+      DAY_END,
+      [],
+      { breakFirst, studyOnly: true },
+    );
+    let k = 0;
+    for (const nb of laid) {
+      if (nb.kind !== 'study') {
+        kept.push(nb);
         continue;
       }
+      const { full: _full, ...orig } = work[k++].b;
+      const f = fit({ ...orig, start: nb.start, end: nb.end, segments: nb.segments });
+      if (f) kept.push(f);
+      else if (kept[kept.length - 1]?.kind === 'break') kept.pop(); // its break goes too
     }
-    const size = block.full ?? block;
-    const s = hhmmToMin(size.start);
-    let e = hhmmToMin(size.end);
-    if (e <= s) e = DAY_END;
-    if (e <= winStart || s >= winEnd) continue; // wholly outside the study window
-    block = trimBlock(block, winStart, winEnd);
-    if (hhmmToMin(block.end) > hhmmToMin(block.start)) kept.push(block);
   }
+
   while (kept.length && kept[kept.length - 1].kind === 'break' && hhmmToMin(kept[kept.length - 1].start) > nowMin) kept.pop();
   if (!kept.some((b) => b.kind !== 'break')) return generatePlan(assignments, settings, plan.date, { nowMin, picks });
 
   const last = kept[kept.length - 1];
-  const lastStart = hhmmToMin(last.start);
-  let lastEnd = hhmmToMin(last.end);
-  if (lastEnd <= lastStart) lastEnd = DAY_END;
+  const lastEnd = endOf(last);
 
   // Budget and per-task progress, counting what's already in the kept part: each task's
   // minutes there count toward its share of today, so it isn't given a second share.
@@ -389,16 +454,19 @@ export function rebuildPlan(
   const breakAfter = last.kind === 'study' ? settings.breakMinutes : 0;
   const fresh = generatePlan(assignments, settings, plan.date, {
     today,
-    nowMin: nowMin >= lastEnd ? nowMin : undefined, // in a gap: start from now; else right after the running block
+    nowMin: nowMin > lastEnd ? nowMin : undefined, // in a gap: start from now; else right after the last kept block
     budgetMinutes: Math.max(settings.dailyStudyMinutes - used, 0),
     startAtMin: lastEnd + breakAfter,
     picks,
   });
+  // Events the kept part already shows aren't repeated.
+  const shown = new Set(kept.filter((b) => b.kind === 'event').map((b) => `${b.start}|${b.segments[0]?.assignmentId}`));
+  const rest = fresh.blocks.filter((b) => b.kind !== 'event' || !shown.has(`${b.start}|${b.segments[0]?.assignmentId}`));
   const blocks = [...kept];
-  if (breakAfter && fresh.blocks.length) {
-    const end = Math.min(lastEnd + breakAfter, hhmmToMin(fresh.blocks[0].start));
+  if (breakAfter && rest.length) {
+    const end = Math.min(lastEnd + breakAfter, hhmmToMin(rest[0].start));
     if (end > lastEnd) blocks.push({ id: blockId(), start: minToHHMM(lastEnd), end: minToHHMM(end), kind: 'break', segments: [], done: false });
   }
-  blocks.push(...fresh.blocks);
+  blocks.push(...rest);
   return { ...fresh, blocks, locked: blocks.some(anyDone) };
 }

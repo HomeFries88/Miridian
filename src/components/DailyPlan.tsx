@@ -3,7 +3,7 @@ import { actions, budgetRoom, MAX_BUDGET, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
 import { SchedulerControls } from './SchedulerControls';
-import { segDone } from '../lib/scheduler';
+import { isFinished, segDone } from '../lib/scheduler';
 import { FocusTimer } from './FocusTimer';
 import { WorkPicker } from './WorkPicker';
 import { chime } from '../lib/sounds';
@@ -56,6 +56,29 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
         .map((x) => x.a),
     [assignments, today, settings.dailyStudyMinutes],
   );
+  // Finished work you can still add for extra practice: most recently finished first.
+  const practice = useMemo(
+    () =>
+      assignments
+        .filter((a) => a.type !== 'event' && a.type !== 'task' && isFinished(a))
+        .sort((x, y) => (y.completedAt ?? y.dueDate).localeCompare(x.completedAt ?? x.dueDate))
+        .slice(0, 25),
+    [assignments],
+  );
+  const practiceGroup = (skip?: Set<string>) => {
+    const list = skip ? practice.filter((a) => !skip.has(a.id)) : practice;
+    return (
+      list.length > 0 && (
+        <optgroup label="Finished — for more practice">
+          {list.map((a) => (
+            <option key={a.id} value={a.id}>
+              ✓ {a.title}
+            </option>
+          ))}
+        </optgroup>
+      )
+    );
+  };
 
   // Where each block sits relative to the clock: finished, running now, or still to come.
   const d = new Date(now);
@@ -150,7 +173,7 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
             b.kind === 'break' ? (
               <li key={b.id} className={`brk${when(b)}`}>
                 <time>{fmt12(b.start)}</time>
-                <span>— break {settings.breakMinutes}m —</span>
+                <span>— break {Math.max(hhmmToMin(b.end) - hhmmToMin(b.start), 0)}m —</span>
               </li>
             ) : b.kind === 'event' ? (
               <li key={b.id} className={`evt${when(b)}`}>
@@ -225,12 +248,15 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                             title={segDone(b, s) ? 'Checked off — uncheck it to change it' : undefined}
                             aria-label={`Part ${i + 1} of this block`}
                           >
-                            {!choices.some((a) => a.id === s.assignmentId) && <option value={s.assignmentId}>{titleOf(s.assignmentId)}</option>}
+                            {!choices.some((a) => a.id === s.assignmentId) && !practice.some((a) => a.id === s.assignmentId) && (
+                              <option value={s.assignmentId}>{titleOf(s.assignmentId)}</option>
+                            )}
                             {choices.map((a) => (
                               <option key={a.id} value={a.id}>
                                 {a.title}
                               </option>
                             ))}
+                            {practiceGroup()}
                           </select>
                           <em>{s.minutes}m</em>
                           {b.segments.length > 1 && (
@@ -249,8 +275,9 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                       {(() => {
                         const inBlock = new Set(b.segments.filter((s) => !segDone(b, s)).map((s) => s.assignmentId));
                         const extra = choices.filter((a) => !inBlock.has(a.id));
+                        const more = practiceGroup(inBlock);
                         return (
-                          extra.length > 0 && (
+                          (extra.length > 0 || more) && (
                             <div className="blk-editor-row blk-add">
                               <select
                                 value=""
@@ -264,6 +291,7 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                                     {a.title}
                                   </option>
                                 ))}
+                                {more}
                               </select>
                             </div>
                           )
@@ -300,7 +328,7 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                     <span className="row-meta">
                       <span className={`tag tag-${a.type}`}>{TYPE_META[a.type].short}</span>
                       <span>{fmtMinutes(mins)} today</span>
-                      <span className="dim">{fmtMinutes(Math.max(s.remaining - open, 0))} left after today</span>
+                      <span className="dim">{a.completed ? 'extra practice' : `${fmtMinutes(Math.max(s.remaining - open, 0))} left after today`}</span>
                     </span>
                   </span>
                 </li>

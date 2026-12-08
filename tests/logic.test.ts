@@ -158,7 +158,23 @@ console.log('scheduler: example plan and overload (230) match');
   const edited = { ...base, blocks };
   const re = rebuildPlan(edited, three, { ...DEFAULT_SETTINGS, blockMinutes: 30 }, 15 * 60);
   // Everything up to the edited block stays exactly as it was (despite the new 30 m blocks)…
-  assert.deepEqual(re.blocks.slice(0, 5), blocks.slice(0, 5));
+  const strip = (bs: typeof blocks) => bs.map((b) => (b.kind === 'break' ? { ...b, id: '' } : b)); // breaks get new ids
+  assert.deepEqual(strip(re.blocks.slice(0, 5)), strip(blocks.slice(0, 5)));
+  // A new break length re-times them, keeping what's in each and the order.
+  const longer = rebuildPlan(edited, three, { ...DEFAULT_SETTINGS, breakMinutes: 20 }, 15 * 60);
+  const at = (p: typeof base) => p.blocks.slice(0, 5).map((b) => `${b.start}-${b.end} ${b.kind} ${b.segments.map((x) => x.assignmentId).join('+')}`);
+  assert.deepEqual(at(longer), ['16:00-16:45 study chem', '16:45-17:05 break ', '17:05-17:50 study chem+essay', '17:50-18:10 break ', '18:10-18:55 study spanish']);
+  assert.equal(longer.blocks[4].id, blocks[4].id);
+  assert.equal(longer.blocks[4].edited, true);
+  // On a break right now: it takes the new length (and ends now at the earliest).
+  const onBreak = 16 * 60 + 50; // 16:45–16:55 break
+  const brk = (p: typeof base) => p.blocks.find((b) => b.start === '16:45')!;
+  assert.equal(brk(rebuildPlan(base, three, { ...DEFAULT_SETTINGS, breakMinutes: 20 }, onBreak)).end, '17:05');
+  assert.equal(rebuildPlan(base, three, { ...DEFAULT_SETTINGS, breakMinutes: 20 }, onBreak).blocks.find((b) => b.kind === 'study' && b.start > '16:45')!.start, '17:05');
+  const cut = rebuildPlan(base, three, { ...DEFAULT_SETTINGS, breakMinutes: 5 }, onBreak);
+  assert.equal(brk(cut).end, '16:50');
+  // Changed your mind the same minute (e.g. typing "20" passes through "2"): the break stretches back.
+  assert.equal(brk(rebuildPlan(cut, three, { ...DEFAULT_SETTINGS, breakMinutes: 20 }, onBreak)).end, '17:05');
   // …and spanish isn't planned again after it (its 20 m are already covered).
   assert.ok(!re.blocks.slice(5).some((b) => b.segments.some((x) => x.assignmentId === 'spanish')));
   // The essay time moved out of that block is planned later instead.
@@ -176,7 +192,7 @@ console.log('scheduler: example plan and overload (230) match');
   const busyRe = rebuildPlan(busy, five, DEFAULT_SETTINGS, 17 * 60 + 10);
   assert.deepEqual(segs(busyRe), segs(busy));
   assert.equal(busyRe.overloadMinutes, busy.overloadMinutes);
-  console.log('scheduler: hand-edited blocks survive rebuilds; the rest re-plans around them');
+  console.log('scheduler: hand-edited blocks survive rebuilds (re-timed to new breaks); the rest re-plans around them');
 }
 
 // ── One checkbox per task: a partly checked-off block ──
@@ -188,7 +204,8 @@ console.log('scheduler: example plan and overload (230) match');
   const logged = three.map((a) => (a.id === 'chem' ? { ...a, minutesLogged: 15 } : a));
   const re = rebuildPlan({ ...base, blocks }, logged, { ...DEFAULT_SETTINGS, blockMinutes: 30 }, 15 * 60);
   // The block with checked-off work is kept as is (with everything before it) and locks the plan…
-  assert.deepEqual(re.blocks.slice(0, 3), blocks.slice(0, 3));
+  const noBreakIds = (bs: typeof blocks) => bs.map((b) => (b.kind === 'break' ? { ...b, id: '' } : b));
+  assert.deepEqual(noBreakIds(re.blocks.slice(0, 3)), noBreakIds(blocks.slice(0, 3)));
   assert.equal(re.locked, true);
   // …and nothing is planned twice: the rest matches the original plan's totals.
   const total = (p: { blocks: typeof blocks }) => p.blocks.filter((b) => b.kind === 'study').reduce((t, b) => t + b.segments.reduce((n, x) => n + x.minutes, 0), 0);
@@ -251,6 +268,10 @@ console.log('scheduler: example plan and overload (230) match');
   const checked = { ...base, blocks: [...base.blocks.slice(0, 2), blk('now', '17:15', '18:00', [{ assignmentId: 'essay', minutes: 35 }, { assignmentId: 'calc', minutes: 10, done: true }])] };
   const re2 = rebuildPlan(checked, all, s, 17 * 60 + 30);
   assert.deepEqual(re2.blocks.find((b) => b.start === '17:15')!.segments.map((x) => x.assignmentId), ['essay', 'calc']);
+  // Finished work added by hand for extra practice stays, even though it isn't a pick.
+  const doneCalc = [cases[2][0], { ...cases[4][0], completed: true }];
+  const re4 = rebuildPlan(base, doneCalc, s, 17 * 60 + 30);
+  assert.deepEqual(re4.blocks.find((b) => b.start === '17:15')!.segments.map((x) => x.assignmentId), ['essay', 'calc']);
   // Without picks, nothing is taken out.
   const re3 = rebuildPlan({ ...base, picks: undefined }, all, s, 17 * 60 + 30);
   assert.equal(re3.blocks.find((b) => b.start === '17:15')!.segments.length, 2);
