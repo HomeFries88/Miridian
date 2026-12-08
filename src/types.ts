@@ -39,6 +39,8 @@ export interface Settings {
 export interface PlanSegment {
   assignmentId: string;
   minutes: number;
+  /** In a plan block: this task is checked off (each task in a block has its own checkbox). */
+  done?: boolean;
 }
 
 export interface PlanBlock {

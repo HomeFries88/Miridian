@@ -3,6 +3,7 @@ import { actions, budgetRoom, MAX_BUDGET, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
 import { SchedulerControls } from './SchedulerControls';
+import { segDone } from '../lib/scheduler';
 import { FocusTimer } from './FocusTimer';
 import { WorkPicker } from './WorkPicker';
 import { chime } from '../lib/sounds';
@@ -17,7 +18,7 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
 
   const study = plan?.blocks.filter((b) => b.kind === 'study') ?? [];
   const total = study.reduce((t, b) => t + b.segments.reduce((s, x) => s + x.minutes, 0), 0);
-  const doneMin = study.filter((b) => b.done).reduce((t, b) => t + b.segments.reduce((s, x) => s + x.minutes, 0), 0);
+  const doneMin = study.reduce((t, b) => t + b.segments.reduce((s, x) => s + (segDone(b, x) ? x.minutes : 0), 0), 0);
 
   // Today's to-do: each task in the plan with today's minutes
   const todo = useMemo(() => {
@@ -26,7 +27,7 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
     study.forEach((b) =>
       b.segments.forEach((s) => {
         m.set(s.assignmentId, (m.get(s.assignmentId) ?? 0) + s.minutes);
-        if (!b.done) open.set(s.assignmentId, (open.get(s.assignmentId) ?? 0) + s.minutes);
+        if (!segDone(b, s)) open.set(s.assignmentId, (open.get(s.assignmentId) ?? 0) + s.minutes);
       }),
     );
     return [...m.entries()]
@@ -170,21 +171,32 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                   {when(b) === ' now' && <span className="now-tag">NOW</span>}
                 </time>
                 <div className="blk-wrap">
-                  <label className="blk-body">
-                    <input type="checkbox" className="check" checked={b.done} onChange={() => { if (!b.done) chime(); actions.toggleBlock(b.id); }} aria-label={`Block ${fmt12(b.start)} done`} />
+                  {/* One checkbox per task: check each off as you finish it; the block is done when all are. */}
+                  <div className="blk-body">
                     <span className="segs">
-                      {b.segments.map((s) => {
+                      {b.segments.map((s, i) => {
                         const a = byId.get(s.assignmentId);
+                        const done = segDone(b, s);
                         return (
-                          <span key={s.assignmentId} className="seg-item">
+                          <label key={`${i}-${s.assignmentId}`} className={`seg-item${done ? ' done' : ''}`}>
+                            <input
+                              type="checkbox"
+                              className="check"
+                              checked={done}
+                              onChange={() => {
+                                if (!done) chime();
+                                actions.toggleSegment(b.id, i);
+                              }}
+                              aria-label={`${titleOf(s.assignmentId)}, ${fmt12(b.start)} block, done`}
+                            />
                             <i style={{ background: a ? priorityColor(score(a, today, settings.dailyStudyMinutes).P, settings.theme) : '#555' }} />
                             <span className="strike">{titleOf(s.assignmentId)}</span>
                             <em>{s.minutes}m</em>
-                          </span>
+                          </label>
                         );
                       })}
                     </span>
-                  </label>
+                  </div>
                   {/* Outside the label, so clicking it never checks the block off. */}
                   {!b.done && (
                     <button
@@ -206,7 +218,13 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                       <span className="dim small">Work on instead:</span>
                       {b.segments.map((s, i) => (
                         <div key={`${i}-${s.assignmentId}`} className="blk-editor-row">
-                          <select value={s.assignmentId} onChange={(e) => actions.editBlock(b.id, i, e.target.value)} aria-label={`Part ${i + 1} of this block`}>
+                          <select
+                            value={s.assignmentId}
+                            onChange={(e) => actions.editBlock(b.id, i, e.target.value)}
+                            disabled={segDone(b, s)}
+                            title={segDone(b, s) ? 'Checked off — uncheck it to change it' : undefined}
+                            aria-label={`Part ${i + 1} of this block`}
+                          >
                             {!choices.some((a) => a.id === s.assignmentId) && <option value={s.assignmentId}>{titleOf(s.assignmentId)}</option>}
                             {choices.map((a) => (
                               <option key={a.id} value={a.id}>

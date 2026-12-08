@@ -1,7 +1,7 @@
 // Run with: npx tsx tests/logic.test.ts   (or adapt to Vitest)
 import assert from 'node:assert/strict';
 import { score } from '../src/lib/scoring';
-import { generatePlan, rebuildPlan } from '../src/lib/scheduler';
+import { generatePlan, rebuildPlan, segDone } from '../src/lib/scheduler';
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
@@ -177,6 +177,26 @@ console.log('scheduler: example plan and overload (230) match');
   assert.deepEqual(segs(busyRe), segs(busy));
   assert.equal(busyRe.overloadMinutes, busy.overloadMinutes);
   console.log('scheduler: hand-edited blocks survive rebuilds; the rest re-plans around them');
+}
+
+// ── One checkbox per task: a partly checked-off block ──
+{
+  const three = [cases[1][0], cases[2][0], cases[3][0]];
+  const base = generatePlan(three, DEFAULT_SETTINGS, today); // 16:55 block = chem 15 + essay 30
+  // Chem's 15 m in the 4:55 block is checked off (and logged); essay's 30 m isn't.
+  const blocks = base.blocks.map((b, i) => (i === 2 ? { ...b, segments: [{ ...b.segments[0], done: true }, b.segments[1]] } : b));
+  const logged = three.map((a) => (a.id === 'chem' ? { ...a, minutesLogged: 15 } : a));
+  const re = rebuildPlan({ ...base, blocks }, logged, { ...DEFAULT_SETTINGS, blockMinutes: 30 }, 15 * 60);
+  // The block with checked-off work is kept as is (with everything before it) and locks the plan…
+  assert.deepEqual(re.blocks.slice(0, 3), blocks.slice(0, 3));
+  assert.equal(re.locked, true);
+  // …and nothing is planned twice: the rest matches the original plan's totals.
+  const total = (p: { blocks: typeof blocks }) => p.blocks.filter((b) => b.kind === 'study').reduce((t, b) => t + b.segments.reduce((n, x) => n + x.minutes, 0), 0);
+  assert.equal(total(re), total(base));
+  assert.equal(segDone(blocks[2], blocks[2].segments[0]), true);
+  assert.equal(segDone(blocks[2], blocks[2].segments[1]), false);
+  assert.equal(segDone({ ...blocks[2], done: true }, blocks[2].segments[1]), true); // older plans: whole block checked
+  console.log('scheduler: each task in a block can be checked off on its own');
 }
 
 // ── Choosing what to work on today ──

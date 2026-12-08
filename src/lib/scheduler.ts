@@ -25,6 +25,10 @@ export interface TodaySoFar {
 }
 
 const ceil15 = (m: number) => Math.ceil(m / 15) * 15;
+/** Is this task in the block checked off? (Older plans only marked the whole block.) */
+export const segDone = (b: PlanBlock, x: PlanSegment) => b.done || !!x.done;
+/** Is any of the block's work checked off? */
+export const anyDone = (b: PlanBlock) => b.kind === 'study' && b.segments.some((x) => segDone(b, x));
 /** Last minute of the day: a plan never runs past midnight. */
 export const DAY_END = 24 * 60 - 1;
 /** The study end time in minutes (capped at 11:59 PM). */
@@ -309,7 +313,7 @@ export function rebuildPlan(
     const s = hhmmToMin(b.start);
     if (s < prevStart) break; // an old plan that wrapped past midnight — ignore the rest
     prevStart = s;
-    if (s <= nowMin || (b.kind === 'study' && (b.done || b.edited))) freeze = i;
+    if (s <= nowMin || (b.kind === 'study' && (anyDone(b) || b.edited))) freeze = i;
   }
   const picks = plan.picks?.filter((id) => byId.has(id));
   // Tidy the kept part: drop work for deleted assignments and events that were removed,
@@ -327,8 +331,8 @@ export function rebuildPlan(
       const segments = b.segments.filter((x) => byId.has(x.assignmentId));
       if (!segments.length) continue;
       if (segments.length !== b.segments.length) block = { ...b, segments };
-      if (b.done) {
-        kept.push(block); // real work you did — never moved or trimmed
+      if (anyDone(b)) {
+        kept.push(block); // has work you checked off — never moved or trimmed
         continue;
       }
     }
@@ -357,7 +361,7 @@ export function rebuildPlan(
     for (const x of b.segments) {
       used += x.minutes;
       today.kept.set(x.assignmentId, (today.kept.get(x.assignmentId) ?? 0) + x.minutes);
-      if (!b.done) today.unchecked.set(x.assignmentId, (today.unchecked.get(x.assignmentId) ?? 0) + x.minutes);
+      if (!segDone(b, x)) today.unchecked.set(x.assignmentId, (today.unchecked.get(x.assignmentId) ?? 0) + x.minutes);
     }
   }
 
@@ -375,5 +379,5 @@ export function rebuildPlan(
     if (end > lastEnd) blocks.push({ id: blockId(), start: minToHHMM(lastEnd), end: minToHHMM(end), kind: 'break', segments: [], done: false });
   }
   blocks.push(...fresh.blocks);
-  return { ...fresh, blocks, locked: blocks.some((b) => b.kind === 'study' && b.done) };
+  return { ...fresh, blocks, locked: blocks.some(anyDone) };
 }

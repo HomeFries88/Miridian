@@ -3,7 +3,7 @@ import type { Assignment, AssignmentType, DailyPlan, PersistedState, PlanBlock, 
 import { DEFAULT_SETTINGS } from './types';
 import { addDays, fmt12, fmtMinutes, hhmmToMin, nowMinutes, parseLocal, todayISO } from './lib/dates';
 import { topUpSeries, type RecurFreq } from './lib/recurrence';
-import { generatePlan, rebuildPlan } from './lib/scheduler';
+import { anyDone, generatePlan, rebuildPlan, segDone } from './lib/scheduler';
 import { connectCloud, connectSupabase, disconnectCloud, hasCloud, loadLocal, save, type SaveStatus } from './lib/platform';
 import { getSupabase, type AuthUser } from './lib/supabase';
 import { connectGoogleInbox } from './lib/googleAuth';
@@ -338,9 +338,23 @@ export const actions = {
       const seg = block.segments.filter((s) => s.assignmentId === a.id).reduce((t, s) => t + s.minutes, 0);
       return seg ? { ...a, minutesLogged: Math.max(a.minutesLogged + sign * seg, 0) } : a;
     });
-    const blocks = plan.blocks.map((b) => (b.id === blockId ? { ...b, done: !b.done } : b));
-    const locked = blocks.some((b) => b.kind === 'study' && b.done);
+    const blocks = plan.blocks.map((b) => (b.id === blockId ? { ...b, done: !b.done, segments: b.segments.map((x) => ({ ...x, done: !b.done })) } : b));
+    const locked = blocks.some(anyDone);
     set({ ...state, assignments, plan: { ...plan, blocks, locked } });
+  },
+  /** Check off (or un-check) one task inside a plan block; the block is done once all of them are. */
+  toggleSegment(blockId: string, index: number) {
+    const plan = state.plan;
+    const block = plan?.blocks.find((b) => b.id === blockId);
+    if (!plan || !block || block.kind !== 'study' || !block.segments[index]) return;
+    const segments = block.segments.map((x) => ({ ...x, done: segDone(block, x) }));
+    const seg = segments[index];
+    seg.done = !seg.done;
+    const sign = seg.done ? 1 : -1;
+    const assignments = state.assignments.map((a) => (a.id === seg.assignmentId ? { ...a, minutesLogged: Math.max(a.minutesLogged + sign * seg.minutes, 0) } : a));
+    const next: PlanBlock = { ...block, segments, done: segments.every((x) => x.done) };
+    const blocks = plan.blocks.map((b) => (b.id === blockId ? next : b));
+    set({ ...state, assignments, plan: { ...plan, blocks, locked: blocks.some(anyDone) } });
   },
   /**
    * Change what a plan block works on: part `index` of the block becomes `assignmentId`
@@ -351,13 +365,14 @@ export const actions = {
     const plan = state.plan;
     const block = plan?.blocks.find((b) => b.id === blockId);
     if (!plan || !block || block.kind !== 'study' || block.done || !block.segments[index]) return;
-    if (block.segments[index].assignmentId === assignmentId) return;
+    if (block.segments[index].assignmentId === assignmentId || segDone(block, block.segments[index])) return; // checked-off work stays
     const segments: PlanSegment[] = [];
     block.segments.forEach((x, i) => {
       const id = i === index ? assignmentId : x.assignmentId;
-      const same = segments.find((y) => y.assignmentId === id); // the same task twice → one longer part
+      const done = segDone(block, x);
+      const same = segments.find((y) => y.assignmentId === id && !!y.done === done); // the same task twice → one longer part
       if (same) same.minutes += x.minutes;
-      else segments.push({ assignmentId: id, minutes: x.minutes });
+      else segments.push({ assignmentId: id, minutes: x.minutes, ...(done && { done }) });
     });
     const next: PlanBlock = { ...block, segments, edited: true };
     delete next.full; // the block's size is now whatever it is

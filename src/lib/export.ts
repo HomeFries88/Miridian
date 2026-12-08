@@ -21,8 +21,9 @@ function planLines(plan: DailyPlan | undefined, byId: Map<string, Assignment>): 
   return plan.blocks.map((b) => {
     const t = `${fmt12(b.start)}–${fmt12(b.end)}`;
     if (b.kind === 'break') return `  ${t}  break`;
-    const what = b.segments.map((s) => `${byId.get(s.assignmentId)?.title ?? '?'} (${s.minutes}m)`).join(' + ');
-    return `  ${t}  [${b.done ? 'x' : ' '}] ${what}`;
+    if (b.kind === 'event') return `  ${t}  ${byId.get(b.segments[0]?.assignmentId ?? '')?.title ?? '?'}`;
+    const what = b.segments.map((s) => `[${b.done || s.done ? 'x' : ' '}] ${byId.get(s.assignmentId)?.title ?? '?'} (${s.minutes}m)`).join(' + ');
+    return `  ${t}  ${what}`;
   });
 }
 
@@ -77,8 +78,10 @@ export function printableHTML(plan: DailyPlan | undefined, assignments: Assignme
     .map((b) => {
       const t = `${fmt12(b.start)} – ${fmt12(b.end)}`;
       if (b.kind === 'break') return `<tr class="brk"><td>${t}</td><td>Break</td></tr>`;
-      const what = b.segments.map((s) => `${esc(byId.get(s.assignmentId)?.title ?? '?')} <span>${s.minutes}m</span>`).join('<br>');
-      return `<tr><td>${t}</td><td><b class="box">${b.done ? '✓' : ''}</b>${what}</td></tr>`;
+      if (b.kind === 'event') return `<tr><td>${t}</td><td>${esc(byId.get(b.segments[0]?.assignmentId ?? '')?.title ?? '?')}</td></tr>`;
+      // One box per task, so each can be ticked off on paper too.
+      const what = b.segments.map((s) => `<b class="box">${b.done || s.done ? '✓' : ''}</b>${esc(byId.get(s.assignmentId)?.title ?? '?')} <span>${s.minutes}m</span>`).join('<br>');
+      return `<tr><td>${t}</td><td>${what}</td></tr>`;
     })
     .join('');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Daily Action Plan</title><style>
