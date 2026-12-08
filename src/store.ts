@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import type { Assignment, AssignmentType, DailyPlan, PersistedState, Settings, Tombstone } from './types';
+import type { Assignment, AssignmentType, DailyPlan, PersistedState, PlanBlock, PlanSegment, Settings, Tombstone } from './types';
 import { DEFAULT_SETTINGS } from './types';
-import { addDays, fmt12, fmtMinutes, nowMinutes, parseLocal, todayISO } from './lib/dates';
+import { addDays, fmt12, fmtMinutes, hhmmToMin, nowMinutes, parseLocal, todayISO } from './lib/dates';
 import { topUpSeries, type RecurFreq } from './lib/recurrence';
 import { generatePlan, rebuildPlan } from './lib/scheduler';
 import { connectCloud, connectSupabase, disconnectCloud, hasCloud, loadLocal, save, type SaveStatus } from './lib/platform';
@@ -342,8 +342,38 @@ export const actions = {
     const locked = blocks.some((b) => b.kind === 'study' && b.done);
     set({ ...state, assignments, plan: { ...plan, blocks, locked } });
   },
+  /**
+   * Change what a plan block works on: part `index` of the block becomes `assignmentId`
+   * (same minutes). The block is kept as edited through later rebuilds; the blocks after
+   * it are re-planned around the change. Undo puts the plan back.
+   */
+  editBlock(blockId: string, index: number, assignmentId: string) {
+    const plan = state.plan;
+    const block = plan?.blocks.find((b) => b.id === blockId);
+    if (!plan || !block || block.kind !== 'study' || block.done || !block.segments[index]) return;
+    if (block.segments[index].assignmentId === assignmentId) return;
+    const segments: PlanSegment[] = [];
+    block.segments.forEach((x, i) => {
+      const id = i === index ? assignmentId : x.assignmentId;
+      const same = segments.find((y) => y.assignmentId === id); // the same task twice → one longer part
+      if (same) same.minutes += x.minutes;
+      else segments.push({ assignmentId: id, minutes: x.minutes });
+    });
+    const next: PlanBlock = { ...block, segments, edited: true };
+    delete next.full; // the block's size is now whatever it is
+    const before = plan;
+    set(syncPlan({ ...state, plan: { ...plan, blocks: plan.blocks.map((b) => (b.id === blockId ? next : b)) } }, true));
+    const title = state.assignments.find((a) => a.id === assignmentId)?.title ?? 'that';
+    actions.toast(`${fmt12(block.start)} block: now ${title}`, () => set({ ...state, plan: before }));
+  },
   regenerate() {
-    set(syncPlan(state, true));
+    // A fresh plan: hand edits to blocks that haven't started yet are let go.
+    const nowMin = nowMinutes();
+    const plan = state.plan && {
+      ...state.plan,
+      blocks: state.plan.blocks.map((b) => (b.edited && hhmmToMin(b.start) > nowMin ? { ...b, edited: undefined } : b)),
+    };
+    set(syncPlan({ ...state, plan }, true));
     actions.toast('Plan regenerated');
   },
   setSettings(patch: Partial<Settings>) {

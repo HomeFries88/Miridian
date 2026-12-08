@@ -149,6 +149,36 @@ console.log('scheduler: example plan and overload (230) match');
   console.log('scheduler: "add to plan" adds only what fits before the end time');
 }
 
+// ── Editing a block by hand: rebuilds keep it, and plan the rest around it ──
+{
+  const three = [cases[1][0], cases[2][0], cases[3][0]];
+  const base = generatePlan(three, DEFAULT_SETTINGS, today); // 16:00 chem45 · 16:55 chem15+essay30 · 17:50 essay45 · 18:45 essay15+spanish20
+  // At 3 PM, switch the 5:50 PM block from essay to spanish.
+  const blocks = base.blocks.map((b, i) => (i === 4 ? { ...b, segments: [{ assignmentId: 'spanish', minutes: 45 }], edited: true } : b));
+  const edited = { ...base, blocks };
+  const re = rebuildPlan(edited, three, { ...DEFAULT_SETTINGS, blockMinutes: 30 }, 15 * 60);
+  // Everything up to the edited block stays exactly as it was (despite the new 30 m blocks)…
+  assert.deepEqual(re.blocks.slice(0, 5), blocks.slice(0, 5));
+  // …and spanish isn't planned again after it (its 20 m are already covered).
+  assert.ok(!re.blocks.slice(5).some((b) => b.segments.some((x) => x.assignmentId === 'spanish')));
+  // The essay time moved out of that block is planned later instead.
+  assert.ok(re.blocks.slice(5).some((b) => b.segments.some((x) => x.assignmentId === 'essay')));
+  // A mid-day rebuild with nothing changed gives the same plan: tasks already worked on
+  // today don't get a second day's share, and the overload doesn't grow.
+  const segs = (p: ReturnType<typeof generatePlan>) => p.blocks.map((b) => `${b.start} ${b.kind} ${b.segments.map((x) => `${x.assignmentId}:${x.minutes}`).join(',')}`);
+  for (const now of [16 * 60 + 10, 17 * 60 + 10, 18 * 60 + 50]) {
+    const same = rebuildPlan(base, three, DEFAULT_SETTINGS, now);
+    assert.deepEqual(segs(same), segs(base), `rebuild at ${now}`);
+    assert.equal(same.overloadMinutes, base.overloadMinutes);
+  }
+  const five = [cases[0][0], cases[1][0], cases[2][0], cases[3][0], cases[4][0]];
+  const busy = generatePlan(five, DEFAULT_SETTINGS, today);
+  const busyRe = rebuildPlan(busy, five, DEFAULT_SETTINGS, 17 * 60 + 10);
+  assert.deepEqual(segs(busyRe), segs(busy));
+  assert.equal(busyRe.overloadMinutes, busy.overloadMinutes);
+  console.log('scheduler: hand-edited blocks survive rebuilds; the rest re-plans around them');
+}
+
 // ── Choosing what to work on today ──
 {
   const all = [cases[0][0], cases[1][0], cases[2][0], cases[3][0], cases[4][0]];

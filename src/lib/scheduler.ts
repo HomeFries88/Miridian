@@ -11,6 +11,17 @@ export interface PlanOptions {
   startAtMin?: number;
   /** Only plan these assignments (your own choice for today). Unset/empty = pick by priority. */
   picks?: string[];
+  /** Mid-day rebuild: what's already in today's kept blocks (see TodaySoFar). */
+  today?: TodaySoFar;
+}
+
+/**
+ * Study already in today's plan before the part being re-planned, per assignment:
+ * `kept` = all of it (checked off or not), `unchecked` = the part not yet logged as done.
+ */
+export interface TodaySoFar {
+  kept: Map<string, number>;
+  unchecked: Map<string, number>;
 }
 
 const ceil15 = (m: number) => Math.ceil(m / 15) * 15;
@@ -40,12 +51,21 @@ export function busyToday(assignments: Assignment[], today: string): BusyBlock[]
 }
 
 /** Step 1–4: decide how many minutes each task gets today. */
-export function allocate(assignments: Assignment[], settings: Settings, today: string, budget: number, picks?: string[]) {
+export function allocate(assignments: Assignment[], settings: Settings, today: string, budget: number, picks?: string[], sofar?: TodaySoFar) {
   const chosen = picks?.length ? new Set(picks) : null;
   const active = assignments
     .filter((a) => !a.completed && a.type !== 'event' && a.type !== 'task') // events are commitments, tasks are 0-time markers — neither is study work
     .filter((a) => !chosen || chosen.has(a.id))
-    .map((a) => ({ a, s: score(a, today, settings.dailyStudyMinutes) }))
+    .map((a) => {
+      const s = score(a, today, settings.dailyStudyMinutes);
+      const kept = sofar?.kept.get(a.id) ?? 0;
+      const unchecked = sofar?.unchecked.get(a.id) ?? 0;
+      // Left to plan (unchecked kept minutes are already planned), and what was left at the
+      // start of today (checked-off minutes are already logged) — today's share comes from that.
+      const dayStart = s.remaining + kept - unchecked;
+      const share = ceil15(dayStart / Math.max(s.d, 1)); // today's share of the work
+      return { a, s: { ...s, remaining: Math.max(s.remaining - unchecked, 0) }, share, kept };
+    })
     .filter((x) => x.s.remaining > 0)
     .sort((x, y) => y.s.P - x.s.P || x.a.dueDate.localeCompare(y.a.dueDate));
 
@@ -54,9 +74,10 @@ export function allocate(assignments: Assignment[], settings: Settings, today: s
   let used = 0;
 
   // Required quotas
-  for (const { a, s } of active) {
-    const workDays = Math.max(s.d, 1);
-    const quota = Math.min(s.remaining, ceil15(s.remaining / workDays));
+  for (const { a, s, share, kept } of active) {
+    // Today's share, minus whatever of it the kept part of the plan already covers.
+    const quota = Math.min(s.remaining, Math.max(share - kept, 0));
+    if (quota <= 0) continue;
     let give = Math.min(quota, Math.max(budget - used, 0));
     if (give < quota && give < 15) give = 0; // no tiny leftover fragments
     if (give > 0) {
@@ -68,12 +89,13 @@ export function allocate(assignments: Assignment[], settings: Settings, today: s
 
   // Pull ahead: at most one extra block per task — or, for work you chose yourself,
   // as much as is left of it, so your budget goes to what you picked.
-  for (const { a, s } of active) {
+  for (const { a, s, share, kept } of active) {
     const left = budget - used;
     if (left <= 0) break;
     const already = alloc.get(a.id) ?? 0;
     const rest = s.remaining - already;
-    const extra = Math.min(rest, chosen ? rest : settings.blockMinutes, left);
+    const pulledToday = Math.max(kept - share, 0); // extra it already got in the kept part
+    const extra = Math.min(rest, chosen ? rest : Math.max(settings.blockMinutes - pulledToday, 0), left);
     if (extra > 0 && (extra >= 15 || extra === rest)) {
       alloc.set(a.id, already + extra);
       used += extra;
@@ -210,7 +232,7 @@ export function generatePlan(
   opts: PlanOptions = {},
 ): DailyPlan {
   const budget = opts.budgetMinutes ?? settings.dailyStudyMinutes;
-  const { ordered, overload } = allocate(assignments, settings, today, budget, opts.picks);
+  const { ordered, overload } = allocate(assignments, settings, today, budget, opts.picks, opts.today);
   let start = hhmmToMin(settings.studyStartTime);
   if (opts.nowMin !== undefined && opts.nowMin > start) start = ceil15(opts.nowMin);
   if (opts.startAtMin !== undefined) start = Math.max(start, opts.startAtMin);
@@ -261,7 +283,7 @@ function trimBlock(block: PlanBlock, from: number, to: number): PlanBlock {
 /**
  * Rebuild today's plan without touching what has already happened. Every block that
  * has started (past ones and the one running now) stays where it is, as does anything
- * up to the last checked-off block; only the part after that is planned again. So
+ * up to the last checked-off or hand-edited block; only the part after that is planned again. So
  * changing a setting never stops the running block or wipes the morning's work.
  *
  * The study window still wins, though: unchecked study (and breaks) outside the new
@@ -287,7 +309,7 @@ export function rebuildPlan(
     const s = hhmmToMin(b.start);
     if (s < prevStart) break; // an old plan that wrapped past midnight — ignore the rest
     prevStart = s;
-    if (s <= nowMin || (b.kind === 'study' && b.done)) freeze = i;
+    if (s <= nowMin || (b.kind === 'study' && (b.done || b.edited))) freeze = i;
   }
   const picks = plan.picks?.filter((id) => byId.has(id));
   // Tidy the kept part: drop work for deleted assignments and events that were removed,
@@ -326,22 +348,22 @@ export function rebuildPlan(
   let lastEnd = hhmmToMin(last.end);
   if (lastEnd <= lastStart) lastEnd = DAY_END;
 
-  // Budget and per-task progress, counting what's already in the kept part.
+  // Budget and per-task progress, counting what's already in the kept part: each task's
+  // minutes there count toward its share of today, so it isn't given a second share.
   let used = 0;
-  const planned = new Map<string, number>();
+  const today: TodaySoFar = { kept: new Map(), unchecked: new Map() };
   for (const b of kept) {
     if (b.kind !== 'study') continue;
     for (const x of b.segments) {
       used += x.minutes;
-      if (!b.done) planned.set(x.assignmentId, (planned.get(x.assignmentId) ?? 0) + x.minutes);
+      today.kept.set(x.assignmentId, (today.kept.get(x.assignmentId) ?? 0) + x.minutes);
+      if (!b.done) today.unchecked.set(x.assignmentId, (today.unchecked.get(x.assignmentId) ?? 0) + x.minutes);
     }
   }
-  const counted = planned.size
-    ? assignments.map((a) => (planned.has(a.id) ? { ...a, minutesLogged: a.minutesLogged + planned.get(a.id)! } : a))
-    : assignments;
 
   const breakAfter = last.kind === 'study' ? settings.breakMinutes : 0;
-  const fresh = generatePlan(counted, settings, plan.date, {
+  const fresh = generatePlan(assignments, settings, plan.date, {
+    today,
     nowMin: nowMin >= lastEnd ? nowMin : undefined, // in a gap: start from now; else right after the running block
     budgetMinutes: Math.max(settings.dailyStudyMinutes - used, 0),
     startAtMin: lastEnd + breakAfter,

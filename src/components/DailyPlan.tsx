@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { actions, budgetRoom, MAX_BUDGET, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
@@ -35,6 +35,26 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan, byId]);
   const completedToday = assignments.filter((a) => a.completed && a.completedAt?.slice(0, 10) === today && !todo.some((t) => t.a.id === a.id));
+
+  // Editing a block: which one is open, and what it could be changed to (open study
+  // work, highest priority first).
+  const [editing, setEditing] = useState<string | null>(null);
+  useEffect(() => {
+    if (!editing) return;
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setEditing(null);
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [editing]);
+  const choices = useMemo(
+    () =>
+      assignments
+        .filter((a) => !a.completed && a.type !== 'event' && a.type !== 'task')
+        .map((a) => ({ a, s: score(a, today, settings.dailyStudyMinutes) }))
+        .filter((x) => x.s.remaining > 0)
+        .sort((x, y) => y.s.P - x.s.P || x.a.dueDate.localeCompare(y.a.dueDate))
+        .map((x) => x.a),
+    [assignments, today, settings.dailyStudyMinutes],
+  );
 
   // Where each block sits relative to the clock: finished, running now, or still to come.
   const d = new Date(now);
@@ -149,21 +169,63 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
                   <small>{fmt12(b.end)}</small>
                   {when(b) === ' now' && <span className="now-tag">NOW</span>}
                 </time>
-                <label className="blk-body">
-                  <input type="checkbox" className="check" checked={b.done} onChange={() => { if (!b.done) chime(); actions.toggleBlock(b.id); }} aria-label={`Block ${fmt12(b.start)} done`} />
-                  <span className="segs">
-                    {b.segments.map((s) => {
-                      const a = byId.get(s.assignmentId);
-                      return (
-                        <span key={s.assignmentId} className="seg-item">
-                          <i style={{ background: a ? priorityColor(score(a, today, settings.dailyStudyMinutes).P, settings.theme) : '#555' }} />
-                          <span className="strike">{titleOf(s.assignmentId)}</span>
+                <div className="blk-wrap">
+                  <label className="blk-body">
+                    <input type="checkbox" className="check" checked={b.done} onChange={() => { if (!b.done) chime(); actions.toggleBlock(b.id); }} aria-label={`Block ${fmt12(b.start)} done`} />
+                    <span className="segs">
+                      {b.segments.map((s) => {
+                        const a = byId.get(s.assignmentId);
+                        return (
+                          <span key={s.assignmentId} className="seg-item">
+                            <i style={{ background: a ? priorityColor(score(a, today, settings.dailyStudyMinutes).P, settings.theme) : '#555' }} />
+                            <span className="strike">{titleOf(s.assignmentId)}</span>
+                            <em>{s.minutes}m</em>
+                          </span>
+                        );
+                      })}
+                    </span>
+                  </label>
+                  {/* Outside the label, so clicking it never checks the block off. */}
+                  {!b.done && (
+                    <button
+                      className={`blk-edit no-print${editing === b.id ? ' on' : ''}`}
+                      onClick={() => setEditing(editing === b.id ? null : b.id)}
+                      aria-expanded={editing === b.id}
+                      aria-label={`Edit the ${fmt12(b.start)} block`}
+                      title="Change what you'll work on in this block"
+                    >
+                      <svg className="pencil" viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                        <path d="M11.3 1.7a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L5.6 13.4 1.8 14.2l.8-3.8z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+                        <path d="M9.8 3.2l3 3" stroke="currentColor" strokeWidth="1.5" />
+                      </svg>
+                      <span className="blk-edit-label">Edit task</span>
+                    </button>
+                  )}
+                  {editing === b.id && !b.done && (
+                    <div className="blk-editor no-print" role="group" aria-label={`Change the ${fmt12(b.start)} block`}>
+                      <span className="dim small">Work on instead:</span>
+                      {b.segments.map((s, i) => (
+                        <div key={`${i}-${s.assignmentId}`} className="blk-editor-row">
+                          <select value={s.assignmentId} onChange={(e) => actions.editBlock(b.id, i, e.target.value)} aria-label={`Part ${i + 1} of this block`}>
+                            {!choices.some((a) => a.id === s.assignmentId) && <option value={s.assignmentId}>{titleOf(s.assignmentId)}</option>}
+                            {choices.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.title}
+                              </option>
+                            ))}
+                          </select>
                           <em>{s.minutes}m</em>
-                        </span>
-                      );
-                    })}
-                  </span>
-                </label>
+                        </div>
+                      ))}
+                      <span className="blk-editor-foot">
+                        {b.edited && <span className="dim small">Edited — later blocks re-plan around it.</span>}
+                        <button className="btn small" onClick={() => setEditing(null)}>
+                          Done
+                        </button>
+                      </span>
+                    </div>
+                  )}
+                </div>
               </li>
             ),
           )}

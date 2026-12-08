@@ -48,6 +48,8 @@ export interface PlanBlock {
   kind: 'study' | 'break' | 'event'; // 'event' = a fixed commitment the plan schedules around
   segments: PlanSegment[];
   done: boolean;
+  /** You changed what this block works on: rebuilds keep it as is (until ↻ Regenerate). */
+  edited?: boolean;
   /** Set when the study window cut this block short: its original size, so widening the window restores it. */
   full?: { start: string; end: string; segments: PlanSegment[] };
 }
