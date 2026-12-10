@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { actions, getState, useStore } from '../store';
 import { fmt12, fmtMinutes, hhmmToMin } from '../lib/dates';
@@ -99,15 +99,16 @@ function useClock() {
 
 type View = ReturnType<typeof useClock>['view'];
 
+const clockText = (view: NonNullable<View>) =>
+  view.state === 'done' ? '' : view.state === 'active' ? mmss(view.remain) : `in ${fmtMinutes(Math.ceil(view.remain / 60))}`;
+
 /** The countdown itself — used by the card in the Plan and by the pop-out window. */
 function ClockFace({ view }: { view: NonNullable<View> }) {
   return (
     <div className="focus-main">
       <div className="focus-head">
         <span className="focus-kind">{view.head}</span>
-        {view.state !== 'done' && (
-          <span className="focus-clock">{view.state === 'active' ? mmss(view.remain) : `in ${fmtMinutes(Math.ceil(view.remain / 60))}`}</span>
-        )}
+        {view.state !== 'done' && <span className="focus-clock">{clockText(view)}</span>}
       </div>
       <div className="focus-detail">{view.detail}</div>
       {view.state === 'active' && (
@@ -195,8 +196,10 @@ export function PlanAlerts() {
 
   if (!pip) return null;
   const ping = Date.now() - pingAt < 4000;
+  // The pop-out's text fills its window; the CSS needs to know how many letters have to fit.
+  const fit = { '--clock-len': view ? clockText(view).length : 0, '--kind-len': (view?.head ?? 'Miridian').length } as CSSProperties;
   return createPortal(
-    <div className={`focus-card pip-card focus-${view?.state ?? 'done'}${ping ? ' pip-ping' : ''}`}>
+    <div className={`focus-card pip-card focus-${view?.state ?? 'done'}${ping ? ' pip-ping' : ''}`} style={fit}>
       {view ? (
         <ClockFace view={view} />
       ) : (
