@@ -365,7 +365,7 @@ export function App() {
             </Split>
           )
         ) : win === 'plan' ? (
-          <DailyPlan onOpenMatrix={() => setWin('matrix')} />
+          <DailyPlan onOpenMatrix={() => setWin('matrix')} onEdit={setEditId} />
         ) : win === 'calendar' ? (
           <CalendarView onEdit={setEditId} />
         ) : (

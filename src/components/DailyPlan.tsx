@@ -6,9 +6,11 @@ import { SchedulerControls } from './SchedulerControls';
 import { isFinished, segDone } from '../lib/scheduler';
 import { FocusTimer } from './FocusTimer';
 import { WorkPicker } from './WorkPicker';
+import { PlanTasks } from './PlanTasks';
+import { completedOn } from '../lib/tasks';
 import { chime } from '../lib/sounds';
 
-export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
+export function DailyPlan({ onOpenMatrix, onEdit }: { onOpenMatrix: () => void; onEdit: (id: string) => void }) {
   const plan = useStore((s) => s.plan);
   const assignments = useStore((s) => s.assignments);
   const settings = useStore((s) => s.settings);
@@ -35,7 +37,8 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
       .filter((x): x is { a: NonNullable<typeof x.a>; mins: number; open: number } => !!x.a);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan, byId]);
-  const completedToday = assignments.filter((a) => a.completed && a.completedAt?.slice(0, 10) === today && !todo.some((t) => t.a.id === a.id));
+  // (Tasks have their own part of the list — see PlanTasks.)
+  const completedToday = assignments.filter((a) => a.type !== 'task' && completedOn(a, today) && !todo.some((t) => t.a.id === a.id));
 
   // Editing a block: which one is open, and what it could be changed to (open study
   // work, highest priority first).
@@ -371,9 +374,11 @@ export function DailyPlan({ onOpenMatrix }: { onOpenMatrix: () => void }) {
         </div>
 
         <section className="todo">
-          <h2>[ TODAY'S TO-DO ]</h2>
+          <h2>[ TO-DO ]</h2>
+          <PlanTasks onEdit={onEdit} />
+          <h3>Today's study</h3>
           <ul>
-            {todo.length === 0 && completedToday.length === 0 && <li className="empty dim">Nothing on today's list.</li>}
+            {todo.length === 0 && completedToday.length === 0 && <li className="todo-none dim">No study planned today.</li>}
             {todo.map(({ a, mins, open }) => {
               const s = score(a, today, settings.dailyStudyMinutes);
               return (

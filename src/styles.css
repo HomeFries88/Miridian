@@ -509,9 +509,9 @@ select {
 .plan-grid > .work-pick { grid-area: work; }
 .plan-grid > .plan-main { grid-area: main; }
 .plan-grid > .todo { grid-area: todo; }
-/* Narrower: the to-do list moves below. */
+/* Narrower: the to-do list moves under the Scheduler and Work on, beside the schedule. */
 @media (max-width: 1180px) {
-  .plan-grid { grid-template-columns: minmax(160px, 200px) minmax(180px, 220px) minmax(0, 1fr); grid-template-areas: 'sched work main' 'todo todo todo'; }
+  .plan-grid { grid-template-columns: minmax(160px, 200px) minmax(180px, 220px) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: 'sched work main' 'todo todo main'; }
 }
 /* Tablet: Work on sits under the Scheduler, right below it (the 1fr row takes the slack). */
 @media (max-width: 900px) {
@@ -642,7 +642,21 @@ select {
 .todo { border: 1px solid var(--cerulean); background: var(--space); padding: 10px; position: sticky; top: 0; }
 .todo h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.14em; }
 .todo ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.todo-main { flex: 1; display: grid; gap: 3px; }
+.todo-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+/* To-do has two parts: Tasks, then today's study. On wide screens it scrolls inside, so it always fits. */
+.todo { min-width: 0; max-height: max(300px, calc(100dvh - 230px)); overflow-y: auto; }
+.todo h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.06em; color: var(--sky); }
+.todo h3 .dim { font-weight: 400; letter-spacing: 0; }
+.todo * + h3 { margin-top: 16px; }
+.todo h2 + h3 { margin-top: 0; }
+.todo .row-main { min-width: 0; }
+.todo .row-title { white-space: normal; overflow-wrap: anywhere; } /* show the whole name */
+.todo-none { font-size: 12px; padding: 4px 2px; }
+.todo-later { margin-top: 6px; }
+.task-add { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.task-add input:first-child { flex: 1 1 100%; min-width: 0; }
+.task-add input[type='date'] { flex: 1 1 120px; min-width: 0; }
+@media (max-width: 1180px) { .todo { position: static; max-height: none; overflow: visible; } }
 
 /* mobile */
 .mobile { display: flex; flex-direction: column; height: 100%; gap: 8px; }

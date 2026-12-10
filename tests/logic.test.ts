@@ -379,6 +379,28 @@ console.log('scheduler: example plan and overload (230) match');
   console.log('auto-sync: sample assignments are removed everywhere and stay removed');
 }
 
+// ---- Tasks in the Plan's to-do list ----
+{
+  const { taskList } = await import('../src/lib/tasks');
+  const t = (id: string, d: number, more: Partial<Assignment> = {}): Assignment => ({ ...mk(id, 'task', 0, d), ...more });
+  const late = new Date(2026, 10, 25, 22, 30).toISOString(); // 10:30 PM local: already tomorrow in UTC for the US
+  const l = taskList(
+    [
+      t('week', 7), t('far', 8), t('today', 0), t('today-9am', 0, { dueTime: '09:00' }), t('overdue', -2),
+      t('r0', 0, { recurrenceId: 'r' }), t('r1', 1, { recurrenceId: 'r' }), t('r2', 2, { recurrenceId: 'r' }),
+      t('done-tonight', 0, { completed: true, completedAt: late }),
+      t('done-before', 0, { completed: true, completedAt: new Date(2026, 10, 24, 12).toISOString() }),
+      mk('essay', 'project', 60, 0),
+    ],
+    today,
+  );
+  // Soonest first; a repeating task shows today's and just the next one; study work isn't a task.
+  assert.deepEqual(l.now.map((a) => a.id), ['overdue', 'today-9am', 'r0', 'today', 'r1', 'week']);
+  assert.deepEqual(l.later.map((a) => a.id), ['far']);
+  assert.deepEqual(l.done.map((a) => a.id), ['done-tonight']);
+  console.log('to-do: tasks list soonest first, repeats once, and evening check-offs count as today');
+}
+
 // ---- Forever-repeating series ----
 {
   const { topUpSeries, SERIES_AHEAD_DAYS } = await import('../src/lib/recurrence');

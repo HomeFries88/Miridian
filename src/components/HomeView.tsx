@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { useStore } from '../store';
 import { dueLabel, fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates';
 import { QUADRANT_META, TYPE_META, priorityColor, score } from '../lib/scoring';
+import { completedOn } from '../lib/tasks';
 import type { Quadrant } from '../types';
 
 export type Win = 'home' | 'matrix' | 'plan' | 'calendar' | 'feedback';
@@ -39,7 +40,7 @@ export function HomeView({
   const overdue = open.filter((x) => x.s.dd < 0).length;
   const dueToday = open.filter((x) => x.s.dd >= 0 && x.s.d === 0).length;
   const thisWeek = open.filter((x) => x.s.d >= 1 && x.s.d <= 7).length;
-  const doneToday = assignments.filter((a) => a.completed && a.completedAt?.slice(0, 10) === today).length;
+  const doneToday = assignments.filter((a) => completedOn(a, today)).length;
   const quads = (['do', 'plan', 'quick', 'later'] as Quadrant[]).map((q) => ({ q, n: open.filter((x) => x.s.quadrant === q).length }));
 
   // Today's plan at a glance
