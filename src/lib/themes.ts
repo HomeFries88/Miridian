@@ -116,6 +116,60 @@ export const THEMES: Theme[] = [
       '--signal': '#cf6f7e',
     },
   },
+  {
+    id: 'hex-cauldron',
+    name: 'Hex Cauldron',
+    swatch: ['#170312', '#33032f', '#531253', '#97d8b2'],
+    vars: {
+      '--ink': '#170312',
+      '--space': '#33032f', // plum panels
+      '--space-2': '#24021f',
+      '--cerulean': '#7a2a7a', // the palette's #531253, lifted a little so borders show on the plum panels
+      '--sky': '#97d8b2', // mint — dots & primary accents
+      '--signal': '#ff5a7a',
+      '--white': '#fffffc',
+    },
+  },
+  {
+    id: 'noir',
+    name: 'Noir',
+    swatch: ['#000000', '#66666e', '#9999a1', '#f4f4f6'],
+    vars: {
+      '--ink': '#000000',
+      '--space': '#16161a', // near-black panels so white text stays crisp
+      '--space-2': '#0b0b0d',
+      '--cerulean': '#66666e', // grey borders / grid
+      '--sky': '#e6e6e9', // silver accents
+      '--signal': '#ff4d5e', // the one color: overdue work has to stand out
+      '--white': '#f4f4f6',
+    },
+  },
+  {
+    id: 'trench',
+    name: 'Trench',
+    swatch: ['#121420', '#1b2432', '#403f4c', '#ee6c4d'],
+    vars: {
+      '--ink': '#121420',
+      '--space': '#2c2b3c',
+      '--space-2': '#1b2432',
+      '--cerulean': '#55546a', // the palette's #403f4c, lifted a little so borders show on the panels
+      '--sky': '#ee6c4d', // orange accents
+      '--signal': '#ffd166', // gold for overdue (red would blend with the orange)
+    },
+  },
+  {
+    id: 'volcanic',
+    name: 'Volcanic',
+    swatch: ['#0e131f', '#38405f', '#8b939c', '#ff0035'],
+    vars: {
+      '--ink': '#0e131f',
+      '--space': '#252b40', // between the palette's #0e131f and #38405f, so text reads well
+      '--space-2': '#171c2b',
+      '--cerulean': '#59546c',
+      '--sky': '#ff0035', // lava red accents
+      '--signal': '#ffb020', // amber for overdue (red is already the accent)
+    },
+  },
 ];
 
 export const DEFAULT_THEME = 'ocean';
@@ -124,5 +178,6 @@ export const DEFAULT_THEME = 'ocean';
 export function applyTheme(id: string | undefined): void {
   const t = THEMES.find((x) => x.id === id) ?? THEMES[0];
   const root = document.documentElement.style;
+  root.removeProperty('--white'); // only some themes tint the text; the rest use the default white
   for (const [k, v] of Object.entries(t.vars)) root.setProperty(k, v);
 }
