@@ -49,9 +49,13 @@ function copyStyles(to: Window) {
   syncTheme(to);
 }
 
-/** Theme colors live on <html style="--sky: …">; keep the pop-out matching. */
+/** Theme colors live on <html style="--sky: …">, layout settings on <html data-…>; keep the pop-out matching. */
 export function syncTheme(to: Window | null = win) {
-  if (to) to.document.documentElement.style.cssText = document.documentElement.style.cssText;
+  if (!to) return;
+  const from = document.documentElement, html = to.document.documentElement;
+  html.style.cssText = from.style.cssText;
+  // Layout settings (window style etc.) live on <html data-…>.
+  for (const [k, v] of Object.entries(from.dataset)) html.dataset[k] = v;
 }
 
 /** Open the pop-out (from a click). Throws if the browser refuses. */

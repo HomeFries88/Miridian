@@ -7,6 +7,49 @@ import { SyncSettings } from './SyncSettings';
 import { THEMES } from '../lib/themes';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
+import { setPlanAlerts, setSwitchAlerts } from './FocusTimer';
+import type { Settings } from '../types';
+
+type Cat = 'appearance' | 'layout' | 'alerts' | 'matrix' | 'sync' | 'data' | 'keys';
+const CATS: { id: Cat; label: string }[] = [
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'layout', label: 'Layout' },
+  { id: 'alerts', label: 'Alerts & reminders' },
+  { id: 'matrix', label: 'Matrix' },
+  { id: 'sync', label: 'Sync' },
+  { id: 'data', label: 'Data & backup' },
+  { id: 'keys', label: 'Shortcuts' },
+];
+let lastCat: Cat = 'appearance'; // reopening Settings goes back to the last category
+
+/** A row of picture buttons for one layout choice. */
+function Choice<K extends 'nav' | 'windowStyle' | 'density'>(props: {
+  name: K;
+  value: NonNullable<Settings[K]>;
+  options: { id: NonNullable<Settings[K]>; label: string; hint: string }[];
+  preview: (id: NonNullable<Settings[K]>) => React.ReactNode;
+}) {
+  return (
+    <div className="choice-grid" role="radiogroup">
+      {props.options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          role="radio"
+          aria-checked={props.value === o.id}
+          className={`choice-card ${props.value === o.id ? 'on' : ''}`}
+          onClick={() => actions.setSettings({ [props.name]: o.id } as Partial<Settings>)}
+        >
+          <span className="choice-pic" aria-hidden>
+            {props.preview(o.id)}
+          </span>
+          <span className="choice-name">{o.label}</span>
+          <span className="choice-hint">{o.hint}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const settings = useStore((s) => s.settings);
@@ -17,6 +60,12 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [restore, setRestore] = useState<{ msg: string; data?: ReturnType<typeof migrate> } | null>(null);
   const [pasteCode, setPasteCode] = useState('');
   const [copied, setCopied] = useState(false);
+  const [cat, setCatState] = useState<Cat>(() => (lastCat === 'sync' && !syncConfigured() ? 'appearance' : lastCat));
+  const setCat = (c: Cat) => {
+    lastCat = c;
+    setCatState(c);
+  };
+  const cats = CATS.filter((c) => c.id !== 'sync' || syncConfigured());
   const file = useRef<HTMLInputElement>(null);
 
   // Recompute whenever the data changes so the code always reflects the latest.
@@ -61,135 +110,255 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
     }
   };
 
-  return (
-    <Modal title="SETTINGS" onClose={onClose} wide>
-      <div className="settings">
-        <fieldset>
-          <legend>Theme</legend>
-          <div className="theme-grid">
-            {THEMES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`theme-card ${settings.theme === t.id ? 'on' : ''}`}
-                onClick={() => actions.setSettings({ theme: t.id })}
-                aria-pressed={settings.theme === t.id}
-                title={t.name}
-              >
-                <span className="theme-swatches" aria-hidden>
-                  {t.swatch.map((c, i) => (
-                    <span key={i} style={{ background: c }} />
-                  ))}
-                </span>
-                <span className="theme-name">{t.name}</span>
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Matrix</legend>
-          <label htmlFor="s-days">Days shown on X-axis</label>
-          <input id="s-days" type="number" min={7} max={60} value={settings.matrixMaxDays} onChange={num('matrixMaxDays', 7, 60)} />
-          <button className="btn" onClick={() => window.dispatchEvent(new Event('eisen-layout-reset'))}>
-            Reset panel layout
-          </button>
-        </fieldset>
-        <fieldset>
-          <legend>Reminders</legend>
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={settings.remindersEnabled}
-              disabled={!notifySupported()}
-              onChange={async (e) => {
-                if (e.target.checked) {
-                  const ok = await requestNotify();
-                  actions.setSettings({ remindersEnabled: ok });
-                  actions.toast(ok ? 'Reminders on — a daily due/overdue summary.' : 'Allow notifications in your browser to turn this on.');
-                } else {
-                  actions.setSettings({ remindersEnabled: false });
-                }
-              }}
-            />{' '}
-            Remind me about due &amp; overdue work
-          </label>
-          <p className="dim small">
-            {!notifySupported()
-              ? 'This browser does not support notifications.'
-              : notifyPermission() === 'denied'
-                ? 'Notifications are blocked — allow them for this site in your browser settings.'
-                : 'A once-a-day browser summary when you open Miridian. The “Due soon” bar always shows your overdue & due-today work regardless.'}
-          </p>
-        </fieldset>
-        {syncConfigured() && <SyncSettings />}
-        <fieldset>
-          <legend>Data</legend>
-          <p className="dim small">{hasCloud() ? 'Saved privately to your account and in this browser.' : 'Saved in this browser. Make a backup now and then.'}</p>
-          <div className="btn-row">
-            <button className="btn" onClick={async () => actions.toast(await downloadFile(`eisen-backup-${today}.json`, toJSON(actions.snapshot())))}>
-              Download backup (.json)
-            </button>
-            <button className="btn" onClick={() => file.current?.click()}>
-              Restore from backup
-            </button>
-            <input ref={file} type="file" accept=".json,application/json" hidden onChange={onFile} />
-            {hasSamples && (
-              <button className="btn" onClick={() => actions.clearSamples()}>
-                Remove sample assignments
-              </button>
-            )}
-          </div>
+  const nav = settings.nav ?? 'top';
+  const windowStyle = settings.windowStyle ?? 'boxed';
+  const density = settings.density ?? 'comfortable';
 
-          <div className="code-backup">
-            <label htmlFor="save-code">Save code</label>
-            <p className="dim small">Copy this and keep it somewhere (a note or doc). Paste it back anytime to restore everything — handy when the app can't save on its own, like an HTML file opened on a Chromebook.</p>
-            <textarea id="save-code" className="code-box" readOnly rows={3} value={code} onFocus={(e) => e.currentTarget.select()} aria-label="Your save code" />
-            <div className="btn-row">
-              <button className="btn" onClick={copyCode}>{copied ? 'Copied ✓' : 'Copy save code'}</button>
-            </div>
-            <label htmlFor="load-code">Restore from a code</label>
-            <textarea id="load-code" className="code-box" rows={3} value={pasteCode} placeholder="Paste a save code here…" onChange={(e) => setPasteCode(e.target.value)} aria-label="Paste a save code to restore" />
-            <div className="btn-row">
-              <button className="btn" disabled={!pasteCode.trim()} onClick={restoreFromCode}>Restore from code</button>
-            </div>
-          </div>
-          {restore && (
-            <Modal title={restore.data ? 'Overwrite your data?' : 'Couldn’t import'} onClose={() => setRestore(null)}>
-              <p className="overwrite-msg">{restore.msg}</p>
-              {restore.data && (
-                <p className="warn-note">⚠ This replaces <b>everything</b> currently on this device and can’t be undone. Make a backup first if you’re unsure.</p>
-              )}
-              <div className="modal-actions">
-                {restore.data && (
-                  <button className="btn danger" onClick={() => { actions.replaceAll(restore.data!); setRestore(null); actions.toast('Data replaced from backup'); }}>
-                    Replace everything
+  return (
+    <Modal title="SETTINGS" onClose={onClose} wide className="settings-modal">
+      <div className="settings">
+        <nav className="settings-nav" role="tablist" aria-label="Settings categories" aria-orientation="vertical">
+          {cats.map((c) => (
+            <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>
+              {c.label}
+            </button>
+          ))}
+        </nav>
+        <div className="settings-pane" role="tabpanel" aria-label={cats.find((c) => c.id === cat)?.label}>
+          {cat === 'appearance' && (
+            <>
+            <fieldset>
+              <legend>Theme</legend>
+              <div className="theme-grid">
+                {THEMES.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`theme-card ${settings.theme === t.id ? 'on' : ''}`}
+                    onClick={() => actions.setSettings({ theme: t.id })}
+                    aria-pressed={settings.theme === t.id}
+                    title={t.name}
+                  >
+                    <span className="theme-swatches" aria-hidden>
+                      {t.swatch.map((c, i) => (
+                        <span key={i} style={{ background: c }} />
+                      ))}
+                    </span>
+                    <span className="theme-name">{t.name}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+              <fieldset>
+                <legend>Screen effect</legend>
+                <label className="toggle">
+                  <input type="checkbox" checked={settings.scanlines !== false} onChange={(e) => actions.setSettings({ scanlines: e.target.checked })} /> Scanlines
+                </label>
+                <p className="dim small">The faint lines over the screen, like an old monitor.</p>
+              </fieldset>
+            </>
+          )}
+          {cat === 'layout' && (
+            <>
+              <fieldset>
+                <legend>Navigation</legend>
+                <Choice
+                  name="nav"
+                  value={nav}
+                  options={[
+                    { id: 'top', label: 'Top bar', hint: 'Tabs across the top' },
+                    { id: 'left', label: 'Left sidebar', hint: 'Tabs down the left side' },
+                    { id: 'right', label: 'Right sidebar', hint: 'Tabs down the right side' },
+                  ]}
+                  preview={(id) => (
+                    <span className={`lp lp-${id}`}>
+                      <i className="lp-bar" />
+                      <i className="lp-main" />
+                    </span>
+                  )}
+                />
+                <p className="dim small">On small screens (under 900px wide) the tabs always go across the top, so the windows have room.</p>
+              </fieldset>
+              <fieldset>
+                <legend>Window style</legend>
+                <Choice
+                  name="windowStyle"
+                  value={windowStyle}
+                  options={[
+                    { id: 'boxed', label: 'Boxed', hint: 'Square, outlined' },
+                    { id: 'rounded', label: 'Rounded', hint: 'Soft corners' },
+                    { id: 'minimal', label: 'Minimal', hint: 'No outlines' },
+                  ]}
+                  preview={(id) => (
+                    <span className={`wp wp-${id}`}>
+                      <i />
+                      <i />
+                    </span>
+                  )}
+                />
+              </fieldset>
+              <fieldset>
+                <legend>Spacing</legend>
+                <Choice
+                  name="density"
+                  value={density}
+                  options={[
+                    { id: 'comfortable', label: 'Comfortable', hint: 'Roomier, larger text' },
+                    { id: 'compact', label: 'Compact', hint: 'Fits more on screen' },
+                  ]}
+                  preview={(id) => (
+                    <span className={`dp dp-${id}`}>
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  )}
+                />
+              </fieldset>
+              <fieldset>
+                <legend>Panel sizes</legend>
+                <p className="dim small">The Matrix window's panels can be resized by dragging the lines between them.</p>
+                <button className="btn" onClick={() => window.dispatchEvent(new Event('eisen-layout-reset'))}>
+                  Reset panel sizes
+                </button>
+              </fieldset>
+            </>
+          )}
+          {cat === 'alerts' && (
+            <>
+              <fieldset>
+                <legend>Plan alerts</legend>
+                <label className="toggle">
+                  <input type="checkbox" checked={!!settings.planAlerts} onChange={(e) => void setPlanAlerts(e.target.checked)} /> Alert me at each block and break
+                </label>
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={settings.switchAlerts !== false}
+                    disabled={!settings.planAlerts}
+                    onChange={(e) => setSwitchAlerts(e.target.checked)}
+                  />{' '}
+                  Switch alarm
+                </label>
+                <p className="dim small">The switch alarm plays partway through a block with more than one assignment, when it's time to move on to the next one. These are the same switches as on the Plan's timer.</p>
+              </fieldset>
+            <fieldset>
+              <legend>Reminders</legend>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={settings.remindersEnabled}
+                  disabled={!notifySupported()}
+                  onChange={async (e) => {
+                    if (e.target.checked) {
+                      const ok = await requestNotify();
+                      actions.setSettings({ remindersEnabled: ok });
+                      actions.toast(ok ? 'Reminders on — a daily due/overdue summary.' : 'Allow notifications in your browser to turn this on.');
+                    } else {
+                      actions.setSettings({ remindersEnabled: false });
+                    }
+                  }}
+                />{' '}
+                Remind me about due &amp; overdue work
+              </label>
+              <p className="dim small">
+                {!notifySupported()
+                  ? 'This browser does not support notifications.'
+                  : notifyPermission() === 'denied'
+                    ? 'Notifications are blocked — allow them for this site in your browser settings.'
+                    : 'A once-a-day browser summary when you open Miridian. The “Due soon” bar always shows your overdue & due-today work regardless.'}
+              </p>
+            </fieldset>
+            </>
+          )}
+          {cat === 'matrix' && (
+            <fieldset>
+              <legend>Matrix</legend>
+              <label htmlFor="s-days">Days shown on X-axis</label>
+              <input id="s-days" type="number" min={7} max={60} value={settings.matrixMaxDays} onChange={num('matrixMaxDays', 7, 60)} />
+              <p className="dim small">How far ahead the matrix's time axis reaches. Work due later sits at the right edge.</p>
+            </fieldset>
+          )}
+          {cat === 'sync' && syncConfigured() && <SyncSettings />}
+          {cat === 'data' && (
+            <fieldset>
+              <legend>Data</legend>
+              <p className="dim small">{hasCloud() ? 'Saved privately to your account and in this browser.' : 'Saved in this browser. Make a backup now and then.'}</p>
+              <div className="btn-row">
+                <button className="btn" onClick={async () => actions.toast(await downloadFile(`eisen-backup-${today}.json`, toJSON(actions.snapshot())))}>
+                  Download backup (.json)
+                </button>
+                <button className="btn" onClick={() => file.current?.click()}>
+                  Restore from backup
+                </button>
+                <input ref={file} type="file" accept=".json,application/json" hidden onChange={onFile} />
+                {hasSamples && (
+                  <button className="btn" onClick={() => actions.clearSamples()}>
+                    Remove sample assignments
                   </button>
                 )}
-                <button className="btn" onClick={() => setRestore(null)}>
-                  {restore.data ? 'Cancel' : 'OK'}
-                </button>
               </div>
-            </Modal>
+
+              <div className="code-backup">
+                <label htmlFor="save-code">Save code</label>
+                <p className="dim small">Copy this and keep it somewhere (a note or doc). Paste it back anytime to restore everything — handy when the app can't save on its own, like an HTML file opened on a Chromebook.</p>
+                <textarea id="save-code" className="code-box" readOnly rows={3} value={code} onFocus={(e) => e.currentTarget.select()} aria-label="Your save code" />
+                <div className="btn-row">
+                  <button className="btn" onClick={copyCode}>{copied ? 'Copied ✓' : 'Copy save code'}</button>
+                </div>
+                <label htmlFor="load-code">Restore from a code</label>
+                <textarea id="load-code" className="code-box" rows={3} value={pasteCode} placeholder="Paste a save code here…" onChange={(e) => setPasteCode(e.target.value)} aria-label="Paste a save code to restore" />
+                <div className="btn-row">
+                  <button className="btn" disabled={!pasteCode.trim()} onClick={restoreFromCode}>Restore from code</button>
+                </div>
+              </div>
+              {restore && (
+                <Modal title={restore.data ? 'Overwrite your data?' : 'Couldn’t import'} onClose={() => setRestore(null)}>
+                  <p className="overwrite-msg">{restore.msg}</p>
+                  {restore.data && (
+                    <p className="warn-note">⚠ This replaces <b>everything</b> currently on this device and can’t be undone. Make a backup first if you’re unsure.</p>
+                  )}
+                  <div className="modal-actions">
+                    {restore.data && (
+                      <button className="btn danger" onClick={() => { actions.replaceAll(restore.data!); setRestore(null); actions.toast('Data replaced from backup'); }}>
+                        Replace everything
+                      </button>
+                    )}
+                    <button className="btn" onClick={() => setRestore(null)}>
+                      {restore.data ? 'Cancel' : 'OK'}
+                    </button>
+                  </div>
+                </Modal>
+              )}
+              {!confirmClear ? (
+                <button className="btn danger" onClick={() => setConfirmClear(true)}>
+                  Delete all assignments…
+                </button>
+              ) : (
+                <div className="confirm">
+                  <span>Delete all {getState().assignments.length} assignments? This can't be undone.</span>
+                  <button className="btn danger small" onClick={() => { actions.clearAll(); setConfirmClear(false); }}>
+                    Delete all
+                  </button>
+                  <button className="btn small" onClick={() => setConfirmClear(false)}>
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </fieldset>
           )}
-          {!confirmClear ? (
-            <button className="btn danger" onClick={() => setConfirmClear(true)}>
-              Delete all assignments…
-            </button>
-          ) : (
-            <div className="confirm">
-              <span>Delete all {getState().assignments.length} assignments? This can't be undone.</span>
-              <button className="btn danger small" onClick={() => { actions.clearAll(); setConfirmClear(false); }}>
-                Delete all
-              </button>
-              <button className="btn small" onClick={() => setConfirmClear(false)}>
-                Cancel
-              </button>
-            </div>
+          {cat === 'keys' && (
+            <fieldset>
+              <legend>Keyboard shortcuts</legend>
+              <dl className="keys">
+                <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Home · Matrix · Plan · Calendar · Feedback</dd>
+                <dt><kbd>N</kbd></dt><dd>New assignment</dd>
+                <dt><kbd>/</kbd></dt><dd>Search assignments</dd>
+                <dt><kbd>Esc</kbd></dt><dd>Close a window like this one</dd>
+              </dl>
+            </fieldset>
           )}
-        </fieldset>
-        <p className="dim small">
-          Shortcuts: <kbd>1</kbd> Home · <kbd>2</kbd> Matrix · <kbd>3</kbd> Plan · <kbd>4</kbd> Calendar · <kbd>5</kbd> Feedback · <kbd>N</kbd> new assignment · <kbd>/</kbd> search · <kbd>Esc</kbd> close
-        </p>
+        </div>
       </div>
     </Modal>
   );

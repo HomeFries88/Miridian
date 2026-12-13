@@ -91,6 +91,10 @@ export function App() {
   const wipe = useStore((s) => s.wipe);
   const autoSync = useAutoSync();
   const theme = useStore((s) => s.settings.theme);
+  const nav = useStore((s) => s.settings.nav ?? 'top');
+  const windowStyle = useStore((s) => s.settings.windowStyle ?? 'boxed');
+  const density = useStore((s) => s.settings.density ?? 'comfortable');
+  const scanlines = useStore((s) => s.settings.scanlines !== false);
   const remindersEnabled = useStore((s) => s.settings.remindersEnabled);
   const today = useStore((s) => s.today);
   const assignmentCount = useStore((s) => s.assignments.length);
@@ -116,6 +120,15 @@ export function App() {
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
+
+  // Layout settings: the CSS reads these off <html data-…> (the pop-out timer copies them too).
+  useEffect(() => {
+    const d = document.documentElement.dataset;
+    d.nav = nav;
+    d.windows = windowStyle;
+    d.density = density;
+    d.scanlines = scanlines ? 'on' : 'off';
+  }, [nav, windowStyle, density, scanlines]);
 
   // Sign-in / sign-out swaps the whole dataset at once; without the wipe it
   // looks like the UI glitches. The account event bumps `wipe` → start the
@@ -322,13 +335,15 @@ export function App() {
               Print<span className="wide-only"> plan</span>
             </button>
           )}
-          <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Settings" title="Settings" data-tour="settings">
-            ⚙
+          <button className="btn icon settings-btn" onClick={() => setSettingsOpen(true)} aria-label="Settings" title="Settings" data-tour="settings">
+            ⚙<span className="side-only"> Settings</span>
           </button>
           <AuthControl />
         </div>
       </header>
 
+      {/* Everything beside the bar (below it, or next to it when it's a sidebar). */}
+      <div className="app-body">
       {hasSamples && win === 'matrix' && (
         <div className="sample-note no-print">
           Showing sample assignments so you can see how it works.
@@ -372,6 +387,7 @@ export function App() {
           <FeedbackView />
         )}
       </main>
+      </div>
       {/* Plan alerts + the pop-out timer run whatever page you're on. */}
       <PlanAlerts />
 

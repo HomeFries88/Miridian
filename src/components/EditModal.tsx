@@ -3,7 +3,7 @@ import { actions, useStore } from '../store';
 import { FormFields, ScorePreview, validate, type FormValues } from './AssignmentForm';
 import { freqLabel } from '../lib/recurrence';
 
-export function Modal(props: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+export function Modal(props: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -41,7 +41,7 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
   }, []);
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <div className={`modal ${props.wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={props.title} ref={box}>
+      <div className={`modal ${props.wide ? 'wide' : ''} ${props.className ?? ''}`} role="dialog" aria-modal="true" aria-label={props.title} ref={box}>
         <header className="panel-head">
           <h2>[ {props.title} ]</h2>
           <button className="x" onClick={props.onClose} aria-label="Close">

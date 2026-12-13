@@ -43,6 +43,7 @@ kbd { font: inherit; font-size: 0.8em; border: 1px solid var(--cerulean); paddin
 @media (prefers-reduced-motion: reduce) { .app::after { display: none; } * { transition: none !important; animation: none !important; } }
 
 .app { height: 100%; display: flex; flex-direction: column; }
+.app-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .main { flex: 1; min-height: 0; padding: 8px; }
 
 /* top bar */
@@ -475,6 +476,49 @@ select {
 .modal-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .grow { flex: 1; }
 .settings fieldset { border: 1px solid var(--cerulean); margin: 0 0 12px; padding: 8px 12px 12px; display: grid; gap: 6px; }
+/* Settings: categories down the left, the chosen one on the right. */
+.modal.settings-modal { width: min(820px, 100%); height: min(640px, 90vh); display: flex; flex-direction: column; overflow: hidden; }
+.settings-modal .modal-body { flex: 1; min-height: 0; padding: 0; }
+.settings { display: grid; grid-template-columns: 180px minmax(0, 1fr); height: 100%; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; border-right: 1px solid var(--cerulean); background: var(--space-2); overflow-y: auto; }
+.settings-nav button { background: transparent; border: 1px solid transparent; color: var(--dim); text-align: left; padding: 8px 10px; cursor: pointer; font-size: 13px; }
+.settings-nav button:hover { color: var(--white); border-color: var(--cerulean); }
+.settings-nav button.on { background: var(--sky); border-color: var(--sky); color: var(--ink); font-weight: 700; }
+.settings-pane { overflow-y: auto; padding: 12px 14px 16px; }
+.settings-pane > fieldset:last-child { margin-bottom: 0; }
+@media (max-width: 640px) {
+  .modal.settings-modal { height: 90vh; }
+  .settings { grid-template-columns: none; grid-template-rows: auto minmax(0, 1fr); }
+  .settings-nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--cerulean); padding: 6px; }
+  .settings-nav button { white-space: nowrap; flex: none; padding: 6px 10px; }
+}
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0; align-items: baseline; }
+.keys dt { white-space: nowrap; }
+.keys dd { margin: 0; color: var(--dim); }
+/* Layout choices: picture buttons */
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.choice-card { display: grid; gap: 3px; justify-items: start; padding: 8px; background: transparent; border: 1px solid var(--cerulean); cursor: pointer; text-align: left; }
+.choice-card:hover { border-color: var(--sky); }
+.choice-card.on { border-color: var(--sky); box-shadow: inset 0 0 0 1px var(--sky); }
+.choice-name { font-size: 12px; font-weight: 700; }
+.choice-hint { font-size: 11px; color: var(--dim); }
+.choice-pic { width: 100%; height: 54px; margin-bottom: 4px; background: var(--ink); border: 1px solid var(--space-2); padding: 5px; display: flex; }
+.choice-pic i { display: block; }
+.lp { flex: 1; display: flex; gap: 4px; }
+.lp-top { flex-direction: column; }
+.lp-right { flex-direction: row-reverse; }
+.lp-bar { background: var(--sky); flex: none; }
+.lp-top .lp-bar { height: 8px; }
+.lp-left .lp-bar, .lp-right .lp-bar { width: 22px; }
+.lp-main { flex: 1; border: 1px solid var(--cerulean); background: var(--space); }
+.wp { flex: 1; display: flex; gap: 5px; }
+.wp i { flex: 1; background: var(--space); border: 1px solid var(--cerulean); }
+.wp-rounded i { border-radius: 7px; }
+.wp-minimal i { border-color: transparent; }
+.dp { flex: 1; display: flex; flex-direction: column; }
+.dp i { background: var(--space); border: 1px solid var(--cerulean); }
+.dp-comfortable { gap: 5px; } .dp-comfortable i { flex: 1; }
+.dp-compact { gap: 2px; justify-content: center; } .dp-compact i { height: 9px; }
 .settings legend { padding: 0 6px; letter-spacing: 0.12em; font-size: 12px; color: var(--sky); }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px; border: 1px dashed var(--signal); font-size: 13px; }
@@ -820,3 +864,72 @@ button.home-stat:hover, button.home-stat:focus-visible { border-color: var(--sky
 .recur-rows { padding-left: 18px; }
 .recur-count input.recur-n { width: 58px; }
 .recur-count input.recur-n.inf { color: var(--sky); letter-spacing: 0.06em; }
+
+/* ── Layout settings (Settings → Layout); the values sit on <html data-…> ── */
+
+/* Navigation as a sidebar (left or right). Small screens keep the top bar (the windows need the width). */
+.side-only { display: none; }
+@media (min-width: 900px) {
+  html[data-nav='left'] .app { flex-direction: row; }
+  html[data-nav='right'] .app { flex-direction: row-reverse; }
+  html:is([data-nav='left'], [data-nav='right']) .topbar {
+    flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 16px;
+    width: 196px; flex: none; padding: 14px 10px; border-bottom: 0; overflow-y: auto;
+  }
+  html[data-nav='left'] .topbar { border-right: 1px solid var(--cerulean); }
+  html[data-nav='right'] .topbar { border-left: 1px solid var(--cerulean); }
+  html:is([data-nav='left'], [data-nav='right']) .brand { padding: 0 4px; }
+  html:is([data-nav='left'], [data-nav='right']) .tabs { flex-direction: column; }
+  html:is([data-nav='left'], [data-nav='right']) .tabs button { display: flex; justify-content: space-between; align-items: center; text-align: left; }
+  html:is([data-nav='left'], [data-nav='right']) .tab-br { display: none; }
+  html:is([data-nav='left'], [data-nav='right']) .top-actions { margin: auto 0 0; flex-direction: column; align-items: stretch; gap: 8px; }
+  html:is([data-nav='left'], [data-nav='right']) .top-actions .btn { width: 100%; }
+  html:is([data-nav='left'], [data-nav='right']) .top-actions .save { text-align: center; }
+  html:is([data-nav='left'], [data-nav='right']) .side-only { display: inline; }
+  html:is([data-nav='left'], [data-nav='right']) .settings-btn { font-size: inherit; }
+  html:is([data-nav='left'], [data-nav='right']) .community-bar { flex-direction: column; align-items: flex-start; gap: 4px; padding: 0 4px; white-space: normal; }
+  html:is([data-nav='left'], [data-nav='right']) .wide-only { display: inline; }
+  /* Menus at the bottom of the sidebar open upward, toward the page. */
+  html:is([data-nav='left'], [data-nav='right']) .top-actions .menu { top: auto; bottom: calc(100% + 4px); }
+  html[data-nav='left'] .top-actions .menu { left: 0; right: auto; }
+}
+
+/* Window style: rounded */
+html[data-windows='rounded'] :is(.panel, .plan-scheduler, .work-pick, .feedback-card, .focus-card, .todo, .home-card, .home-stat, .modal,
+  .settings fieldset, .menu, .due-soon, .sample-note, .blk-body, .evt-body, .theme-card, .choice-card, .toast, .tour-card) { border-radius: 10px; }
+html[data-windows='rounded'] :is(.btn, .chip, .tabs button, .settings-nav button, input:not([type=checkbox]), select, textarea, .due-chip, .seg, .choice-pic) { border-radius: 6px; }
+html[data-windows='rounded'] .seg { overflow: hidden; }
+html[data-windows='rounded'] .modal.settings-modal .settings-nav { border-bottom-left-radius: 10px; }
+
+/* Window style: minimal — no outlines; the windows stand out by their color alone. */
+html[data-windows='minimal'] :is(.panel, .plan-scheduler, .work-pick, .feedback-card, .todo, .home-card, .home-stat, .settings fieldset, .theme-card:not(.on), .choice-card:not(.on), .blk-body) { border-color: transparent; }
+html[data-windows='minimal'] .focus-card { border-top-color: transparent; border-right-color: transparent; border-bottom-color: transparent; }
+html[data-windows='minimal'] .blk-body { border-left-color: var(--sky); }
+html[data-windows='minimal'] .blk-body:hover { border-color: var(--sky); }
+html[data-windows='minimal'] .home-stat.alert { border-color: var(--signal); }
+html[data-windows='minimal'] :is(.panel-head, .topbar, .settings-nav) { border-color: transparent; }
+html[data-windows='minimal'] .topbar { background: var(--space-2); }
+html[data-windows='minimal'] .settings fieldset { background: var(--space-2); }
+html[data-windows='minimal'] .settings legend { float: left; width: 100%; padding: 0; margin-bottom: 2px; }
+
+/* Spacing: compact */
+html[data-density='compact'] body { font-size: 13px; }
+html[data-density='compact'] .main { padding: 4px; }
+html[data-density='compact'] .topbar { padding: 5px 10px; }
+html[data-density='compact'] :is(.btn, .tabs button) { min-height: 28px; padding: 3px 9px; }
+html[data-density='compact'] .btn.icon { padding: 0; width: 28px; }
+html[data-density='compact'] .panel-head { min-height: 30px; padding: 3px 8px; }
+html[data-density='compact'] .panel-body { padding: 6px; font-size: clamp(11px, 2.2cqi, 13px); }
+html[data-density='compact'] :is(.plan-window, .home-window, .feedback-window) { padding-top: 6px; }
+html[data-density='compact'] :is(.home-card, .plan-scheduler, .work-pick, .todo) { padding: 8px; }
+html[data-density='compact'] .blk-body { padding: 6px 10px; }
+html[data-density='compact'] input:not([type=checkbox]), html[data-density='compact'] select { padding-top: 4px; padding-bottom: 4px; }
+@media (min-width: 900px) and (max-width: 1200px) {
+  html:is([data-nav='left'], [data-nav='right']) .topbar { width: 164px; }
+}
+@media (min-width: 900px) {
+  html[data-density='compact']:is([data-nav='left'], [data-nav='right']) .topbar { width: 164px; padding: 10px 8px; gap: 12px; }
+}
+
+/* Appearance: scanlines off */
+html[data-scanlines='off'] .app::after { display: none; }

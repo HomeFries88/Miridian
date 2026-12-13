@@ -2,7 +2,8 @@
  * The app's sounds, made with Web Audio (no audio files needed):
  *  - alarm(): plan alerts — an alarm-clock "beep-beep-beep-beep", hard to miss;
  *  - chime(): finishing something in the plan — a short, bright "ta-da";
- *  - breakOver(): a break just ended — a "ding-dong, ding-dong" doorbell, time to get back to it.
+ *  - breakOver(): a break just ended — a "ding-dong, ding-dong" doorbell, time to get back to it;
+ *  - switchOver(): time to move on to the next assignment in a block — a rising "bwoop, bwoop, bwoop".
  */
 
 let audio: AudioContext | null = null;
@@ -137,6 +138,42 @@ export function breakOver() {
       }
     }
     setTimeout(() => volume.disconnect(), 3000);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Next assignment: three rising "bwoop"s (a quick slide up an octave), about 1.3 seconds.
+ * A slide sounds like nothing else here: not the alarm's buzz, the chime's three notes or
+ * the doorbell's falling bells. Soft triangle tone, as loud as the doorbell.
+ */
+export function switchOver() {
+  try {
+    const ctx = audioCtx();
+    if (!ctx) return;
+    const volume = ctx.createGain();
+    volume.gain.value = 0.22; // triangle waves are quiet for their gain
+    volume.connect(ctx.destination);
+    const SLIDE = 0.2, GAP = 0.22;
+    const t0 = ctx.currentTime + 0.03;
+    for (let i = 0; i < 3; i++) {
+      const t = t0 + i * (SLIDE + GAP);
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(587, t); // D5 …
+      o.frequency.exponentialRampToValueAtTime(1175, t + SLIDE); // … up to D6
+      o.connect(g);
+      g.connect(volume);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(1, t + 0.02);
+      g.gain.setValueAtTime(1, t + SLIDE - 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + SLIDE + 0.08);
+      o.start(t);
+      o.stop(t + SLIDE + 0.1);
+    }
+    setTimeout(() => volume.disconnect(), 2000);
   } catch {
     /* ignore */
   }

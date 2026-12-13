@@ -34,6 +34,16 @@ export interface Settings {
   theme: string; // color theme id (see lib/themes.ts)
   remindersEnabled: boolean; // once-a-day browser notification for due/overdue work
   planAlerts?: boolean; // alert at each study block / break as the schedule progresses
+  /** With Alerts on: a sound when a block with several assignments moves on to the next one (on unless set false). */
+  switchAlerts?: boolean;
+  /** Layout: where the window tabs go — a bar across the top, or a sidebar on the left or right. */
+  nav?: 'top' | 'left' | 'right';
+  /** Layout: how windows and cards look — square boxes, rounded cards, or minimal (no outlines). */
+  windowStyle?: 'boxed' | 'rounded' | 'minimal';
+  /** Layout: spacing and text size. */
+  density?: 'comfortable' | 'compact';
+  /** Appearance: the faint scanline effect over the screen (on unless set false). */
+  scanlines?: boolean;
 }
 
 export interface PlanSegment {
