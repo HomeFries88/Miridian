@@ -170,6 +170,61 @@ export const THEMES: Theme[] = [
       '--signal': '#ffb020', // amber for overdue (red is already the accent)
     },
   },
+  {
+    id: 'canopy',
+    name: 'Canopy',
+    swatch: ['#011502', '#104f55', '#32746d', '#9ec5ab'],
+    vars: {
+      '--ink': '#011502',
+      '--space': '#0b2e2a', // between the palette's #01200f and #104f55: deep forest panels
+      '--space-2': '#01200f',
+      '--cerulean': '#32746d', // teal borders / grid
+      '--sky': '#9ec5ab', // sage — dots & primary accents
+      '--signal': '#ff7a6b', // coral for overdue (the palette has no warm color)
+    },
+  },
+  {
+    id: 'dark-sakura',
+    name: 'Dark Sakura',
+    swatch: ['#1b2021', '#30343f', '#89023e', '#ea638c'],
+    vars: {
+      '--ink': '#1b2021',
+      '--space': '#30343f', // slate panels
+      '--space-2': '#24282c',
+      '--cerulean': '#b0215a', // the palette's #89023e, lifted a little so borders show on the slate
+      '--sky': '#ea638c', // blossom pink accents
+      '--signal': '#ffc65c', // gold for overdue (red would blend with the pinks)
+      '--white': '#fff3f3', // a hint of the palette's #ffd9da in the text
+    },
+  },
+  {
+    id: 'nebula',
+    name: 'Nebula',
+    swatch: ['#011638', '#2e294e', '#9055a2', '#d499b9'],
+    vars: {
+      '--ink': '#011638',
+      '--space': '#2e294e', // indigo panels
+      '--space-2': '#1a1d42',
+      '--cerulean': '#9055a2', // violet borders / grid
+      '--sky': '#d499b9', // orchid accents
+      '--signal': '#ffb347', // amber for overdue (red would blend with the pinks)
+    },
+  },
+  {
+    id: 'sea-glass',
+    name: 'Sea Glass',
+    swatch: ['#546a76', '#88a0a8', '#b4ceb3', '#fad4d8'],
+    vars: {
+      // The palette is all light colors, so the background is its #546a76, darkened.
+      '--ink': '#1c262c',
+      '--space': '#2e3e46',
+      '--space-2': '#243139',
+      '--cerulean': '#88a0a8', // blue-grey borders / grid
+      '--sky': '#b4ceb3', // sea-glass green accents
+      '--signal': '#f4919c', // the palette's #fad4d8 pink, deepened so overdue stands out
+      '--white': '#f6f1eb', // the palette's #dbd3c9 sand, lightened for text
+    },
+  },
 ];
 
 export const DEFAULT_THEME = 'ocean';
