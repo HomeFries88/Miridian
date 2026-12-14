@@ -141,14 +141,14 @@ function commitBlock(plan: DailyPlan, block: PlanBlock, added?: string) {
   set(syncPlan({ ...state, plan: { ...plan, picks, blocks: plan.blocks.map((b) => (b.id === block.id ? next : b)) } }, true));
 }
 
-function syncPlan(s: AppState, force = false): AppState {
+function syncPlan(s: AppState, force = false, since?: number): AppState {
   s = withSeries(s);
   const p = s.plan;
   const fresh = () => ({ ...s, plan: generatePlan(s.assignments, s.settings, s.today, { nowMin: nowMinutes() }) });
   if (!p || p.date !== s.today) return fresh();
   if (p.locked && !force) return s;
   // Same day: keep everything that has already started (and the running block) as is.
-  return { ...s, plan: rebuildPlan(p, s.assignments, s.settings, nowMinutes()) };
+  return { ...s, plan: rebuildPlan(p, s.assignments, s.settings, nowMinutes(), since) };
 }
 
 const studyMinutes = (p?: DailyPlan) =>
@@ -470,7 +470,11 @@ export const actions = {
     actions.toast('Plan regenerated');
   },
   setSettings(patch: Partial<Settings>) {
-    set(syncPlan({ ...state, settings: { ...state.settings, ...patch } }, !!state.plan?.locked));
+    // A start time moved to a time already past: you began then, so plan from it
+    // (the block running now has already used some of its time).
+    const st = patch.studyStartTime;
+    const since = st && st !== state.settings.studyStartTime && hhmmToMin(st) < nowMinutes() ? hhmmToMin(st) : undefined;
+    set(syncPlan({ ...state, settings: { ...state.settings, ...patch } }, !!state.plan?.locked, since));
   },
   /** "Add to budget": raise today's budget by just the overload time that fits before the end time. */
   addOverloadToBudget() {

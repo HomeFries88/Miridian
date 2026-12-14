@@ -355,13 +355,21 @@ function trimBlock(block: PlanBlock, from: number, to: number): PlanBlock {
  *
  * Study minutes already in the kept part count against today's budget, and unchecked
  * ones count as planned for their task so it isn't scheduled twice.
+ *
+ * `since`: you just moved the start time to a time already past — plan as if you began
+ * then. Study is laid out from that time (so the block running now has already used
+ * some of its time), and untouched blocks after it are planned again even if started.
  */
 export function rebuildPlan(
   plan: DailyPlan,
   assignments: Assignment[],
   settings: Settings,
   nowMin: number,
+  since?: number,
 ): DailyPlan {
+  if (since !== undefined && since >= nowMin) since = undefined;
+  /** Where new study starts when nothing is running: now, or the past start time you set. */
+  const startFrom = since ?? nowMin;
   const byId = new Map(assignments.map((a) => [a.id, a]));
   const endOf = (b: { start: string; end: string }) => {
     const s = hhmmToMin(b.start);
@@ -378,7 +386,7 @@ export function rebuildPlan(
     prevStart = s;
     // (A block starting this very minute can still be re-planned — e.g. a break you just
     // shortened by mistake can be stretched back.)
-    if (s < nowMin || (b.kind === 'study' && (anyDone(b) || b.edited || b.breakAfter !== undefined))) freeze = i;
+    if (s < startFrom || (b.kind === 'study' && (anyDone(b) || b.edited || b.breakAfter !== undefined))) freeze = i;
   }
   const frozen = plan.blocks.slice(0, freeze + 1);
   const firstAhead = frozen.findIndex((b) => hhmmToMin(b.start) >= nowMin);
@@ -446,9 +454,9 @@ export function rebuildPlan(
     const prev = kept[kept.length - 1];
     let cursor = prev ? endOf(prev) : winStart;
     let firstBreak = breakOf(prev);
-    if (!prev || nowMin > cursor) {
+    if (!prev || startFrom > cursor) {
       // Nothing running: start from now (on the quarter hour), like a fresh plan would.
-      cursor = Math.max(nowMin > winStart ? ceil15(nowMin) : winStart, cursor + firstBreak);
+      cursor = Math.max(startFrom > winStart ? ceil15(startFrom) : winStart, cursor + firstBreak);
       firstBreak = 0;
     }
     if (!prev || prev.kind !== 'event') cursor = Math.max(cursor, winStart);
@@ -478,7 +486,7 @@ export function rebuildPlan(
   }
 
   while (kept.length && kept[kept.length - 1].kind === 'break' && hhmmToMin(kept[kept.length - 1].start) > nowMin) kept.pop();
-  if (!kept.some((b) => b.kind !== 'break')) return generatePlan(assignments, settings, plan.date, { nowMin, picks });
+  if (!kept.some((b) => b.kind !== 'break')) return generatePlan(assignments, settings, plan.date, { nowMin: startFrom, picks });
 
   const last = kept[kept.length - 1];
   const lastEnd = endOf(last);
@@ -499,7 +507,7 @@ export function rebuildPlan(
   const breakAfter = breakOf(last);
   const fresh = generatePlan(assignments, settings, plan.date, {
     today,
-    nowMin: nowMin > lastEnd ? nowMin : undefined, // in a gap: start from now; else right after the last kept block
+    nowMin: startFrom > lastEnd ? startFrom : undefined, // in a gap: start from now; else right after the last kept block
     budgetMinutes: Math.max(settings.dailyStudyMinutes - used, 0),
     startAtMin: lastEnd + breakAfter,
     picks,

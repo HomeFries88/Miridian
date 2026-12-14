@@ -156,6 +156,37 @@ console.log('scheduler: example plan and overload (230) match');
   console.log('scheduler: rebuilding keeps past + running blocks, fits them to a new study window');
 }
 
+// ── Moving the start time into the past: you began then, so time is already used ──
+{
+  const three = [cases[1][0], cases[2][0], cases[3][0]];
+  const S = { ...DEFAULT_SETTINGS, studyStartTime: '21:30', studyEndTime: '23:30', blockMinutes: 30, breakMinutes: 20 };
+  const now = 21 * 60 + 34;
+  const show = (p: ReturnType<typeof generatePlan>) => p.blocks.map((b) => `${b.start}-${b.end} ${b.kind}`);
+  // Made at 9:34 PM, the plan starts at the next quarter hour…
+  const base = generatePlan(three, { ...S, studyStartTime: '16:00' }, today, { nowMin: now });
+  assert.equal(base.blocks[0].start, '21:45');
+  // …but setting the start to 9:30 PM means you began then: the first block is already running.
+  const began = rebuildPlan(base, three, S, now, 21 * 60 + 30);
+  assert.deepEqual(show(began).slice(0, 3), ['21:30-22:00 study', '22:00-22:20 break', '22:20-22:50 study']);
+  assert.ok(began.blocks.every((b) => b.end <= '23:30'));
+  // A later rebuild keeps that running block as it is (same block, so its timer carries on).
+  const later = rebuildPlan(began, three, S, now + 5);
+  assert.equal(later.blocks[0].id, began.blocks[0].id);
+  assert.equal(later.blocks[0].start, '21:30');
+  // Changing your mind (9:00 PM, then 9:30 PM): the untouched 9:00 PM plan doesn't stick.
+  const nine = rebuildPlan(base, three, { ...S, studyStartTime: '21:00' }, now, 21 * 60);
+  assert.equal(nine.blocks[0].start, '21:00');
+  const back = rebuildPlan(nine, three, S, now, 21 * 60 + 30);
+  assert.deepEqual(show(back).slice(0, 1), ['21:30-22:00 study']);
+  // …but a block you checked off stays put.
+  const doneNine = { ...nine, blocks: nine.blocks.map((b, i) => (i === 0 ? { ...b, done: true } : b)), locked: true };
+  const keepDone = rebuildPlan(doneNine, three, S, now, 21 * 60 + 30);
+  assert.deepEqual(keepDone.blocks[0], doneNine.blocks[0]);
+  // A start time that isn't past changes nothing about where the plan starts.
+  assert.deepEqual(show(rebuildPlan(base, three, S, now, now + 10)), show(rebuildPlan(base, three, S, now)));
+  console.log('scheduler: a start time set in the past plans from then (time already used)');
+}
+
 // ── "Add to plan": only the overload that fits before the end time is worth adding ──
 {
   const all = [cases[0][0], cases[1][0], cases[2][0], cases[3][0], cases[4][0]];
