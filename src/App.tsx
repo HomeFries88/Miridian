@@ -391,7 +391,7 @@ export function App() {
       </div>
       {/* Plan alerts + the pop-out timer run whatever page you're on. */}
       <PlanAlerts />
-      <Pets />
+      <Pets page={win} />
 
       {wipePhase && (
         <div className={`wipe ${wipePhase}`} aria-hidden>

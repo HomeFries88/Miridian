@@ -256,7 +256,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                           actions.setSettings(on ? { pets } : { pets, petsOn: true });
                         }}
                       >
-                        <span className="choice-pic pet-pic" aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, p.flies ? 'walk0' : 'sit') }} />
+                        <span className="choice-pic pet-pic" aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, { pose: p.flies ? 'walk' : 'sit' }) }} />
                         <span className="choice-name">{p.name}</span>
                         <span className="choice-hint">{p.hint}</span>
                       </button>
