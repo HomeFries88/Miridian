@@ -53,9 +53,11 @@ console.log('scheduler: example plan and overload (230) match');
 {
   const three = [cases[1][0], cases[2][0], cases[3][0]]; // 170 min of study, as above
   const show = (p: ReturnType<typeof generatePlan>) => p.blocks.map((b) => `${b.start}-${b.end} ${b.kind}`);
-  // Ends at 18:05 → the 17:50 block is cut to 15 min and the rest goes to "didn't fit".
+  // Ends at 18:05 → only 105 of the 170 min fit, and the rest goes to "didn't fit". What's
+  // cut is the work due latest (essay), not spanish, which is due today.
   const p1 = generatePlan(three, { ...DEFAULT_SETTINGS, studyEndTime: '18:05' }, today);
-  assert.deepEqual(show(p1).slice(-1), ['17:50-18:05 study']);
+  assert.deepEqual(show(p1).slice(-1), ['17:45-18:05 study']);
+  assert.deepEqual(p1.overload, [{ assignmentId: 'essay', minutes: 65 }]);
   assert.ok(p1.blocks.every((b) => b.end <= '18:05'));
   assert.equal(p1.overloadMinutes, 170 - (45 + 45 + 15));
   assert.equal(p1.windowCut, true);
@@ -73,6 +75,32 @@ console.log('scheduler: example plan and overload (230) match');
   // A window that fits everything changes nothing.
   assert.deepEqual(show(generatePlan(three, { ...DEFAULT_SETTINGS, studyEndTime: '22:00' }, today)), show(plan));
   console.log('scheduler: study window end time is respected, and plans never cross midnight');
+}
+
+// ── A short evening: every checked task due soon still gets its time ──
+{
+  // From 9:30 PM, study ends 11:30 PM, 30 m blocks + 20 m breaks: 80 min of study fit.
+  // Finals (3 h, due in 2 days) is worth more than the slides (30 m, due tomorrow), but
+  // the slides have no later day to catch up, so they keep their 30 m.
+  const S = { ...DEFAULT_SETTINGS, studyEndTime: '23:30', blockMinutes: 30, breakMinutes: 20 };
+  const finals = mk('finals', 'exam', 180, 2);
+  const slides = mk('slides', 'project', 30, 1);
+  const p = generatePlan([finals, slides], S, today, { nowMin: 21 * 60 + 30, picks: ['finals', 'slides'] });
+  const mins = (id: string) => p.blocks.flatMap((b) => b.segments).filter((x) => x.assignmentId === id).reduce((t, x) => t + x.minutes, 0);
+  assert.equal(mins('slides'), 30);
+  assert.equal(mins('finals'), 50);
+  assert.ok(p.blocks.every((b) => b.end <= '23:30'));
+  // Only the part of today's share that didn't fit is overload (finals: 90 − 50), not
+  // the extra you'd have got ahead on if there were time.
+  assert.deepEqual(p.overload, [{ assignmentId: 'finals', minutes: 40 }]);
+  assert.equal(p.windowCut, true);
+  // With a later end time both fit, and nothing is over.
+  const late = generatePlan([finals, slides], { ...S, studyEndTime: '23:59' }, today, { nowMin: 21 * 60 + 30, picks: ['finals', 'slides'] });
+  assert.equal(late.blocks.flatMap((b) => b.segments).filter((x) => x.assignmentId === 'slides').reduce((t, x) => t + x.minutes, 0), 30);
+  // Extra (pull-ahead) time that's cut at the end time isn't counted as overload.
+  const far = generatePlan([mk('far', 'project', 600, 10)], { ...S, studyEndTime: '23:59' }, today, { nowMin: 21 * 60 + 30, picks: ['far'] });
+  assert.equal(far.overloadMinutes, 0);
+  console.log('scheduler: when the window is short, the soonest-due shares keep their time');
 }
 
 // ── Rebuilding mid-day keeps what has started (the running block keeps going) ──

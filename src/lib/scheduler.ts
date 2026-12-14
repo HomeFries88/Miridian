@@ -84,11 +84,15 @@ export function allocate(assignments: Assignment[], settings: Settings, today: s
     .sort((x, y) => y.s.P - x.s.P || x.a.dueDate.localeCompare(y.a.dueDate));
 
   const alloc = new Map<string, number>();
+  const extraMap = new Map<string, number>(); // minutes pulled ahead beyond today's share
   const overload: PlanSegment[] = [];
   let used = 0;
 
-  // Required quotas
-  for (const { a, s, share, kept } of active) {
+  // Required quotas, soonest deadline first: when there isn't room for every task's share,
+  // the one due soonest keeps its time (the others have more days left to catch up).
+  const dueKey = (a: Assignment) => a.dueDate + (a.dueTime ?? '~');
+  const byDue = [...active].sort((x, y) => dueKey(x.a).localeCompare(dueKey(y.a)) || y.s.P - x.s.P);
+  for (const { a, s, share, kept } of byDue) {
     // Today's share, minus whatever of it the kept part of the plan already covers.
     const quota = Math.min(s.remaining, Math.max(share - kept, 0));
     if (quota <= 0) continue;
@@ -112,6 +116,7 @@ export function allocate(assignments: Assignment[], settings: Settings, today: s
     const extra = Math.min(rest, chosen ? rest : Math.max(settings.blockMinutes - pulledToday, 0), left);
     if (extra > 0 && (extra >= 15 || extra === rest)) {
       alloc.set(a.id, already + extra);
+      extraMap.set(a.id, extra);
       used += extra;
     }
   }
@@ -121,7 +126,16 @@ export function allocate(assignments: Assignment[], settings: Settings, today: s
     .filter(({ a }) => alloc.has(a.id))
     .map(({ a }) => ({ assignmentId: a.id, minutes: alloc.get(a.id)! }));
 
-  return { ordered, overload, overloadMinutes: overload.reduce((t, o) => t + o.minutes, 0) };
+  // The same work with today's shares first (soonest deadline first), then the extra:
+  // used when the study window can't hold it all, so what's cut is the extra, not a share.
+  const rescue: PlanSegment[] = [
+    ...byDue
+      .map(({ a }) => ({ assignmentId: a.id, minutes: (alloc.get(a.id) ?? 0) - (extraMap.get(a.id) ?? 0) }))
+      .filter((x) => x.minutes > 0),
+    ...active.filter(({ a }) => extraMap.has(a.id)).map(({ a }) => ({ assignmentId: a.id, minutes: extraMap.get(a.id)! })),
+  ];
+
+  return { ordered, rescue, extra: extraMap, overload, overloadMinutes: overload.reduce((t, o) => t + o.minutes, 0) };
 }
 
 /** Step 5: pack allocations into study blocks. */
@@ -252,21 +266,45 @@ export function generatePlan(
   opts: PlanOptions = {},
 ): DailyPlan {
   const budget = opts.budgetMinutes ?? settings.dailyStudyMinutes;
-  const { ordered, overload } = allocate(assignments, settings, today, budget, opts.picks, opts.today);
+  const { ordered, rescue, extra, overload } = allocate(assignments, settings, today, budget, opts.picks, opts.today);
   let start = hhmmToMin(settings.studyStartTime);
   if (opts.nowMin !== undefined && opts.nowMin > start) start = ceil15(opts.nowMin);
   if (opts.startAtMin !== undefined) start = Math.max(start, opts.startAtMin);
   const endMin = studyEndMin(settings);
   const events = busyToday(assignments, today).filter((e) => e.end > start);
-  const cut: PlanSegment[] = [];
-  const blocks = layout(chunk(ordered, settings.blockMinutes), settings, start, events, endMin, cut);
+  const sum = (xs: PlanSegment[]) => {
+    const m = new Map<string, number>();
+    for (const x of xs) m.set(x.assignmentId, (m.get(x.assignmentId) ?? 0) + x.minutes);
+    return m;
+  };
+  /** Lay pieces out in the study window; `lost` is the part of today's shares that didn't fit (cut extra isn't lost). */
+  const fit = (pieces: PlanSegment[]) => {
+    const cut: PlanSegment[] = [];
+    const blocks = layout(chunk(pieces, settings.blockMinutes), settings, start, events, endMin, cut);
+    const lost = [...sum(cut)]
+      .map(([assignmentId, m]) => ({ assignmentId, minutes: m - (extra.get(assignmentId) ?? 0) }))
+      .filter((x) => x.minutes > 0);
+    return { blocks, cut, lost };
+  };
+  let best = fit(ordered);
+  if (best.lost.length) {
+    // The window is too short for everyone's share today. Decide what stays by deadline
+    // (shares first, soonest due first), then lay that out in the usual order if it still fits.
+    const r = fit(rescue);
+    const left = sum(r.cut);
+    const keep = ordered
+      .map((x) => ({ ...x, minutes: x.minutes - (left.get(x.assignmentId) ?? 0) }))
+      .filter((x) => x.minutes > 0);
+    const again = fit(keep);
+    best = again.cut.length ? r : { ...again, lost: r.lost };
+  }
+  const { blocks } = best;
   // Study that didn't fit before the end time joins the "didn't fit today" list.
-  const all = new Map<string, number>();
-  for (const o of [...overload, ...cut]) all.set(o.assignmentId, (all.get(o.assignmentId) ?? 0) + o.minutes);
+  const all = sum([...overload, ...best.lost]);
   const merged = [...all].map(([assignmentId, minutes]) => ({ assignmentId, minutes }));
   const overloadMinutes = merged.reduce((t, o) => t + o.minutes, 0);
   const picks = opts.picks?.length ? opts.picks : undefined;
-  return { date: today, blocks, locked: false, overloadMinutes, overload: merged, windowCut: cut.length > 0, ...(picks && { picks }) };
+  return { date: today, blocks, locked: false, overloadMinutes, overload: merged, windowCut: best.lost.length > 0, ...(picks && { picks }) };
 }
 
 /**
