@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getState, useStore } from '../store';
 import { hhmmToMin, nowMinutes } from '../lib/dates';
 import { segDone } from '../lib/scheduler';
@@ -34,8 +34,7 @@ interface Pet {
   blinkAt: number;
   earAt: number;
   hop: number; // which hop of a bouncy mode we're on (they twirl between hops)
-  leaveAt: number; // switching windows: poof away at this time…
-  arriveAt: number; // …and pop in somewhere else at this time
+  arriveAt: number; // pop in (in a poof) at this time: on arrival, and after switching windows
   hidden: boolean;
   frame?: string;
   el?: HTMLDivElement | null;
@@ -130,7 +129,6 @@ export function Pets({ page }: { page: string }) {
         blinkAt: now + rand(1500, 4000),
         earAt: now + rand(3000, 8000),
         hop: 0,
-        leaveAt: 0,
         arriveAt: now + 250 + i * 140,
         hidden: true,
         bubbleUntil: 0,
@@ -161,15 +159,17 @@ export function Pets({ page }: { page: string }) {
     p.until = performance.now() + ms;
   };
 
-  // Switched windows → each pet poofs away and pops back in somewhere new, one after another.
-  useEffect(() => {
+  // Switched windows → the pets vanish along with the old window (before it's even painted),
+  // then pop into the new one somewhere new in a poof, one after another.
+  useLayoutEffect(() => {
     if (lastPage.current === page) return;
     lastPage.current = page;
     const now = performance.now();
     pets.current.forEach((p, i) => {
       if (p.hidden) return;
-      p.leaveAt = now + i * 110;
-      p.arriveAt = p.leaveAt + 190;
+      p.hidden = true;
+      if (p.el) p.el.style.opacity = '0';
+      p.arriveAt = now + 80 + i * 110;
     });
   }, [page]);
 
@@ -218,12 +218,7 @@ export function Pets({ page }: { page: string }) {
         const info = PETS.find((x) => x.id === p.kind)!;
         const flier = !!info.flies;
 
-        // ── Popping in and out (switching windows, or just arrived) ──
-        if (p.leaveAt && now >= p.leaveAt) {
-          p.leaveAt = 0;
-          poof(wrap.current, p.x, p.y);
-          p.hidden = true;
-        }
+        // ── Popping in (just arrived, or switched windows) ──
         if (p.arriveAt && now >= p.arriveAt) {
           p.arriveAt = 0;
           p.x = rand(bounds.left, maxX);
