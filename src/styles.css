@@ -933,3 +933,19 @@ html[data-density='compact'] input:not([type=checkbox]), html[data-density='comp
 
 /* Appearance: scanlines off */
 html[data-scanlines='off'] .app::after { display: none; }
+
+/* ── Pets: little pixel pets along the bottom of the screen ── */
+.pets { position: fixed; left: 0; right: 0; bottom: 0; height: 0; z-index: 45; pointer-events: none; }
+.pet { position: absolute; left: 0; bottom: 0; will-change: transform; }
+.pet-sprite { width: 100%; height: 100%; pointer-events: auto; cursor: pointer; }
+.pet-sprite svg, .pet-pic svg { display: block; width: 100%; height: 100%; }
+.pet-bubble {
+  position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); padding: 1px 6px;
+  font-size: 11px; white-space: nowrap; color: var(--white); background: var(--ink); border: 1px solid var(--sky);
+  opacity: 0; transition: opacity 0.2s; pointer-events: none;
+}
+.pet-bubble.on { opacity: 1; }
+.pet-heart { position: absolute; bottom: 60%; font-size: 14px; color: #ff6b8a; pointer-events: none; animation: pet-heart 1s ease-out forwards; }
+@keyframes pet-heart { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-30px); opacity: 0; } }
+.choice-pic.pet-pic { justify-content: center; padding: 3px; }
+.choice-pic.pet-pic svg { width: auto; }

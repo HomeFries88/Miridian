@@ -5,15 +5,17 @@ import { parseCode, toCode, toJSON } from '../lib/export';
 import { syncConfigured } from '../lib/sync';
 import { SyncSettings } from './SyncSettings';
 import { THEMES } from '../lib/themes';
+import { PETS, petSvg, type PetKind } from '../lib/petArt';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
 import { setPlanAlerts, setSwitchAlerts } from './FocusTimer';
 import type { Settings } from '../types';
 
-type Cat = 'appearance' | 'layout' | 'alerts' | 'matrix' | 'sync' | 'data' | 'keys';
+type Cat = 'appearance' | 'layout' | 'pets' | 'alerts' | 'matrix' | 'sync' | 'data' | 'keys';
 const CATS: { id: Cat; label: string }[] = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'layout', label: 'Layout' },
+  { id: 'pets', label: 'Pets' },
   { id: 'alerts', label: 'Alerts & reminders' },
   { id: 'matrix', label: 'Matrix' },
   { id: 'sync', label: 'Sync' },
@@ -221,6 +223,47 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 <button className="btn" onClick={() => window.dispatchEvent(new Event('eisen-layout-reset'))}>
                   Reset panel sizes
                 </button>
+              </fieldset>
+            </>
+          )}
+          {cat === 'pets' && (
+            <>
+              <fieldset>
+                <legend>Pets</legend>
+                <label className="toggle">
+                  <input type="checkbox" checked={!!settings.petsOn} onChange={(e) => actions.setSettings({ petsOn: e.target.checked })} /> Show pets
+                </label>
+                <p className="dim small">
+                  Little pets that stroll along the bottom of the screen. They nap during your plan's breaks, celebrate when you check off work, and say hi when you click them.
+                </p>
+              </fieldset>
+              <fieldset>
+                <legend>Who comes out</legend>
+                <div className="choice-grid">
+                  {PETS.map((p) => {
+                    const chosen: PetKind[] = settings.pets?.length ? settings.pets : ['cat'];
+                    const on = chosen.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={on}
+                        className={`choice-card ${on ? 'on' : ''}`}
+                        onClick={() => {
+                          if (on && chosen.length === 1) return; // keep at least one
+                          const pets = on ? chosen.filter((x) => x !== p.id) : [...chosen, p.id];
+                          // Picking a pet while they're hidden brings them out.
+                          actions.setSettings(on ? { pets } : { pets, petsOn: true });
+                        }}
+                      >
+                        <span className="choice-pic pet-pic" aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, p.flies ? 'walk0' : 'sit') }} />
+                        <span className="choice-name">{p.name}</span>
+                        <span className="choice-hint">{p.hint}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="dim small">Pick as many as you like. Your pick is saved with your other settings.</p>
               </fieldset>
             </>
           )}

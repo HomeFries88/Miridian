@@ -14,6 +14,7 @@ import { MatrixChart } from './components/MatrixChart';
 import { EditModal } from './components/EditModal';
 import { DailyPlan } from './components/DailyPlan';
 import { PlanAlerts } from './components/FocusTimer';
+import { Pets } from './components/Pets';
 import { CalendarView } from './components/CalendarView';
 import { FeedbackView } from './components/FeedbackView';
 import { HomeView, type Win } from './components/HomeView';
@@ -390,6 +391,7 @@ export function App() {
       </div>
       {/* Plan alerts + the pop-out timer run whatever page you're on. */}
       <PlanAlerts />
+      <Pets />
 
       {wipePhase && (
         <div className={`wipe ${wipePhase}`} aria-hidden>

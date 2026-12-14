@@ -44,6 +44,10 @@ export interface Settings {
   density?: 'comfortable' | 'compact';
   /** Appearance: the faint scanline effect over the screen (on unless set false). */
   scanlines?: boolean;
+  /** Pets: little pixel pets that stroll along the bottom of the screen (off unless set true). */
+  petsOn?: boolean;
+  /** Pets: which ones come out (defaults to the cat). */
+  pets?: ('cat' | 'dog' | 'fox' | 'dragon')[];
 }
 
 export interface PlanSegment {
