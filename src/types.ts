@@ -47,7 +47,7 @@ export interface Settings {
   /** Pets: little pixel pets that stroll along the bottom of the screen (off unless set true). */
   petsOn?: boolean;
   /** Pets: which ones come out (defaults to the cat). */
-  pets?: ('cat' | 'dog' | 'fox' | 'dragon')[];
+  pets?: import('./lib/petArt').PetKind[];
 }
 
 export interface PlanSegment {

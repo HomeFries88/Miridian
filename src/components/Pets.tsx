@@ -2,40 +2,68 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getState, useStore } from '../store';
 import { hhmmToMin, nowMinutes } from '../lib/dates';
 import { segDone } from '../lib/scheduler';
-import { ART_H, ART_W, PETS, POOF_COUNT, petSvg, poofSvg, poseKey, type PetKind, type Pose } from '../lib/petArt';
+import { ART_H, ART_W, PETS, POOF_COUNT, headTop, petSvg, poofSvg, poseKey, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
 /*
- * Little pixel pets that stroll along the bottom of the screen. They wander, sit, play,
- * get the zoomies and nap on their own; they also sleep through your plan's breaks,
- * celebrate when you check off work, say hi when you click them, and pop into each
- * window you switch to in a puff of cloud. One animation loop moves them, writing
- * straight to the DOM (no React render per frame).
+ * Little pixel creatures that live along the bottom of the screen. Each gets around its own
+ * way (walking, hopping, waddling or flying) and they form a little ecosystem:
+ *  - they notice each other: say hi when they meet, sometimes play tag, wander over to sit
+ *    by a friend (everyone likes the capybara), and the bird perches on friends' heads;
+ *  - they keep to the clock: the owl and the kitsune come out at night and sleep by day,
+ *    day creatures doze at night, the bird sings in the morning, the kitsune glows after dark;
+ *  - they gather into a pile to nap through your plan's breaks, celebrate when you check off
+ *    work, say hi when you click them, and pop into each window you switch to in a poof.
+ * One animation loop moves them, writing straight to the DOM (no React render per frame).
  */
 
 const SCALE = 2;
 const W = ART_W * SCALE;
 const H = ART_H * SCALE;
 const DEFAULT_PETS: PetKind[] = ['cat'];
+/** Where the perched bird's feet are, from the left of its sprite. */
+const BIRD_FEET = 16.5 * SCALE;
 
-type Mode = 'walk' | 'idle' | 'sleep' | 'happy' | 'greet' | 'play' | 'zoom' | 'spawn';
+type Mode =
+  | 'walk'
+  | 'idle'
+  | 'sleep'
+  | 'happy'
+  | 'greet'
+  | 'play'
+  | 'zoom'
+  | 'spawn'
+  | 'chase' // playing tag: running after its friend
+  | 'flee' // …and the one being chased
+  | 'visit' // going over to sit by a friend
+  | 'perch' // the bird, on a friend's head
+  | 'gather'; // heading to the nap pile on a break
 interface Pet {
   kind: PetKind;
-  seed: number; // so the pets don't all blink and wag in step
+  info: PetInfo;
+  seed: number; // so they don't all blink and wag in step
   x: number;
   y: number; // height above the ground, px
   dir: 1 | -1;
   mode: Mode;
   until: number; // ms (performance.now) when this mode ends
   t: number; // seconds in this mode
-  dist: number; // px walked (drives the steps)
-  alt: number; // dragon: the height it's flying at
+  dist: number; // px travelled (drives the steps)
+  alt: number; // fliers: the height they cruise at
+  phase: number; // hoppers: where they are in a hop
   napOnBreak: boolean; // asleep because the plan is on a break
   blinkAt: number;
   earAt: number;
+  snapUntil: number; // frog: tongue out
   hop: number; // which hop of a bouncy mode we're on (they twirl between hops)
   arriveAt: number; // pop in (in a poof) at this time: on arrival, and after switching windows
   hidden: boolean;
+  target?: Pet; // who it's with: chasing, fleeing, visiting, perched on, or just said hi to
+  lead: boolean; // started the hello (decides what they do next)
+  then: 'tag' | 'sit';
+  goal: number; // gather: where in the pile it's heading
+  socialAt: number; // won't start another hello before this
+  pose: Pose['pose'];
   frame?: string;
   el?: HTMLDivElement | null;
   sprite?: HTMLDivElement | null;
@@ -49,6 +77,17 @@ const CHEERS = ['nice!', 'yay!', 'great job!', 'woo!', 'you did it!', '★'];
 const EMOTES = ['♪', '♥', '✦', '♪♪', '~', ':3'];
 const HELLOS = ['hi!', '♪', '*poof*', 'ta-da!'];
 const TAIL = [0, 1, 2, 1];
+const RUNNING: Mode[] = ['zoom', 'chase', 'flee'];
+
+// ── The clock ──
+const isNight = (h: number) => h >= 19 || h < 6;
+const isMorning = (h: number) => h >= 6 && h < 10;
+/** Should this creature be dozing at this hour? */
+function drowsy(info: PetInfo, h: number): boolean {
+  if (info.awake === 'night') return h >= 8 && h < 18;
+  if (info.awake === 'day') return h >= 22 || h < 6;
+  return h >= 23 || h < 5;
+}
 
 /** How much work is checked off: finished assignments + ticked tasks in today's plan. */
 function doneCount(s: AppState): number {
@@ -93,6 +132,14 @@ function popScale(t: number): number {
   return 1;
 }
 
+/** Where the bird stands when perched on `host`'s head (its sprite's left edge and height). */
+function perchSpot(host: Pet): { x: number; y: number } {
+  const pose = host.pose === 'jump' ? 'walk' : host.pose;
+  const t = headTop(host.kind, pose, SCALE);
+  const hx = host.dir === 1 ? t.x : W - t.x;
+  return { x: host.x + hx - BIRD_FEET, y: host.y + t.y };
+}
+
 export function Pets({ page }: { page: string }) {
   const on = useStore((s) => !!s.settings.petsOn);
   const kindsKey = useStore((s) => (s.settings.pets?.length ? s.settings.pets : DEFAULT_PETS).join(','));
@@ -116,24 +163,34 @@ export function Pets({ page }: { page: string }) {
       const info = PETS.find((p) => p.id === kind)!;
       return {
         kind,
+        info,
         seed: Math.random() * 10000,
         x: 0,
-        y: info.flies ? 30 : 0,
+        y: 0,
         dir: Math.random() < 0.5 ? 1 : -1,
         mode: 'idle',
         until: 0,
         t: 0,
         dist: 0,
         alt: rand(20, 48),
+        phase: 0.7,
         napOnBreak: false,
         blinkAt: now + rand(1500, 4000),
         earAt: now + rand(3000, 8000),
+        snapUntil: 0,
         hop: 0,
         arriveAt: now + 250 + i * 140,
         hidden: true,
+        lead: false,
+        then: 'sit',
+        goal: 0,
+        socialAt: now + rand(4000, 9000),
+        pose: 'sit',
         bubbleUntil: 0,
       } satisfies Pet;
     });
+    // Anyone left pointing at a creature that just left forgets about it.
+    for (const p of pets.current) if (p.target && !pets.current.includes(p.target)) p.target = undefined;
   }
 
   const say = (p: Pet, text: string, ms = 1600) => {
@@ -152,11 +209,13 @@ export function Pets({ page }: { page: string }) {
     p.el.appendChild(h);
     setTimeout(() => h.remove(), 1400);
   };
-  const start = (p: Pet, mode: Mode, ms: number) => {
+  const start = (p: Pet, mode: Mode, ms: number, target?: Pet) => {
     p.mode = mode;
     p.t = 0;
     p.hop = 0;
     p.until = performance.now() + ms;
+    p.target = target;
+    p.lead = false;
   };
 
   // Switched windows → the pets vanish along with the old window (before it's even painted),
@@ -180,7 +239,7 @@ export function Pets({ page }: { page: string }) {
     if (gained <= 0 || gained > 3 || performance.now() - mountedAt.current < 3000) return;
     for (const p of pets.current) {
       if (p.hidden) continue;
-      if (p.mode === 'sleep' && p.napOnBreak) {
+      if (p.napOnBreak) {
         say(p, 'zz… nice', 1800);
         continue; // on a break: a sleepy thumbs-up, then back to the nap
       }
@@ -200,29 +259,55 @@ export function Pets({ page }: { page: string }) {
     let last = performance.now();
     let bounds = { left: 0, right: window.innerWidth };
     let breakNow = false;
+    let hour = new Date().getHours();
     let checkAt = 0;
+    let pile: { host: Pet | null; spots: Map<Pet, number>; x: number } | null = null;
 
     const step = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
+      const all = pets.current;
       if (now >= checkAt) {
-        // Once a second: where the pets may roam (beside a sidebar, not under it), and whether it's a break.
+        // Once a second: where they may roam (beside a sidebar, not under it), the hour, and whether it's a break.
         checkAt = now + 1000;
         const r = document.querySelector('.app-body')?.getBoundingClientRect();
         bounds = r && r.width > W ? { left: r.left, right: r.right } : { left: 0, right: window.innerWidth };
         breakNow = onBreak();
+        hour = new Date().getHours();
+        if (!breakNow) pile = null;
       }
       const maxX = Math.max(bounds.right - W, bounds.left);
+      const clampX = (x: number) => Math.min(Math.max(x, bounds.left), maxX);
+      const seen = all.filter((p) => !p.hidden && !p.arriveAt);
+      const night = isNight(hour);
 
-      for (const p of pets.current) {
-        const info = PETS.find((x) => x.id === p.kind)!;
-        const flier = !!info.flies;
+      /** Break time: everyone heads for one spot (the capybara, if it's out) to nap in a pile. */
+      const makePile = () => {
+        const ground = seen.filter((p) => p.info.move !== 'fly').sort((a, b) => a.x - b.x);
+        const host = ground.find((p) => p.kind === 'capybara') ?? ground[Math.floor(ground.length / 2)] ?? null;
+        const x = host ? host.x : (bounds.left + maxX) / 2;
+        const spots = new Map<Pet, number>();
+        let k = 1;
+        for (const p of seen) {
+          if (p === host) spots.set(p, x);
+          else if (!(p.kind === 'bird' && host)) {
+            spots.set(p, clampX(x + Math.ceil(k / 2) * W * 0.55 * (k % 2 ? 1 : -1)));
+            k++;
+          }
+        }
+        return { host, spots, x };
+      };
+
+      for (const p of all) {
+        const info = p.info;
+        const fly = info.move === 'fly';
 
         // ── Popping in (just arrived, or switched windows) ──
         if (p.arriveAt && now >= p.arriveAt) {
           p.arriveAt = 0;
           p.x = rand(bounds.left, maxX);
-          p.y = flier ? p.alt : 0;
+          const landed = fly && info.lands && drowsy(info, hour);
+          p.y = fly && !landed ? p.alt : 0;
           p.dir = Math.random() < 0.5 ? 1 : -1;
           poof(wrap.current, p.x, p.y);
           p.hidden = false;
@@ -237,68 +322,213 @@ export function Pets({ page }: { page: string }) {
         if (p.el) p.el.style.opacity = '';
 
         p.t += dt;
-        // The plan's breaks are nap time; they wake up when it's over.
-        if (breakNow && !['sleep', 'greet', 'happy', 'spawn'].includes(p.mode)) {
-          p.mode = 'sleep';
-          p.napOnBreak = true;
-          p.t = 0;
-        } else if (!breakNow && p.napOnBreak && p.mode === 'sleep') {
+        const sleepy = drowsy(info, hour);
+        const others = seen.filter((q) => q !== p);
+        const friends = others.filter((q) => q.info.move !== 'fly' && !RUNNING.includes(q.mode));
+
+        // ── The plan's breaks: gather into a pile and nap; wake up when it's over ──
+        if (breakNow && !p.napOnBreak && !['greet', 'happy', 'spawn', 'gather'].includes(p.mode)) {
+          pile ??= makePile();
+          if (p.kind === 'bird' && pile.host && !pile.host.hidden) {
+            start(p, 'perch', 3_600_000, pile.host); // the bird naps on the host's head
+            p.napOnBreak = true;
+          } else {
+            start(p, 'gather', 60_000);
+            p.goal = pile.spots.get(p) ?? clampX(pile.x + rand(-W, W));
+          }
+        } else if (!breakNow && p.napOnBreak) {
           p.napOnBreak = false;
-          start(p, 'play', 1100);
+          start(p, fly ? 'walk' : 'play', 1100);
           say(p, '!', 900);
         }
 
+        // Lost the friend it was with (switched away, or taken out of the line-up)?
+        if (p.target && (p.target.hidden || !all.includes(p.target)) && ['chase', 'flee', 'visit', 'perch'].includes(p.mode)) {
+          p.napOnBreak = false;
+          start(p, 'walk', rand(2000, 4000));
+        }
+        // The bird hops off a friend who starts running about.
+        if (p.mode === 'perch' && !p.napOnBreak && p.target && [...RUNNING, 'happy', 'play'].includes(p.target.mode)) {
+          start(p, 'walk', rand(2500, 4000));
+          p.alt = rand(24, 52);
+          say(p, '!', 700);
+        }
+
         // ── What to do next ──
-        if (!(p.mode === 'sleep' && p.napOnBreak) && now >= p.until) {
+        if (!p.napOnBreak && now >= p.until) {
           const r = Math.random();
-          if (p.mode === 'walk' || p.mode === 'zoom') {
-            if (r < 0.42) start(p, 'idle', rand(2200, 5500));
-            else if (r < 0.54 && !still) start(p, 'play', 1300);
-            else if (r < 0.64 && !still) start(p, 'zoom', rand(1400, 2300));
-            else if (r < 0.69) start(p, 'sleep', rand(5000, 9000)); // a short nap
+          const q = p.target;
+          if (p.mode === 'greet' && q && p.lead) {
+            // Finished saying hi: a game of tag, or sit together a while.
+            if (p.then === 'tag' && !still && !q.hidden) {
+              start(p, 'chase', rand(2600, 4200), q);
+              start(q, 'flee', p.until - now + 400, p);
+            } else {
+              start(p, 'idle', rand(3000, 6000), q);
+              if (q.mode === 'greet') start(q, 'idle', rand(3000, 6000), p);
+            }
+          } else if (sleepy && (p.mode === 'sleep' ? r < 0.65 : r < 0.45)) {
+            start(p, 'sleep', rand(10_000, 24_000)); // past its bedtime (or not up yet): dozes a lot
+          } else if (fly) {
+            if (info.lands && info.id === 'bird' && r < 0.3 && friends.length) start(p, 'perch', rand(7000, 14_000), pick(friends));
+            else if (info.lands && r < 0.55) start(p, 'idle', rand(3000, 7000)); // lands and sits a while
             else {
+              start(p, still ? 'idle' : 'walk', rand(3000, 7000));
+              if (Math.random() < 0.5) p.dir = p.dir === 1 ? -1 : 1;
+              p.alt = rand(16, 52);
+            }
+          } else if (['walk', 'zoom', 'visit', 'chase', 'flee'].includes(p.mode)) {
+            if (r < 0.36) start(p, 'idle', rand(2200, 5500));
+            else if (r < 0.46 && !still) start(p, 'play', 1300);
+            else if (r < 0.55 && !still) start(p, 'zoom', rand(1400, 2300));
+            else if (r < 0.6) start(p, 'sleep', rand(5000, 9000)); // a short nap
+            else if (r < 0.74 && friends.length) {
+              // Wander over to sit by a friend; the capybara is everyone's favourite.
+              const capy = friends.find((f) => f.kind === 'capybara');
+              start(p, 'visit', 9000, capy && Math.random() < 0.6 ? capy : pick(friends));
+            } else {
               start(p, 'walk', rand(3000, 7000));
               if (Math.random() < 0.4) p.dir = p.dir === 1 ? -1 : 1;
             }
           } else {
             start(p, still ? 'idle' : 'walk', rand(3000, 7000));
             if (Math.random() < 0.5) p.dir = p.dir === 1 ? -1 : 1;
-            if (flier) p.alt = rand(16, 52);
           }
         }
-        // Sitting around: now and then a little ♪, a look the other way, or a happy wiggle.
+
+        // ── Sitting around ──
         if (p.mode === 'idle' && !still) {
-          if (Math.random() < dt * 0.12) say(p, pick(EMOTES), 1200);
-          if (Math.random() < dt * 0.08) p.dir = p.dir === 1 ? -1 : 1;
-          if (Math.random() < dt * 0.05) start(p, 'play', 1100);
+          if (Math.random() < dt * 0.12) {
+            const emote =
+              p.kind === 'owl' && night
+                ? pick(['hoo', 'hoo hoo'])
+                : p.kind === 'bird' && isMorning(hour)
+                  ? pick(['♪ tweet', '♪♪', 'tweet!'])
+                  : p.kind === 'kitsune' && night
+                    ? pick(['✦', '~', 'kon'])
+                    : p.kind === 'capybara'
+                      ? pick(['…', '♨', '~'])
+                      : p.target
+                        ? '♥'
+                        : pick(EMOTES);
+            say(p, emote, 1200);
+          }
+          if (!p.target && Math.random() < dt * 0.08) p.dir = p.dir === 1 ? -1 : 1; // a look the other way
+          if (!fly && Math.random() < dt * 0.05) start(p, 'play', 1100, p.target); // a happy wiggle
+          if (p.kind === 'frog' && Math.random() < dt * 0.12) {
+            p.snapUntil = now + 320; // a fly!
+            if (Math.random() < 0.4) say(p, '*snap*', 900);
+          }
+        }
+
+        // ── Meeting a friend: they turn to each other and say hi ──
+        if (!fly && !still && (p.mode === 'walk' || p.mode === 'idle') && now >= p.socialAt) {
+          const q = others.find(
+            (o) => o.info.move !== 'fly' && (o.mode === 'walk' || o.mode === 'idle') && now >= o.socialAt && Math.abs(o.x - p.x) < W * 0.8,
+          );
+          if (q) {
+            start(p, 'greet', 1500, q);
+            start(q, 'greet', 1500, p);
+            p.lead = true;
+            p.then = Math.random() < 0.4 ? 'tag' : 'sit';
+            p.dir = q.x >= p.x ? 1 : -1;
+            q.dir = p.dir === 1 ? -1 : 1;
+            p.socialAt = now + rand(20_000, 40_000);
+            q.socialAt = now + rand(20_000, 40_000);
+            say(p, info.sound, 1300);
+            float(p, 'pet-heart', '♥');
+            float(q, 'pet-heart', '♥');
+          }
         }
 
         // ── Move ──
-        const moving = p.mode === 'walk' || p.mode === 'zoom' || (flier && p.mode === 'happy');
+        const mult = { zoom: 2.6, chase: 2.2, flee: 2.3, gather: 1.3 }[p.mode as string] ?? (fly && p.mode === 'happy' ? 1.6 : 1);
+        let moving = ['walk', 'zoom', 'chase', 'flee', 'visit', 'gather'].includes(p.mode) || (fly && p.mode === 'happy');
+        let goal: number | null = null;
+        if (p.mode === 'visit' && p.target) goal = clampX(p.target.x + (p.x < p.target.x ? -W * 0.7 : W * 0.7));
+        if (p.mode === 'gather') goal = p.goal;
+        if (p.mode === 'chase' && p.target) goal = p.target.x;
+        if (goal !== null) {
+          const dx = goal - p.x;
+          if (Math.abs(dx) < 3) {
+            moving = false;
+            if (p.mode === 'visit' && p.target) {
+              const q = p.target;
+              start(p, 'idle', rand(4000, 8000), q);
+              p.dir = q.x >= p.x ? 1 : -1;
+              if (Math.random() < 0.5) float(p, 'pet-heart', '♥');
+            } else if (p.mode === 'gather' && (!fly || p.y < 3)) {
+              p.mode = 'sleep';
+              p.napOnBreak = true;
+              p.t = 0;
+            }
+          } else p.dir = dx > 0 ? 1 : -1;
+        }
+        if (p.mode === 'flee' && p.target) p.dir = p.x < p.target.x ? -1 : 1;
+        // Tag! (Caught.)
+        if (p.mode === 'chase' && p.target && p.t > 0.6 && Math.abs(p.target.x - p.x) < W * 0.35) {
+          const q = p.target;
+          start(p, 'play', 1100, q);
+          start(q, 'play', 1100, p);
+          say(p, 'tag!', 1100);
+          say(q, pick(['hehe', 'eep!', '♪']), 1100);
+        }
+
+        let hopH = 0;
         if (moving && !still) {
-          const v = info.speed * (p.mode === 'zoom' ? 2.6 : p.mode === 'happy' ? 1.6 : 1);
+          let v = info.speed * mult;
+          if (info.move === 'hop') {
+            // Hops: in the air 60% of the time, a little pause on the ground between.
+            p.phase += dt * (mult > 1.5 ? 2.3 : 1.5);
+            const f = p.phase % 1;
+            hopH = f < 0.6 ? Math.sin((Math.PI * f) / 0.6) : 0;
+            v = f < 0.6 ? v / 0.6 : 0;
+          }
           p.x += p.dir * v * dt;
           p.dist += v * dt;
           if (p.x <= bounds.left) (p.x = bounds.left), (p.dir = 1);
           if (p.x >= maxX) (p.x = maxX), (p.dir = -1);
-        }
-        p.x = Math.min(Math.max(p.x, bounds.left), maxX);
+        } else if (info.move === 'hop') p.phase = 0.7;
+        p.x = clampX(p.x);
 
         // ── Height, squash & stretch, tilt ──
         let bob = 0;
         let sx = 1;
         let sy = 1;
         let rot = 0;
+        let perched = false;
         const bouncy = p.mode === 'happy' || p.mode === 'play' || p.mode === 'greet';
-        if (flier) {
-          const target = p.mode === 'sleep' ? 0 : p.mode === 'happy' ? p.alt + 22 : p.mode === 'play' ? p.alt + 10 : p.alt;
+        if (fly && p.mode === 'perch' && p.target) {
+          // Flutter over to the friend's head, then ride along.
+          const spot = perchSpot(p.target);
+          const dx = spot.x - p.x;
+          const dy = spot.y - p.y;
+          if (Math.hypot(dx, dy) < 3) {
+            p.x = spot.x;
+            p.y = spot.y;
+            p.dir = p.target.dir;
+            perched = true;
+          } else {
+            const k = Math.min(dt * 3, 1);
+            p.x += dx * k + Math.sign(dx) * Math.min(Math.abs(dx), 30 * dt);
+            p.y += dy * k;
+            p.dir = dx >= 0 ? 1 : -1;
+            if (!still) bob = Math.sin((now + p.seed) / 200) * 2;
+          }
+        } else if (fly) {
+          const landing = p.mode === 'sleep' || (info.lands && p.mode === 'idle') || (p.mode === 'gather' && Math.abs(p.goal - p.x) < 24);
+          const target = landing ? 0 : p.mode === 'happy' ? p.alt + 22 : p.mode === 'play' ? p.alt + 10 : p.alt;
           p.y += (target - p.y) * Math.min(dt * 2.5, 1);
-          if (p.mode !== 'sleep' && !still) bob = Math.sin((now + p.seed) / 260) * 3;
+          if (p.y > 3 && !still) bob = Math.sin((now + p.seed) / 260) * 3;
           if (p.mode === 'happy' && !still) {
             // A loop-the-loop.
             const u = Math.min(Math.max((p.t - 0.2) / 0.9, 0), 1);
             rot = -360 * (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
-          } else if (p.mode === 'zoom' || p.mode === 'walk') rot = -6; // leans into the flight
+          } else if (moving && p.y > 3 && p.kind === 'dragon') rot = -6; // leans into the flight
+        } else if (info.move === 'hop' && moving && !still) {
+          p.y = hopH * (p.kind === 'frog' ? 20 : 13) * (mult > 1.5 ? 1.3 : 1);
+          if (hopH === 0 || hopH < 0.12) (sx = 1.12), (sy = 0.88); // crouched / landing
+          else (sx = 0.95), (sy = 1.06);
         } else if (bouncy && !still) {
           const rate = p.mode === 'happy' ? 2.4 : p.mode === 'play' ? 2 : 1.6;
           const height = p.mode === 'happy' ? 18 : p.mode === 'play' ? 10 : 6;
@@ -315,12 +545,12 @@ export function Pets({ page }: { page: string }) {
             if (h < 0.14) (sx = 1.14), (sy = 0.86); // squash on landing
             else (sx = 0.95), (sy = 1.07); // stretch in the air
           }
-        } else if (p.mode === 'zoom' && !still) {
+        } else if (RUNNING.includes(p.mode) && info.move === 'walk' && !still) {
           p.y = Math.abs(Math.sin(p.dist / 9)) * 5; // bounding along
         } else {
           p.y = 0;
         }
-        if (!still && (p.mode === 'idle' || p.mode === 'sleep' || p.mode === 'spawn')) {
+        if (!still && ['idle', 'sleep', 'spawn'].includes(p.mode)) {
           // Breathing.
           const b = Math.sin((now + p.seed) / (p.mode === 'sleep' ? 520 : 360));
           sy *= 1 + b * (p.mode === 'sleep' ? 0.045 : 0.025);
@@ -331,49 +561,69 @@ export function Pets({ page }: { page: string }) {
           sx *= k;
           sy *= k;
         }
+        // After dark the kitsune drifts a little above the ground.
+        const glowing = p.kind === 'kitsune' && night && p.mode !== 'sleep';
+        const lift = glowing && !still ? 4 + Math.sin((now + p.seed) / 420) * 2 : 0;
 
         // ── Which pose ──
-        const happyFace = ['happy', 'play', 'zoom', 'greet', 'spawn'].includes(p.mode);
+        const happyFace = ['happy', 'play', 'zoom', 'greet', 'spawn', 'chase', 'flee'].includes(p.mode);
         if (now >= p.blinkAt + 130) p.blinkAt = now + (Math.random() < 0.2 ? 220 : rand(1800, 5000)); // sometimes a double blink
         const blinking = now >= p.blinkAt && now < p.blinkAt + 130;
         if (now >= p.earAt + 180) p.earAt = now + rand(3000, 8000);
         const tailPeriod = happyFace ? 110 : p.mode === 'walk' ? 260 : 430;
         const tail = TAIL[Math.floor((now + p.seed) / tailPeriod) % 4];
         const eyes: Pose['eyes'] = happyFace ? 'happy' : blinking ? 'blink' : 'open';
+        const ear = !happyFace && now >= p.earAt;
+        const fire =
+          p.kind === 'frog'
+            ? now < p.snapUntil
+            : p.kind === 'kitsune'
+              ? glowing || p.mode === 'happy'
+              : p.mode === 'happy' && p.t > 1.15 && p.t < 2 && Math.floor(p.t * 8) % 2 === 0;
         let pose: Pose;
-        if (p.mode === 'sleep' && (!flier || p.y < 3)) pose = { pose: 'sleep' };
-        else if (flier) {
+        if (fly) {
           const flap = p.mode === 'zoom' || p.mode === 'happy' ? 75 : p.mode === 'walk' ? 115 : 165;
-          pose = {
-            pose: 'walk',
-            step: Math.floor((now + p.seed) / flap) % 4,
-            tail: TAIL[Math.floor((now + p.seed) / 380) % 4],
-            eyes,
-            mouth: happyFace,
-            ear: now >= p.earAt,
-            fire: p.mode === 'happy' && p.t > 1.15 && p.t < 2 && Math.floor(p.t * 8) % 2 === 0,
-          };
-        } else if (p.mode === 'walk' || p.mode === 'zoom') {
+          if (perched) pose = p.napOnBreak ? { pose: 'sleep' } : { pose: 'sit', tail, eyes, ear, mouth: happyFace };
+          else if ((p.mode === 'sleep' || p.mode === 'gather') && p.y < 3) pose = { pose: 'sleep' };
+          else if (info.lands && p.y < 3 && !moving) pose = { pose: bouncy && p.y > 1 ? 'jump' : 'sit', tail, eyes, ear, mouth: happyFace };
+          else
+            pose = {
+              pose: 'walk',
+              step: Math.floor((now + p.seed) / flap) % 4,
+              tail: TAIL[Math.floor((now + p.seed) / 380) % 4],
+              eyes,
+              mouth: happyFace,
+              ear,
+              fire,
+            };
+        } else if (p.mode === 'sleep') pose = { pose: 'sleep', fire };
+        else if (info.move === 'hop' && (moving || bouncy))
+          pose = { pose: p.y > 2 ? 'jump' : 'sit', tail, eyes, mouth: happyFace, fire };
+        else if (info.move === 'waddle' && RUNNING.includes(p.mode)) pose = { pose: 'slide', eyes, mouth: true };
+        else if (moving) {
           const s = Math.floor(p.dist / 6) % 4;
           if (!still && (s === 1 || s === 3)) bob = SCALE; // a little bounce in every step
-          pose = { pose: 'walk', step: s, tail, eyes, mouth: p.mode === 'zoom' };
-        } else if (bouncy && p.y > 3) pose = { pose: 'jump', tail, eyes, mouth: true };
-        else pose = { pose: 'sit', tail, eyes, mouth: happyFace, ear: !happyFace && now >= p.earAt };
+          if (info.move === 'waddle' && !still) rot = s === 1 ? 7 : s === 3 ? -7 : 0; // side to side
+          pose = { pose: 'walk', step: s, tail, eyes, mouth: RUNNING.includes(p.mode), fire };
+        } else if (bouncy && p.y > 3) pose = { pose: 'jump', tail, eyes, mouth: true, fire };
+        else pose = { pose: 'sit', tail, eyes, mouth: happyFace, ear, fire };
+        p.pose = pose.pose;
 
-        if (p.el) p.el.style.transform = `translate(${Math.round(p.x)}px, ${-Math.round(p.y + bob)}px)`;
+        if (p.el) p.el.style.transform = `translate(${Math.round(p.x)}px, ${-Math.round(p.y + bob + lift)}px)`;
         if (p.sprite) {
           const key = poseKey(pose);
           if (key !== p.frame) {
             p.sprite.innerHTML = petSvg(p.kind, pose);
             p.frame = key;
           }
-          p.sprite.style.transformOrigin = flier ? '50% 50%' : '50% 100%';
+          p.sprite.style.transformOrigin = fly && !perched && p.y > 3 ? '50% 50%' : '50% 100%';
           p.sprite.style.transform = `scale(${(p.dir * sx).toFixed(3)}, ${sy.toFixed(3)})${rot ? ` rotate(${(p.dir * rot).toFixed(1)}deg)` : ''}`;
         }
+        if (p.el) p.el.classList.toggle('glow', glowing);
         if (p.bubble) {
-          const sleepy = p.mode === 'sleep' && pose.pose === 'sleep';
+          const sleepyNow = pose.pose === 'sleep';
           if (now < p.bubbleUntil) p.bubble.classList.add('on');
-          else if (sleepy) {
+          else if (sleepyNow) {
             p.bubble.textContent = ['z', 'z Z', 'z Z z'][Math.floor((now + p.seed) / 700) % 3];
             p.bubble.classList.add('on');
           } else p.bubble.classList.remove('on');
@@ -388,28 +638,30 @@ export function Pets({ page }: { page: string }) {
   if (!kinds.length) return null;
   return (
     <div className="pets no-print" aria-hidden ref={wrap}>
-      {pets.current.map((p) => {
-        const info = PETS.find((x) => x.id === p.kind)!;
-        return (
-          <div key={p.kind} className="pet" ref={(el) => void (p.el = el)} style={{ width: W, height: H, opacity: 0 }}>
-            <span className="pet-bubble" ref={(el) => void (p.bubble = el)} />
-            <div
-              className="pet-sprite"
-              ref={(el) => void (p.sprite = el)}
-              title={`${info.name} — click to say hi`}
-              onClick={() => {
-                if (p.mode === 'sleep' && p.napOnBreak) {
-                  say(p, 'zz… 5 more min', 1600);
-                  return;
-                }
-                start(p, 'greet', 1700);
-                say(p, info.sound);
+      {pets.current.map((p) => (
+        <div key={p.kind} className="pet" ref={(el) => void (p.el = el)} style={{ width: W, height: H, opacity: 0 }}>
+          <span className="pet-bubble" ref={(el) => void (p.bubble = el)} />
+          <div
+            className="pet-sprite"
+            ref={(el) => void (p.sprite = el)}
+            title={`${p.info.name} — click to say hi`}
+            onClick={() => {
+              if (p.napOnBreak) {
+                say(p, 'zz… 5 more min', 1600);
+                return;
+              }
+              if (p.mode === 'perch') {
+                say(p, p.info.sound); // stays put on its friend's head
                 float(p, 'pet-heart', '♥');
-              }}
-            />
-          </div>
-        );
-      })}
+                return;
+              }
+              start(p, 'greet', 1700);
+              say(p, p.mode === 'sleep' && p.info.awake === 'night' ? `${p.info.sound}?` : p.info.sound);
+              float(p, 'pet-heart', '♥');
+            }}
+          />
+        </div>
+      ))}
     </div>
   );
 }

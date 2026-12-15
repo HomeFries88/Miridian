@@ -234,7 +234,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                   <input type="checkbox" checked={!!settings.petsOn} onChange={(e) => actions.setSettings({ petsOn: e.target.checked })} /> Show pets
                 </label>
                 <p className="dim small">
-                  Little pets that stroll along the bottom of the screen. They nap during your plan's breaks, celebrate when you check off work, and say hi when you click them.
+                  Little creatures that live along the bottom of the screen. They say hi when they meet, play tag, sit by their friends and keep to the clock: night owls come out after dark. They pile up to nap through your plan's breaks, celebrate when you check off work, and say hi when you click them.
                 </p>
               </fieldset>
               <fieldset>
@@ -256,7 +256,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                           actions.setSettings(on ? { pets } : { pets, petsOn: true });
                         }}
                       >
-                        <span className="choice-pic pet-pic" aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, { pose: p.flies ? 'walk' : 'sit' }) }} />
+                        <span className="choice-pic pet-pic" aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, { pose: p.move === 'fly' && !p.lands ? 'walk' : 'sit' }) }} />
                         <span className="choice-name">{p.name}</span>
                         <span className="choice-hint">{p.hint}</span>
                       </button>

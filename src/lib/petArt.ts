@@ -5,10 +5,23 @@
 // open / blinking / happy (^ ^), an ear twitch, a happy open mouth — so the pets get
 // many more frames than a fixed walk cycle. Each combination is drawn once and cached.
 
-export type PetKind = 'cat' | 'dog' | 'fox' | 'dragon';
+export type PetKind =
+  | 'cat'
+  | 'dog'
+  | 'fox'
+  | 'dragon'
+  | 'redpanda'
+  | 'bunny'
+  | 'capybara'
+  | 'frog'
+  | 'kitsune'
+  | 'bird'
+  | 'owl'
+  | 'penguin';
 
 export interface Pose {
-  pose: 'walk' | 'sit' | 'sleep' | 'jump';
+  /** slide: the penguin's belly slide. */
+  pose: 'walk' | 'sit' | 'sleep' | 'jump' | 'slide';
   /** Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
   step?: number;
   /** Tail position, 0–2. */
@@ -18,7 +31,7 @@ export interface Pose {
   ear?: boolean;
   /** Happy open mouth (the dog sticks its tongue out). */
   mouth?: boolean;
-  /** Dragon: a puff of fire. */
+  /** Dragon: a puff of fire. Kitsune: its spirit flames. */
   fire?: boolean;
 }
 
@@ -58,6 +71,11 @@ class Pix {
   /** A 2px-thick line through the points (tails). `tip` colors the last few points. */
   thick(list: XY[], c: string, tip?: string, tipLen = 2) {
     list.forEach(([x, y], i) => this.rect(x, y, 2, 2, tip && i >= list.length - tipLen ? tip : c));
+    return this;
+  }
+  /** A fluffy 3px-thick line through the points, in alternating bands (ringed tails). */
+  fluffy(list: XY[], bands: string[], every = 2) {
+    list.forEach(([x, y], i) => this.rect(x - 1, y - 1, 3, 3, bands[Math.floor(i / every) % bands.length]));
     return this;
   }
   /** Stamp a little drawing: one string per row, one character per pixel, '.' left empty. */
@@ -107,6 +125,13 @@ function eye(p: Pix, [x, y]: XY, eyes: Pose['eyes'], ink: string) {
   if (eyes === 'blink') p.pts([[x - 1, y], [x, y]], ink);
   else if (eyes === 'happy') p.pts([[x - 1, y], [x, y - 1], [x + 1, y]], ink);
   else p.rect(x, y - 1, 1, 2, ink);
+}
+
+/** Small eyes for small creatures: one pixel, a closed line, or a happy ^. */
+function dot(p: Pix, [x, y]: XY, eyes: Pose['eyes'], ink: string) {
+  if (eyes === 'blink') p.pts([[x - 1, y], [x, y]], ink);
+  else if (eyes === 'happy') p.pts([[x - 1, y], [x, y - 1], [x + 1, y]], ink);
+  else p.px(x, y, ink);
 }
 
 /**
@@ -322,42 +347,393 @@ function foxHead(p: Pix, x: number, y: number, s: Pose, pal: Palette, asleep = f
   else eye(p, [x + 7, y + 4], s.eyes, pal.e);
   if (s.mouth) p.pts([[x + 9, y + 6], [x + 10, y + 6], [x + 11, y + 6]], MOUTH);
 }
-function fox(s: Pose): Pix {
-  const pal: Palette = { o: '#e8742c', w: '#fff4e6', D: '#3b2417', e: '#1d120a' };
+interface FoxLook {
+  pal: Palette;
+  far: string;
+  k: string;
+  /** Kitsune: three tails and red markings. */
+  spirit?: boolean;
+}
+const FOX: FoxLook = { pal: { o: '#e8742c', w: '#fff4e6', D: '#3b2417', e: '#1d120a' }, far: '#b8541a', k: '#3b1f10' };
+const KITSUNE: FoxLook = {
+  pal: { o: '#f4ede4', w: '#ffffff', D: '#d23a40', e: '#7a1426' },
+  far: '#cbbcab',
+  k: '#5e2a34',
+  spirit: true,
+};
+const WISP = ['#7fd6ff', '#c9f1ff'];
+/** Kitsune: little blue spirit flames that drift around it. */
+function wisps(p: Pix, s: Pose) {
+  if (!s.fire) return;
+  const t = (s.step ?? 0) + (s.tail ?? 0);
+  const spots: XY[] = [[3, 3 + (t % 2)], [10, 2 + ((t + 1) % 2)], [27, 14 + (t % 2)]];
+  for (const [x, y] of spots) p.px(x, y, WISP[1]).px(x, y + 1, WISP[1]).pts([[x - 1, y + 2], [x, y + 2], [x + 1, y + 2], [x, y + 3]], WISP[0]);
+}
+function foxlike(s: Pose, look: FoxLook): Pix {
+  const { pal, far, k, spirit } = look;
   const { o, w, D } = pal;
-  const k = '#3b1f10', far = '#b8541a';
   const p = new Pix();
   const tail = s.tail ?? 0;
+  const head = (x: number, y: number, asleep = false) => {
+    foxHead(p, x, y, s, pal, asleep);
+    if (spirit) p.pts([[x + 4, y + 3], [x + 5, y + 2]], D); // red marking over the eye
+  };
   if (s.pose === 'sit') {
     const [tx, ty] = ([[7, 19.4], [6.6, 18.8], [7.4, 19.8]] as XY[])[tail];
-    p.ell(tx, ty, 5, 2.6, o).ell(tx - 4, ty, 1.8, 2, w); // bushy tail swept round, white tip
+    if (spirit) {
+      // Three tails fanned out behind, each outlined so they read separately.
+      p.ell(tx + 0.4, ty - 8.4, 4.2, 1.8, o).ell(tx - 3, ty - 8.4, 1.4, 1.6, D).outline(k);
+      p.ell(tx - 1.2, ty - 4.4, 4.6, 1.8, o).ell(tx - 5, ty - 4.4, 1.4, 1.6, D).outline(k);
+    }
+    p.ell(tx, ty, 5, 2.6, o).ell(tx - 4, ty, 1.8, 2, spirit ? D : w); // bushy tail swept round, tip
     p.ell(14, 17.6, 4.6, 4.6, o); // haunch
     p.ell(18.4, 13.6, 3.2, 5.4, o); // chest
     p.rect(19, 16, 2, 7, far).rect(19, 21, 2, 2, D); // far front leg, dark sock
     p.rect(17, 16, 2, 7, o).rect(17, 20, 2, 3, D); // near front leg, dark sock
     p.rect(13, 21, 3, 2, o).rect(14, 22, 2, 1, D); // back foot
-    p.ell(20, 13, 1.6, 3.4, w); // white chest
-    foxHead(p, 13, 2, s, pal);
+    p.ell(20, 13, 1.6, 3.4, w); // chest
+    head(13, 2);
+    wisps(p, s);
     return p.outline(k);
   }
   if (s.pose === 'sleep') {
     p.ell(14, 18.6, 7.4, 4, o);
-    p.ell(15, 21, 8.4, 1.8, o).ell(22, 21, 1.8, 1.5, w); // tail wrapped round the front
-    foxHead(p, 16, 11, { ...s, ear: false }, pal, true);
+    if (spirit) p.ell(12, 14.6, 6, 1.6, o).ell(6.4, 14.6, 1.4, 1.4, D).outline(k);
+    p.ell(15, 21, 8.4, 1.8, o).ell(22, 21, 1.8, 1.5, spirit ? D : w); // tail wrapped round the front
+    head(16, 11, true);
+    wisps(p, s);
     return p.outline(k);
   }
   const cy = [11, 12.4, 9.6][tail];
-  p.ell(5, cy, 4.8, 2.6, o).ell(1.6, cy - 0.2, 1.8, 2, w); // bushy tail, white tip
+  if (spirit) {
+    // Three tails: the two behind are outlined first so each reads separately.
+    p.ell(6.4, cy - 5, 4.6, 1.8, o).ell(2.6, cy - 5.2, 1.4, 1.6, D);
+    p.ell(6.8, cy + 4.4, 4.2, 1.7, o).ell(3.4, cy + 4.6, 1.4, 1.6, D).outline(k);
+  }
+  p.ell(5, cy, 4.8, 2.6, o).ell(1.6, cy - 0.2, 1.8, 2, spirit ? D : w); // bushy tail, tip
   const b: Build = { back: 9, front: 18, top: 15, near: o, far, paw: D, farPaw: D };
   legs(p, s, b, 'far');
   p.ell(14.4, 13.4, 7.4, 3.2, o); // body
   p.ell(10.4, 14.2, 3.2, 2.6, o); // haunch
-  p.ell(18.6, 15, 3, 1.4, w); // white chest
+  p.ell(18.6, 15, 3, 1.4, w); // chest
   legs(p, s, b, 'near');
   p.ell(20.4, 11.2, 2.4, 2.8, o); // neck
-  foxHead(p, 18, 3, s, pal);
+  head(18, 3);
+  wisps(p, s);
   return p.outline(k);
 }
+const fox = (s: Pose) => foxlike(s, FOX);
+const kitsune = (s: Pose) => foxlike(s, KITSUNE);
+
+// ── Red panda: rusty red with a ringed tail, dark legs and a white-trimmed face ──
+const RP_HEAD = [
+  '.w....w.....',
+  'wow..wow....',
+  'ooooooooo...',
+  'ooooooowooo.',
+  'ooooooooowwn',
+  '.oooooo.wwww',
+  '..ooooowww..',
+  '....DDDD....',
+];
+function redpanda(s: Pose): Pix {
+  const pal: Palette = { o: '#c8552a', D: '#3b1d14', w: '#fbf1e6', e: '#1a0f0a', n: '#1a0f0a' };
+  const { o, D } = pal;
+  const ring = '#e8a066', far = '#24110b', k = '#2a130c';
+  const p = new Pix();
+  const tail = s.tail ?? 0;
+  const head = (x: number, y: number, asleep = false) => {
+    p.stamp(x, y, RP_HEAD, pal);
+    if (s.ear) p.rect(x + 5, y, 3, 2, '').stamp(x + 6, y, ['w', 'ow'], pal);
+    p.px(x + 7, y + 5, D); // tear mark
+    if (asleep) p.pts([[x + 6, y + 4], [x + 7, y + 4]], pal.e);
+    else eye(p, [x + 7, y + 4], s.eyes, pal.e);
+    if (s.mouth) p.pts([[x + 9, y + 6], [x + 10, y + 6]], MOUTH);
+  };
+  if (s.pose === 'sit') {
+    const tails: XY[][] = [
+      [[11, 20], [9, 20], [7, 20], [5, 19], [4, 17], [4, 15]],
+      [[11, 20], [9, 20], [7, 20], [5, 20], [3, 19], [2, 17]],
+      [[11, 20], [9, 20], [7, 19], [6, 17], [6, 15], [7, 13]],
+    ];
+    p.fluffy(tails[tail], [o, ring]);
+    p.ell(14, 17.6, 4.8, 4.6, o); // haunch
+    p.ell(18.4, 13.6, 3.4, 5.4, o); // chest
+    p.ell(18.6, 16, 2.4, 3, D); // dark belly
+    p.rect(19, 15, 2, 8, far); // far front leg
+    p.rect(17, 15, 2, 8, D); // near front leg
+    p.rect(12, 20, 4, 3, D); // back foot
+    head(13, 2);
+    return p.outline(k);
+  }
+  if (s.pose === 'sleep') {
+    p.ell(14.4, 18.6, 7.8, 4, o);
+    p.fluffy([[7, 20], [9, 21], [11, 21], [13, 21], [15, 21], [17, 21], [19, 21]], [o, ring]); // tail as a blanket
+    head(16, 11, true);
+    return p.outline(k);
+  }
+  const tails: XY[][] = [
+    [[7, 13], [5, 13], [4, 12], [3, 10], [3, 8], [3, 6]],
+    [[7, 13], [5, 13], [3, 13], [2, 12], [2, 10], [2, 8]],
+    [[7, 13], [5, 12], [4, 10], [4, 8], [5, 6], [6, 5]],
+  ];
+  p.fluffy(tails[tail], [o, ring]);
+  const b: Build = { back: 8, front: 18, top: 15, near: D, far, paw: D, farPaw: far };
+  legs(p, s, b, 'far');
+  p.ell(14.4, 13.4, 7.8, 3.6, o); // body
+  p.ell(10, 14.6, 3.4, 2.6, o); // haunch
+  p.ell(16, 16.2, 5, 1.2, D); // dark belly
+  legs(p, s, b, 'near');
+  p.ell(21, 11.5, 2.6, 3, o); // neck
+  head(19, 4);
+  return p.outline(k);
+}
+
+// ── Capybara: a big chill barrel with a boxy head ──
+const CAPY_HEAD = [
+  '..dd........',
+  '.oooooooo...',
+  'oooooooooooo',
+  'oooooooooood',
+  'oooooooooooo',
+  '.oooooooodoo',
+  '..ooooooooo.',
+];
+function capybara(s: Pose): Pix {
+  const pal: Palette = { o: '#a9784a', d: '#6e4a2c', e: '#1b120b' };
+  const { o, d } = pal;
+  const far = '#7d5534', k = '#3a2616';
+  const p = new Pix();
+  const head = (x: number, y: number, asleep = false) => {
+    p.stamp(x, y, CAPY_HEAD, pal);
+    if (s.ear) p.rect(x + 2, y, 2, 1, '').pts([[x + 3, y], [x + 4, y]], d);
+    if (asleep || s.eyes === 'blink') p.pts([[x + 4, y + 2], [x + 5, y + 2]], pal.e);
+    else if (s.eyes === 'happy') p.pts([[x + 4, y + 2], [x + 5, y + 1], [x + 6, y + 2]], pal.e);
+    else p.px(x + 5, y + 2, pal.e);
+    if (s.mouth) p.pts([[x + 8, y + 5], [x + 9, y + 6]], MOUTH);
+  };
+  if (s.pose === 'sit' || s.pose === 'sleep') {
+    // Lying down like a loaf, front paws out; asleep the head rests lower.
+    const asleep = s.pose === 'sleep';
+    p.ell(14, 18.4, 9, 4.2, o); // body
+    p.pts([[9, 15], [12, 15], [15, 15]], d); // fur texture
+    p.rect(19, 21, 5, 2, far).rect(17, 21, 5, 2, o); // front paws
+    head(18, asleep ? 13 : 10, asleep);
+    return p.outline(k);
+  }
+  const b: Build = { back: 8, front: 18, top: 17, near: o, far };
+  legs(p, s, b, 'far');
+  p.ell(14, 14, 9.2, 4.6, o); // body
+  p.pts([[9, 11], [12, 10], [15, 10]], d);
+  legs(p, s, b, 'near');
+  head(19, 7);
+  return p.outline(k);
+}
+
+// ── Bunny: hops, with long ears and a cotton tail ──
+function bunny(s: Pose): Pix {
+  const o = '#d6bf9e', d = '#b0926c', w = '#fffaf2', pk = '#ffb3c1', e = '#2a1d12', n = '#ff8fa3', k = '#4a3826';
+  const p = new Pix();
+  if (s.pose === 'jump') {
+    p.ell(9, 15.4, 1.8, 1.8, w); // cotton tail
+    p.thick([[10, 17], [8, 19], [6, 20]], o); // hind legs stretched back
+    p.rect(5, 21, 3, 1, o);
+    p.ell(15, 15.6, 6, 3, o); // body, stretched out
+    p.pts([[21, 18], [22, 19], [23, 19]], o); // front paws reaching
+    p.ell(21.4, 12, 3.2, 2.8, o); // head
+    p.thick([[18, 9], [16, 8], [14, 7]], d).thick([[19, 10], [17, 9], [15, 8]], o).pts([[16, 9], [17, 10]], pk); // ears swept back
+    dot(p, [22, 11], s.eyes, e);
+    p.px(24, 12, n);
+    if (s.mouth) p.px(23, 13, MOUTH);
+    return p.outline(k);
+  }
+  if (s.pose === 'sleep') {
+    p.ell(10.6, 18, 1.8, 1.8, w);
+    p.ell(15.6, 19.2, 6, 3.4, o);
+    p.ell(20.6, 18.4, 3, 2.6, o);
+    p.rect(13, 15, 7, 2, d).rect(14, 15, 5, 1, pk).rect(13, 16, 6, 1, o); // ears laid flat along the back
+    p.pts([[20, 18], [21, 18]], e); // eyes shut
+    p.px(23, 19, n);
+    return p.outline(k);
+  }
+  // Sitting (also between hops).
+  p.ell(10, 16.6, 1.8, 1.8, w); // cotton tail
+  p.ell(15, 18.6, 5.6, 4, o); // body
+  p.rect(12, 21, 6, 2, o).rect(16, 22, 2, 1, w); // big hind foot
+  p.rect(19, 20, 2, 3, o).px(20, 22, w); // front paw
+  p.ell(20.6, 13.4, 3.4, 3, o); // head
+  p.ell(21.6, 15, 1.6, 1.2, w); // muzzle
+  // Ears: the far one behind, the near one up (or flopped over when it twitches).
+  p.rect(17, 5, 2, 7, d);
+  if (s.ear) p.rect(19, 8, 2, 4, o).rect(21, 7, 3, 2, o).rect(21, 8, 2, 1, pk);
+  else p.rect(19, 4, 2, 8, o).rect(20, 5, 1, 6, pk);
+  dot(p, [21, 12], s.eyes, e);
+  p.px(23, 14, n);
+  if (s.mouth) p.px(22, 15, MOUTH);
+  return p.outline(k);
+}
+
+// ── Frog: big leaps, and a long tongue for flies (`fire` = the tongue snapping out) ──
+function frog(s: Pose): Pix {
+  const g = '#6cc04a', G = '#3f8a2e', y = '#eef3a0', e = '#151515', W = '#ffffff', k = '#1f4a16';
+  const p = new Pix();
+  const eyes = (x: number, yy: number, asleep = false) => {
+    p.ell(x + 0.5, yy + 0.5, 1.7, 1.7, g).ell(x + 3.5, yy + 0.5, 1.7, 1.7, g); // eye bumps
+    if (asleep || s.eyes === 'blink') p.pts([[x - 1, yy], [x, yy], [x + 1, yy], [x + 2, yy], [x + 3, yy], [x + 4, yy]], G);
+    else if (s.eyes === 'happy') p.pts([[x - 1, yy], [x, yy - 1], [x + 1, yy], [x + 2, yy], [x + 3, yy - 1], [x + 4, yy]], e);
+    else p.pts([[x, yy], [x + 3, yy]], W).pts([[x, yy + 1], [x + 3, yy + 1]], e).pts([[x + 1, yy], [x + 4, yy]], e);
+  };
+  if (s.pose === 'jump') {
+    p.thick([[11, 16], [9, 18], [7, 20]], g).rect(5, 21, 3, 1, g); // legs flung back
+    p.ell(16, 15, 5.4, 3, g); // body
+    p.ell(16.4, 16.8, 3.6, 1.2, y); // belly
+    p.pts([[21, 17], [22, 18], [23, 18]], g); // arms out front
+    p.pts([[13, 13], [15, 14]], G); // spots
+    eyes(17, 12);
+    if (s.mouth) p.pts([[20, 16], [21, 16]], MOUTH);
+    return p.outline(k);
+  }
+  if (s.pose === 'sleep') {
+    p.ell(15.5, 20, 5.8, 2.6, g).ell(16, 21.2, 4, 1, y);
+    p.pts([[12, 19], [14, 18]], G);
+    eyes(16, 17, true);
+    return p.outline(k);
+  }
+  p.ell(15.4, 19, 5.4, 3.4, g); // body
+  p.ell(19.4, 17, 3.4, 2.4, g); // head
+  p.ell(12, 19.8, 3.2, 2.4, g).pts([[10, 18], [11, 18], [12, 18]], G); // folded back leg
+  p.rect(9, 22, 6, 1, g); // back foot
+  p.rect(20, 20, 1, 3, g).rect(20, 22, 3, 1, g); // front leg
+  p.ell(17.6, 20.8, 3.6, 1.2, y); // belly
+  p.pts([[14, 16], [16, 16], [13, 17]], G); // spots
+  eyes(17, 14);
+  p.pts([[19, 18], [20, 18], [21, 18], [22, 17]], s.mouth || s.fire ? MOUTH : G); // a smile (open when happy)
+  p.outline(k);
+  // A tongue snapping out (for a fly) — drawn after the outline so it stays thin.
+  if (s.fire) p.pts([[23, 17], [24, 17], [25, 17], [26, 17], [27, 17]], TONGUE).rect(28, 16, 2, 2, TONGUE);
+  return p;
+}
+
+// ── Penguin: waddles, and belly-slides when excited ──
+function penguin(s: Pose): Pix {
+  const b = '#3c4658', B = '#2a3140', w = '#f4f6f8', o = '#f29b38', e = '#111111', k = '#141820';
+  const p = new Pix();
+  const face = (x: number, y: number, asleep = false) => {
+    p.px(x - 1, y, w).px(x - 1, y - 1, w);
+    if (asleep) p.pts([[x - 1, y], [x, y]], e);
+    else dot(p, [x, y], s.eyes, e);
+  };
+  if (s.pose === 'slide' || s.pose === 'sleep') {
+    const asleep = s.pose === 'sleep';
+    p.ell(15, 19.6, 8, 2.8, b); // lying on its belly
+    p.ell(15.6, 21, 6.4, 1.2, w);
+    p.thick([[11, 18], [9, 17]], B); // flipper swept back
+    p.pts([[6, 21], [7, 21], [6, 20]], o); // feet trailing
+    p.ell(22, 18.2, 2.8, 2.6, b); // head
+    face(23, 17, asleep);
+    p.pts([[25, 18], [26, 18], [25, 19]], o); // beak
+    if (s.mouth) p.px(25, 19, MOUTH);
+    return p.outline(k);
+  }
+  const st = s.pose === 'walk' ? (s.step ?? 0) % 4 : -1;
+  p.ell(16, 15, 4.6, 6.8, b); // body
+  p.ell(17.6, 16.2, 2.8, 5, w); // belly
+  // Feet: they alternate as it waddles.
+  p.rect(13, st === 1 ? 21 : 22, 3, 1, o).rect(17, st === 3 ? 21 : 22, 3, 1, o);
+  // Flipper: down at its side, out when it hops or is happy.
+  if (s.pose === 'jump' || s.mouth) p.thick([[12, 13], [10, 12], [9, 11]], B);
+  else p.thick([[12, 13], [11, 15], [11, 17]], B);
+  face(18, 10);
+  p.pts([[20, 11], [21, 11], [22, 11], [20, 12], [21, 12]], o); // beak
+  if (s.mouth) p.px(21, 12, MOUTH);
+  return p.outline(k);
+}
+
+// ── Little bird: flutters about, perches on its friends ──
+function bird(s: Pose): Pix {
+  const b = '#4aa3df', B = '#2f78b0', y = '#f6d55c', w = '#ffffff', e = '#111111', o = '#f29b38', k = '#173a55';
+  const p = new Pix();
+  if (s.pose === 'walk') {
+    // Flying: wing up · level · down · level.
+    const wing = (s.step ?? 0) % 4;
+    p.thick([[11, 14], [9, 14]], B); // tail
+    p.ell(15.6, 14.4, 3.8, 2.4, b);
+    p.ell(16, 15.6, 2.6, 1, y);
+    p.ell(19.2, 12.8, 2.4, 2.2, b).px(19, 13, w);
+    dot(p, [20, 12], s.eyes, e);
+    p.pts([[22, 13], [23, 13]], o);
+    if (wing === 0) p.pts([[14, 12], [14, 11], [13, 10], [13, 9], [12, 8], [15, 11], [14, 10]], B);
+    else if (wing === 2) p.pts([[14, 16], [14, 17], [13, 18], [13, 19], [15, 17]], B);
+    else p.pts([[11, 12], [12, 12], [13, 12], [14, 12], [15, 12], [12, 11]], B);
+    if (s.mouth) p.px(22, 14, MOUTH);
+    return p.outline(k);
+  }
+  if (s.pose === 'sleep') {
+    p.ell(16, 19.2, 4, 3.2, b).ell(16.4, 20.6, 2.8, 1.2, y); // puffed up
+    p.ell(18.4, 17, 2.2, 2, b);
+    p.pts([[18, 17], [19, 17]], e); // eyes shut
+    p.pts([[13, 21], [12, 21]], B);
+    return p.outline(k);
+  }
+  // Perched.
+  p.thick([[12, 19], [10, 20]], B); // tail
+  p.ell(16, 19, 3.6, 2.8, b); // body
+  p.ell(17, 20.2, 2.4, 1.4, y); // yellow belly
+  p.ell(14.8, 18.6, 2.2, 1.4, B); // folded wing
+  if (s.pose === 'jump') p.pts([[13, 16], [12, 15]], B); // wings flicked up
+  p.ell(18.6, 15.8, 2.4, 2.2, b); // head
+  p.px(19, 16, w);
+  dot(p, [19, 15], s.eyes, e);
+  p.pts([[21, 16], [22, 16]], o); // beak
+  if (s.mouth) p.px(21, 17, MOUTH);
+  p.pts([[15, 22], [17, 22]], o); // feet
+  return p.outline(k);
+}
+
+// ── Owl: sleeps by day, flies at night ──
+/** The left wing (the right one is its mirror): [top row, drawing]. Up · level · down. */
+const OWL_WINGS: [number, string[]][] = [
+  [4, ['.dd.........', 'dddd........', 'ddddd.......', '.ddddd......', '..dldddd....', '...ddlddddd.', '.....ddddddd', '.......ddddd']],
+  [10, ['ddd.........', 'dddddddddd..', '.ddldldldddd', '...ddddddddd', '.....ddddddd']],
+  [11, ['.......ddddd', '.....dddddd.', '...ddldddd..', '..dddddd....', '..dddd......', '..ddd.......', '...d........']],
+];
+function owl(s: Pose): Pix {
+  const o = '#8b6844', l = '#d8bc92', d = '#5e432a', y = '#f4c84a', e = '#111111', bk = '#e09a3a', k = '#2e2014';
+  const p = new Pix();
+  const face = (asleep: boolean, top: number) => {
+    p.ell(14, top + 4.4, 2.4, 2.3, l).ell(18, top + 4.4, 2.4, 2.3, l); // face discs
+    if (asleep || s.eyes === 'blink') p.pts([[13, top + 4], [14, top + 4], [17, top + 4], [18, top + 4]], d);
+    else if (s.eyes === 'happy') p.pts([[12, top + 4], [13, top + 3], [14, top + 4], [17, top + 4], [18, top + 3], [19, top + 4]], e);
+    else p.rect(13, top + 3, 2, 2, y).rect(17, top + 3, 2, 2, y).px(14, top + 4, e).px(18, top + 4, e);
+    p.pts([[16, top + 5], [16, top + 6]], bk); // beak
+    if (s.mouth) p.px(16, top + 7, MOUTH);
+    const tuft = s.ear ? 1 : 0;
+    p.pts([[12, top - tuft], [12, top + 1], [13, top + 1], [20, top - tuft], [20, top + 1], [19, top + 1]], d); // ear tufts
+  };
+  if (s.pose === 'walk') {
+    // Flying, wings spread: up · level · down · level.
+    const wing = (s.step ?? 0) % 4;
+    const [wy, rows] = OWL_WINGS[wing === 3 ? 1 : wing];
+    p.stamp(1, wy, rows, { d, l }).stamp(32 - 1 - rows[0].length, wy, rows.map((r) => [...r].reverse().join('')), { d, l });
+    p.ell(16, 14.6, 4.6, 5, o).ell(16, 15.8, 2.8, 3.4, l);
+    p.ell(16, 9.6, 4.6, 3.8, o);
+    face(false, 6);
+    p.pts([[15, 15], [17, 16], [15, 17]], d); // speckles
+    p.pts([[14, 20], [15, 20], [17, 20], [18, 20]], bk); // talons tucked
+    return p.outline(k);
+  }
+  const asleep = s.pose === 'sleep';
+  p.ell(16, 17.4, asleep ? 5.4 : 5, 5.4, o); // body
+  p.ell(16, 18.6, 3.2, 3.6, l); // belly
+  p.pts([[15, 17], [17, 18], [15, 19], [17, 20]], d); // speckles
+  const out = s.pose === 'jump' ? 1 : 0;
+  p.ell(11.4 - out, 17, 1.6, 3.6, d).ell(20.6 + out, 17, 1.6, 3.6, d); // wings at its sides
+  p.ell(16, 10.6, 5, 4, o); // head
+  face(asleep, 6);
+  p.pts([[14, 22], [15, 22], [17, 22], [18, 22]], bk); // feet
+  return p.outline(k);
+}
+
 
 // ── Dragon: a little green one that flies (and breathes a puff of fire when happy) ──
 const DRAGON_HEAD = [
@@ -459,7 +835,7 @@ function dragon(s: Pose): Pix {
   return p;
 }
 
-const DRAW: Record<PetKind, (s: Pose) => Pix> = { cat, dog, fox, dragon };
+const DRAW: Record<PetKind, (s: Pose) => Pix> = { cat, dog, fox, dragon, redpanda, bunny, capybara, frog, kitsune, bird, owl, penguin };
 
 export interface PetInfo {
   id: PetKind;
@@ -469,15 +845,47 @@ export interface PetInfo {
   hint: string;
   /** Pixels per second when walking (or flying). */
   speed: number;
-  flies?: boolean;
+  /** How it gets around. */
+  move: 'walk' | 'hop' | 'waddle' | 'fly';
+  /** When it's most awake: night creatures sleep through the day, day creatures through the night. */
+  awake: 'day' | 'night' | 'any';
+  /** Flying creatures that land and sit (and the bird perches on friends). */
+  lands?: boolean;
 }
 
 export const PETS: PetInfo[] = [
-  { id: 'cat', name: 'Cat', sound: 'meow', hint: 'Strolls, sits, curls up to nap', speed: 28 },
-  { id: 'dog', name: 'Dog', sound: 'woof!', hint: 'Trots and wags its tail', speed: 40 },
-  { id: 'fox', name: 'Fox', sound: 'yip!', hint: 'Quick, with a big bushy tail', speed: 46 },
-  { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Flies overhead, lands to nap', speed: 36, flies: true },
+  { id: 'cat', name: 'Cat', sound: 'meow', hint: 'Strolls, sits, curls up to nap', speed: 28, move: 'walk', awake: 'any' },
+  { id: 'dog', name: 'Dog', sound: 'woof!', hint: 'Trots and wags its tail', speed: 40, move: 'walk', awake: 'day' },
+  { id: 'fox', name: 'Fox', sound: 'yip!', hint: 'Quick, with a big bushy tail', speed: 46, move: 'walk', awake: 'any' },
+  { id: 'redpanda', name: 'Red Panda', sound: 'squeak!', hint: 'Ambles about with its ringed tail', speed: 30, move: 'walk', awake: 'any' },
+  { id: 'capybara', name: 'Capybara', sound: '…chill', hint: 'Very calm. Everyone likes to sit by it', speed: 18, move: 'walk', awake: 'any' },
+  { id: 'bunny', name: 'Bunny', sound: '*thump*', hint: 'Hops in little bursts', speed: 44, move: 'hop', awake: 'day' },
+  { id: 'frog', name: 'Frog', sound: 'ribbit', hint: 'Big leaps; snaps at flies', speed: 54, move: 'hop', awake: 'any' },
+  { id: 'penguin', name: 'Penguin', sound: 'squawk!', hint: 'Waddles, belly-slides when excited', speed: 22, move: 'waddle', awake: 'day' },
+  { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'A fox spirit. Glows at night', speed: 40, move: 'walk', awake: 'night' },
+  { id: 'bird', name: 'Little Bird', sound: 'tweet!', hint: 'Flutters about, perches on friends', speed: 50, move: 'fly', awake: 'day', lands: true },
+  { id: 'owl', name: 'Owl', sound: 'hoo hoo', hint: 'Sleeps by day, flies at night', speed: 34, move: 'fly', awake: 'night', lands: true },
+  { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Flies overhead, lands to nap', speed: 36, move: 'fly', awake: 'any' },
 ];
+
+const tops = new Map<string, { x: number; y: number }>();
+/**
+ * Where the top of a creature's head is in a pose: px above the bottom of its sprite and
+ * px from its left edge (facing right). It's where the little bird lands.
+ */
+export function headTop(kind: PetKind, pose: Pose['pose'], scale: number): { x: number; y: number } {
+  const key = `${kind}:${pose}`;
+  let t = tops.get(key);
+  if (!t) {
+    const g = DRAW[kind]({ pose }).g;
+    const top = Math.max(g.findIndex((row) => row.some(Boolean)), 0);
+    const xs: number[] = [];
+    for (let y = top; y < top + 3; y++) g[y].forEach((c, x) => c && xs.push(x));
+    const x = xs.length ? (Math.min(...xs) + Math.max(...xs) + 1) / 2 : ART_W / 2;
+    tops.set(key, (t = { x, y: ART_H - top - 1 }));
+  }
+  return { x: t.x * scale, y: t.y * scale };
+}
 
 const cache = new Map<string, string>();
 const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?? 'open'}|${s.ear ? 1 : 0}|${s.mouth ? 1 : 0}|${s.fire ? 1 : 0}`;
