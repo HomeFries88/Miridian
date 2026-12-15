@@ -12,6 +12,8 @@ import type { AppState } from '../store';
  *    by a friend (everyone likes the capybara), and the bird perches on friends' heads;
  *  - they keep to the clock: the owl and the kitsune come out at night and sleep by day,
  *    day creatures doze at night, the bird sings in the morning, the kitsune glows after dark;
+ *  - some jump up onto the tops of windows to sit, stroll along or nap there, and the fliers
+ *    land on them; if a window scrolls away or a dialog opens, they hop back down;
  *  - they gather into a pile to nap through your plan's breaks, celebrate when you check off
  *    work, say hi when you click them, and pop into each window you switch to in a poof.
  * One animation loop moves them, writing straight to the DOM (no React render per frame).
@@ -37,7 +39,10 @@ type Mode =
   | 'flee' // …and the one being chased
   | 'visit' // going over to sit by a friend
   | 'perch' // the bird, on a friend's head
-  | 'gather'; // heading to the nap pile on a break
+  | 'gather' // heading to the nap pile on a break
+  | 'climb' // walking over to a window to jump up onto it
+  | 'leap' // in the air, jumping up onto a window or back down
+  | 'land'; // a flier heading for the top of a window
 interface Pet {
   kind: PetKind;
   info: PetInfo;
@@ -64,6 +69,13 @@ interface Pet {
   goal: number; // gather: where in the pile it's heading
   socialAt: number; // won't start another hello before this
   pose: Pose['pose'];
+  /** The window it's sitting on (null: the ground). Ground creatures stand at `base`, fliers fly. */
+  ledge: Element | null;
+  base: number;
+  /** climb / land: the window it's heading for. */
+  goalLedge: Element | null;
+  /** leap: from and to (x, height above the bottom of the screen), how high the arc goes. */
+  leap: { x0: number; y0: number; x1: number; y1: number; arc: number; dur: number; to: Element | null } | null;
   frame?: string;
   el?: HTMLDivElement | null;
   sprite?: HTMLDivElement | null;
@@ -132,12 +144,30 @@ function popScale(t: number): number {
   return 1;
 }
 
+/** The windows a creature can sit on: panels and cards, by their top edge. */
+const WINDOWS = '.panel, .home-card, .home-stat, .feedback-card';
+interface Ledge {
+  el: Element;
+  /** Where a creature can stand along it (its sprite's left edge). */
+  left: number;
+  right: number;
+  /** Height of the top edge above the bottom of the screen. */
+  y: number;
+}
+/** The top edge of a window, if a creature could sit there right now. */
+function ledgeOf(el: Element, ceiling: number): Ledge | null {
+  if (!el.isConnected) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width < W * 1.4 || r.top - H < ceiling || r.top > window.innerHeight - H - 30) return null;
+  return { el, left: r.left + 2, right: r.right - W - 2, y: window.innerHeight - r.top - SCALE };
+}
+
 /** Where the bird stands when perched on `host`'s head (its sprite's left edge and height). */
 function perchSpot(host: Pet): { x: number; y: number } {
   const pose = host.pose === 'jump' ? 'walk' : host.pose;
   const t = headTop(host.kind, pose, SCALE);
   const hx = host.dir === 1 ? t.x : W - t.x;
-  return { x: host.x + hx - BIRD_FEET, y: host.y + t.y };
+  return { x: host.x + hx - BIRD_FEET, y: host.base + host.y + t.y };
 }
 
 export function Pets({ page }: { page: string }) {
@@ -186,6 +216,10 @@ export function Pets({ page }: { page: string }) {
         goal: 0,
         socialAt: now + rand(4000, 9000),
         pose: 'sit',
+        ledge: null,
+        base: 0,
+        goalLedge: null,
+        leap: null,
         bubbleUntil: 0,
       } satisfies Pet;
     });
@@ -243,7 +277,7 @@ export function Pets({ page }: { page: string }) {
         say(p, 'zz… nice', 1800);
         continue; // on a break: a sleepy thumbs-up, then back to the nap
       }
-      start(p, 'happy', 2400);
+      if (p.mode !== 'leap') start(p, 'happy', 2400);
       say(p, pick(CHEERS), 1900);
       float(p, 'pet-heart', '♥');
       float(p, 'pet-spark', '✦');
@@ -262,6 +296,9 @@ export function Pets({ page }: { page: string }) {
     let hour = new Date().getHours();
     let checkAt = 0;
     let pile: { host: Pet | null; spots: Map<Pet, number>; x: number } | null = null;
+    let ledges: Ledge[] = [];
+    let ceiling = 0;
+    let modal = false;
 
     const step = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.1);
@@ -274,6 +311,15 @@ export function Pets({ page }: { page: string }) {
         bounds = r && r.width > W ? { left: r.left, right: r.right } : { left: 0, right: window.innerWidth };
         breakNow = onBreak();
         hour = new Date().getHours();
+        // The windows they could jump onto (none while a dialog is open).
+        ceiling = r ? r.top : 0;
+        modal = !!document.querySelector('[aria-modal="true"]');
+        const hi = Math.max(bounds.right - W, bounds.left);
+        ledges = modal
+          ? []
+          : [...document.querySelectorAll(WINDOWS)]
+              .map((el) => ledgeOf(el, ceiling))
+              .filter((l): l is Ledge => !!l && l.left >= bounds.left - 4 && l.right <= hi + 4 && l.right > l.left);
         if (!breakNow) pile = null;
       }
       const maxX = Math.max(bounds.right - W, bounds.left);
@@ -298,6 +344,32 @@ export function Pets({ page }: { page: string }) {
         return { host, spots, x };
       };
 
+      /** Jump from where it is to (x1, height y1): onto window `to`, or down to the ground. */
+      const leapTo = (p: Pet, x1: number, y1: number, to: Element | null, arc: number) => {
+        const y0 = p.base + p.y;
+        start(p, 'leap', 1e9);
+        p.leap = { x0: p.x, y0, x1, y1, arc, dur: 0.4 + Math.sqrt(Math.abs(y1 - y0)) / 28, to };
+        p.base = 0;
+        p.y = y0;
+        p.ledge = null;
+        p.goalLedge = null;
+      };
+      /** Long enough to get to `goal` (and a bit to spare). */
+      const tripMs = (p: Pet, goal: number, mult: number) => (Math.abs(goal - p.x) / (p.info.speed * mult)) * 1000 + 6000;
+      /** Hop down off its window. */
+      const descend = (p: Pet) => leapTo(p, clampX(p.x + p.dir * rand(10, 30)), 0, null, 12);
+      /** Head for a window it can reach and jump up onto it. */
+      const tryClimb = (p: Pet) => {
+        const reach = ledges.filter((l) => l.y < window.innerHeight * 0.62);
+        if (!p.info.climbs || !reach.length) return false;
+        const l = pick(reach);
+        const goal = clampX(rand(l.left, l.right));
+        start(p, 'climb', tripMs(p, goal, 1.2));
+        p.goalLedge = l.el;
+        p.goal = goal;
+        return true;
+      };
+
       for (const p of all) {
         const info = p.info;
         const fly = info.move === 'fly';
@@ -312,6 +384,9 @@ export function Pets({ page }: { page: string }) {
           poof(wrap.current, p.x, p.y);
           p.hidden = false;
           p.napOnBreak = false;
+          p.ledge = p.goalLedge = null;
+          p.leap = null;
+          p.base = 0;
           start(p, 'spawn', 900);
           if (Math.random() < 0.5) say(p, pick(HELLOS), 1100);
         }
@@ -324,10 +399,25 @@ export function Pets({ page }: { page: string }) {
         p.t += dt;
         const sleepy = drowsy(info, hour);
         const others = seen.filter((q) => q !== p);
-        const friends = others.filter((q) => q.info.move !== 'fly' && !RUNNING.includes(q.mode));
+        const friends = others.filter((q) => q.info.move !== 'fly' && !RUNNING.includes(q.mode) && !q.ledge && q.mode !== 'leap');
+
+        // ── Up on a window: follow it as the page scrolls; hop down if it goes away ──
+        let on: Ledge | null = null;
+        if (p.ledge) {
+          on = modal ? null : ledgeOf(p.ledge, ceiling);
+          if (!on) {
+            if (fly) {
+              p.ledge = null;
+              start(p, 'walk', rand(2000, 4000));
+            } else leapTo(p, clampX(p.x), 0, null, 4); // whoops: down it goes
+          } else if (!fly) p.base = on.y;
+        }
 
         // ── The plan's breaks: gather into a pile and nap; wake up when it's over ──
-        if (breakNow && !p.napOnBreak && !['greet', 'happy', 'spawn', 'gather'].includes(p.mode)) {
+        if (breakNow && !p.napOnBreak && p.ledge && !fly && !['leap', 'happy', 'greet'].includes(p.mode)) {
+          descend(p); // down from the window first, then off to the pile
+        } else if (breakNow && !p.napOnBreak && !['greet', 'happy', 'spawn', 'gather', 'leap'].includes(p.mode)) {
+          p.ledge = null;
           pile ??= makePile();
           if (p.kind === 'bird' && pile.host && !pile.host.hidden) {
             start(p, 'perch', 3_600_000, pile.host); // the bird naps on the host's head
@@ -369,7 +459,24 @@ export function Pets({ page }: { page: string }) {
             }
           } else if (sleepy && (p.mode === 'sleep' ? r < 0.65 : r < 0.45)) {
             start(p, 'sleep', rand(10_000, 24_000)); // past its bedtime (or not up yet): dozes a lot
+          } else if (p.ledge && !fly) {
+            // Up on a window: sit, nap, stroll along it, or hop back down.
+            if (r < 0.38) start(p, 'idle', rand(4000, 10_000));
+            else if (r < 0.5) start(p, 'sleep', rand(6000, 14_000));
+            else if (r < 0.74 && !still) {
+              start(p, 'walk', rand(1500, 4000));
+              if (Math.random() < 0.5) p.dir = p.dir === 1 ? -1 : 1;
+            } else descend(p);
+          } else if (fly && p.ledge && r < 0.45) {
+            start(p, 'idle', rand(4000, 9000)); // stays on its window a while
+          } else if (fly && !p.ledge && ledges.length && r < 0.22) {
+            const l = pick(ledges); // flies up to sit on top of a window
+            const goal = clampX(rand(l.left, l.right));
+            start(p, 'land', tripMs(p, goal, 1.3));
+            p.goalLedge = l.el;
+            p.goal = goal;
           } else if (fly) {
+            p.ledge = null;
             if (info.lands && info.id === 'bird' && r < 0.3 && friends.length) start(p, 'perch', rand(7000, 14_000), pick(friends));
             else if (info.lands && r < 0.55) start(p, 'idle', rand(3000, 7000)); // lands and sits a while
             else {
@@ -382,7 +489,9 @@ export function Pets({ page }: { page: string }) {
             else if (r < 0.46 && !still) start(p, 'play', 1300);
             else if (r < 0.55 && !still) start(p, 'zoom', rand(1400, 2300));
             else if (r < 0.6) start(p, 'sleep', rand(5000, 9000)); // a short nap
-            else if (r < 0.74 && friends.length) {
+            else if (r < 0.68 && tryClimb(p)) {
+              // off to jump up onto a window
+            } else if (r < 0.78 && friends.length) {
               // Wander over to sit by a friend; the capybara is everyone's favourite.
               const capy = friends.find((f) => f.kind === 'capybara');
               start(p, 'visit', 9000, capy && Math.random() < 0.6 ? capy : pick(friends));
@@ -390,7 +499,7 @@ export function Pets({ page }: { page: string }) {
               start(p, 'walk', rand(3000, 7000));
               if (Math.random() < 0.4) p.dir = p.dir === 1 ? -1 : 1;
             }
-          } else {
+          } else if (!(r < 0.12 && !still && tryClimb(p))) {
             start(p, still ? 'idle' : 'walk', rand(3000, 7000));
             if (Math.random() < 0.5) p.dir = p.dir === 1 ? -1 : 1;
           }
@@ -424,7 +533,12 @@ export function Pets({ page }: { page: string }) {
         // ── Meeting a friend: they turn to each other and say hi ──
         if (!fly && !still && (p.mode === 'walk' || p.mode === 'idle') && now >= p.socialAt) {
           const q = others.find(
-            (o) => o.info.move !== 'fly' && (o.mode === 'walk' || o.mode === 'idle') && now >= o.socialAt && Math.abs(o.x - p.x) < W * 0.8,
+            (o) =>
+              o.info.move !== 'fly' &&
+              o.ledge === p.ledge &&
+              (o.mode === 'walk' || o.mode === 'idle') &&
+              now >= o.socialAt &&
+              Math.abs(o.x - p.x) < W * 0.8,
           );
           if (q) {
             start(p, 'greet', 1500, q);
@@ -442,9 +556,15 @@ export function Pets({ page }: { page: string }) {
         }
 
         // ── Move ──
-        const mult = { zoom: 2.6, chase: 2.2, flee: 2.3, gather: 1.3 }[p.mode as string] ?? (fly && p.mode === 'happy' ? 1.6 : 1);
-        let moving = ['walk', 'zoom', 'chase', 'flee', 'visit', 'gather'].includes(p.mode) || (fly && p.mode === 'happy');
+        const mult = { zoom: 2.6, chase: 2.2, flee: 2.3, gather: 1.3, climb: 1.2, land: 1.3 }[p.mode as string] ?? (fly && p.mode === 'happy' ? 1.6 : 1);
+        let moving = ['walk', 'zoom', 'chase', 'flee', 'visit', 'gather', 'climb', 'land'].includes(p.mode) || (fly && p.mode === 'happy');
+        // Where it may walk: along its window, or the ground.
+        const lo = on && !fly ? on.left : bounds.left;
+        const hi = on && !fly ? on.right : maxX;
+        const target = (p.mode === 'climb' || p.mode === 'land') && p.goalLedge ? ledgeOf(p.goalLedge, ceiling) : null;
+        if ((p.mode === 'climb' || p.mode === 'land') && !target) start(p, 'walk', rand(2000, 4000)); // the window went away
         let goal: number | null = null;
+        if (target) goal = p.goal;
         if (p.mode === 'visit' && p.target) goal = clampX(p.target.x + (p.x < p.target.x ? -W * 0.7 : W * 0.7));
         if (p.mode === 'gather') goal = p.goal;
         if (p.mode === 'chase' && p.target) goal = p.target.x;
@@ -461,6 +581,14 @@ export function Pets({ page }: { page: string }) {
               p.mode = 'sleep';
               p.napOnBreak = true;
               p.t = 0;
+            } else if (p.mode === 'climb' && target) {
+              leapTo(p, Math.min(Math.max(p.x + p.dir * 6, target.left), target.right), target.y, target.el, 22); // up!
+              moving = false;
+            } else if (p.mode === 'land' && target && Math.abs(p.y - target.y) < 4) {
+              p.ledge = target.el; // touched down on the window
+              p.goalLedge = null;
+              p.y = target.y;
+              start(p, p.kind === 'dragon' && Math.random() < 0.6 ? 'sleep' : 'idle', rand(5000, 12_000));
             }
           } else p.dir = dx > 0 ? 1 : -1;
         }
@@ -486,10 +614,10 @@ export function Pets({ page }: { page: string }) {
           }
           p.x += p.dir * v * dt;
           p.dist += v * dt;
-          if (p.x <= bounds.left) (p.x = bounds.left), (p.dir = 1);
-          if (p.x >= maxX) (p.x = maxX), (p.dir = -1);
+          if (p.x <= lo) (p.x = lo), (p.dir = 1);
+          if (p.x >= hi) (p.x = hi), (p.dir = -1);
         } else if (info.move === 'hop') p.phase = 0.7;
-        p.x = clampX(p.x);
+        if (p.mode !== 'leap') p.x = Math.min(Math.max(p.x, lo), hi);
 
         // ── Height, squash & stretch, tilt ──
         let bob = 0;
@@ -498,7 +626,31 @@ export function Pets({ page }: { page: string }) {
         let rot = 0;
         let perched = false;
         const bouncy = p.mode === 'happy' || p.mode === 'play' || p.mode === 'greet';
-        if (fly && p.mode === 'perch' && p.target) {
+        /** Height of whatever a flier would land on here: its window, the one it's heading for, or the ground. */
+        const floor = on ? on.y : p.mode === 'land' && target ? target.y : 0;
+        if (p.mode === 'leap' && p.leap) {
+          // Jumping up onto a window (or down): an arc, following the window if the page scrolls.
+          const lp = p.leap;
+          if (lp.to) {
+            const l = modal ? null : ledgeOf(lp.to, ceiling);
+            if (l) lp.y1 = l.y;
+            else (lp.to = null), (lp.y1 = 0);
+          }
+          const u = still ? 1 : Math.min(p.t / lp.dur, 1);
+          p.x = lp.x0 + (lp.x1 - lp.x0) * u;
+          const rise = lp.y1 >= lp.y0 ? Math.sin((u * Math.PI) / 2) : u * u; // up: eases in; down: falls
+          p.y = lp.y0 + (lp.y1 - lp.y0) * rise + lp.arc * Math.sin(Math.PI * u);
+          if (lp.x1 !== lp.x0) p.dir = lp.x1 > lp.x0 ? 1 : -1;
+          if (u >= 1) {
+            p.ledge = lp.to;
+            p.base = lp.to ? lp.y1 : 0;
+            p.y = 0;
+            p.leap = null;
+            start(p, 'idle', rand(2500, 6000));
+            if (p.ledge && Math.random() < 0.5) say(p, pick(['!', '♪', 'ta-da!', ':3']), 1000);
+            (sx = 1.15), (sy = 0.85); // land with a squash
+          } else (sx = 0.94), (sy = 1.08);
+        } else if (fly && p.mode === 'perch' && p.target) {
           // Flutter over to the friend's head, then ride along.
           const spot = perchSpot(p.target);
           const dx = spot.x - p.x;
@@ -516,10 +668,12 @@ export function Pets({ page }: { page: string }) {
             if (!still) bob = Math.sin((now + p.seed) / 200) * 2;
           }
         } else if (fly) {
-          const landing = p.mode === 'sleep' || (info.lands && p.mode === 'idle') || (p.mode === 'gather' && Math.abs(p.goal - p.x) < 24);
-          const target = landing ? 0 : p.mode === 'happy' ? p.alt + 22 : p.mode === 'play' ? p.alt + 10 : p.alt;
-          p.y += (target - p.y) * Math.min(dt * 2.5, 1);
-          if (p.y > 3 && !still) bob = Math.sin((now + p.seed) / 260) * 3;
+          const landing =
+            p.mode === 'sleep' || (info.lands && p.mode === 'idle') || (p.ledge && p.mode === 'idle') || (p.mode === 'gather' && Math.abs(p.goal - p.x) < 24);
+          const nearGoal = p.mode === 'land' && Math.abs(p.goal - p.x) < 30;
+          const aim = landing || nearGoal ? floor : p.mode === 'happy' ? p.alt + 22 : p.mode === 'play' ? p.alt + 10 : Math.max(p.alt, p.mode === 'land' ? floor + 20 : 0);
+          p.y += (aim - p.y) * Math.min(dt * 2.5, 1);
+          if (p.y - floor > 3 && !still) bob = Math.sin((now + p.seed) / 260) * 3;
           if (p.mode === 'happy' && !still) {
             // A loop-the-loop.
             const u = Math.min(Math.max((p.t - 0.2) / 0.9, 0), 1);
@@ -584,8 +738,8 @@ export function Pets({ page }: { page: string }) {
         if (fly) {
           const flap = p.mode === 'zoom' || p.mode === 'happy' ? 75 : p.mode === 'walk' ? 115 : 165;
           if (perched) pose = p.napOnBreak ? { pose: 'sleep' } : { pose: 'sit', tail, eyes, ear, mouth: happyFace };
-          else if ((p.mode === 'sleep' || p.mode === 'gather') && p.y < 3) pose = { pose: 'sleep' };
-          else if (info.lands && p.y < 3 && !moving) pose = { pose: bouncy && p.y > 1 ? 'jump' : 'sit', tail, eyes, ear, mouth: happyFace };
+          else if ((p.mode === 'sleep' || p.mode === 'gather') && p.y - floor < 3) pose = { pose: 'sleep' };
+          else if (info.lands && p.y - floor < 3 && !moving) pose = { pose: bouncy && p.y > 1 ? 'jump' : 'sit', tail, eyes, ear, mouth: happyFace };
           else
             pose = {
               pose: 'walk',
@@ -596,7 +750,8 @@ export function Pets({ page }: { page: string }) {
               ear,
               fire,
             };
-        } else if (p.mode === 'sleep') pose = { pose: 'sleep', fire };
+        } else if (p.mode === 'leap') pose = { pose: 'jump', tail, eyes, mouth: true, fire };
+        else if (p.mode === 'sleep') pose = { pose: 'sleep', fire };
         else if (info.move === 'hop' && (moving || bouncy))
           pose = { pose: p.y > 2 ? 'jump' : 'sit', tail, eyes, mouth: happyFace, fire };
         else if (info.move === 'waddle' && RUNNING.includes(p.mode)) pose = { pose: 'slide', eyes, mouth: true };
@@ -609,14 +764,14 @@ export function Pets({ page }: { page: string }) {
         else pose = { pose: 'sit', tail, eyes, mouth: happyFace, ear, fire };
         p.pose = pose.pose;
 
-        if (p.el) p.el.style.transform = `translate(${Math.round(p.x)}px, ${-Math.round(p.y + bob + lift)}px)`;
+        if (p.el) p.el.style.transform = `translate(${Math.round(p.x)}px, ${-Math.round(p.base + p.y + bob + lift)}px)`;
         if (p.sprite) {
           const key = poseKey(pose);
           if (key !== p.frame) {
             p.sprite.innerHTML = petSvg(p.kind, pose);
             p.frame = key;
           }
-          p.sprite.style.transformOrigin = fly && !perched && p.y > 3 ? '50% 50%' : '50% 100%';
+          p.sprite.style.transformOrigin = fly && !perched && p.y - floor > 3 ? '50% 50%' : '50% 100%';
           p.sprite.style.transform = `scale(${(p.dir * sx).toFixed(3)}, ${sy.toFixed(3)})${rot ? ` rotate(${(p.dir * rot).toFixed(1)}deg)` : ''}`;
         }
         if (p.el) p.el.classList.toggle('glow', glowing);
@@ -650,7 +805,7 @@ export function Pets({ page }: { page: string }) {
                 say(p, 'zz… 5 more min', 1600);
                 return;
               }
-              if (p.mode === 'perch') {
+              if (p.mode === 'perch' || p.mode === 'leap') {
                 say(p, p.info.sound); // stays put on its friend's head
                 float(p, 'pet-heart', '♥');
                 return;

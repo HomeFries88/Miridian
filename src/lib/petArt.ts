@@ -322,30 +322,30 @@ function dog(s: Pose): Pix {
 
 // ── Fox: orange with dark socks and a big white-tipped tail ──
 const FOX_HEAD = [
-  '..D....D.....',
-  '..oD..oD.....',
-  '.ooo.ooo.....',
-  '.ooooooo.....',
-  'oooooooooo...',
-  'ooooooooooooD',
-  '.oowwwwwww...',
-  '..wwwww......',
+  '..D....D....',
+  '..oD..oD....',
+  '.ooo.ooo....',
+  '.ooooooo....',
+  'ooooooooooo.',
+  'oooooooooooD',
+  '.oowwwwwwww.',
+  '..wwwwww....',
 ];
 const FOX_EAR = [
-  '..D.....D....',
-  '..oD...oD....',
-  '.ooo..ooo....',
-  '.ooooooo.....',
-  'oooooooooo...',
-  'ooooooooooooD',
-  '.oowwwwwww...',
-  '..wwwww......',
+  '..D.....D...',
+  '..oD...oD...',
+  '.ooo..ooo...',
+  '.ooooooo....',
+  'ooooooooooo.',
+  'oooooooooooD',
+  '.oowwwwwwww.',
+  '..wwwwww....',
 ];
 function foxHead(p: Pix, x: number, y: number, s: Pose, pal: Palette, asleep = false) {
   p.stamp(x, y, s.ear ? FOX_EAR : FOX_HEAD, pal);
   if (asleep) p.pts([[x + 6, y + 4], [x + 7, y + 4]], pal.e);
   else eye(p, [x + 7, y + 4], s.eyes, pal.e);
-  if (s.mouth) p.pts([[x + 9, y + 6], [x + 10, y + 6], [x + 11, y + 6]], MOUTH);
+  if (s.mouth) p.pts([[x + 8, y + 6], [x + 9, y + 6], [x + 10, y + 6]], MOUTH);
 }
 const WISP = ['#7fd6ff', '#c9f1ff'];
 /** Kitsune: little blue spirit flames that drift around it. */
@@ -886,18 +886,20 @@ export interface PetInfo {
   awake: 'day' | 'night' | 'any';
   /** Flying creatures that land and sit (and the bird perches on friends). */
   lands?: boolean;
+  /** Jumps up onto the tops of windows. (Fliers land on them anyway.) */
+  climbs?: boolean;
 }
 
 export const PETS: PetInfo[] = [
-  { id: 'cat', name: 'Cat', sound: 'meow', hint: 'Strolls, sits, curls up to nap', speed: 28, move: 'walk', awake: 'any' },
+  { id: 'cat', name: 'Cat', sound: 'meow', hint: 'Strolls, sits, curls up to nap', speed: 28, move: 'walk', awake: 'any', climbs: true },
   { id: 'dog', name: 'Dog', sound: 'woof!', hint: 'Trots and wags its tail', speed: 40, move: 'walk', awake: 'day' },
-  { id: 'fox', name: 'Fox', sound: 'yip!', hint: 'Quick, with a big bushy tail', speed: 46, move: 'walk', awake: 'any' },
-  { id: 'redpanda', name: 'Red Panda', sound: 'squeak!', hint: 'Ambles about with its ringed tail', speed: 30, move: 'walk', awake: 'any' },
+  { id: 'fox', name: 'Fox', sound: 'yip!', hint: 'Quick, with a big bushy tail', speed: 46, move: 'walk', awake: 'any', climbs: true },
+  { id: 'redpanda', name: 'Red Panda', sound: 'squeak!', hint: 'Ambles about with its ringed tail', speed: 30, move: 'walk', awake: 'any', climbs: true },
   { id: 'capybara', name: 'Capybara', sound: '…chill', hint: 'Very calm. Everyone likes to sit by it', speed: 18, move: 'walk', awake: 'any' },
-  { id: 'bunny', name: 'Bunny', sound: '*thump*', hint: 'Hops in little bursts', speed: 44, move: 'hop', awake: 'day' },
-  { id: 'frog', name: 'Frog', sound: 'ribbit', hint: 'Big leaps; snaps at flies', speed: 54, move: 'hop', awake: 'any' },
+  { id: 'bunny', name: 'Bunny', sound: '*thump*', hint: 'Hops in little bursts', speed: 44, move: 'hop', awake: 'day', climbs: true },
+  { id: 'frog', name: 'Frog', sound: 'ribbit', hint: 'Big leaps; snaps at flies', speed: 54, move: 'hop', awake: 'any', climbs: true },
   { id: 'penguin', name: 'Penguin', sound: 'squawk!', hint: 'Waddles, belly-slides when excited', speed: 22, move: 'waddle', awake: 'day' },
-  { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'A fox spirit. Glows at night', speed: 40, move: 'walk', awake: 'night' },
+  { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'A fox spirit. Glows at night', speed: 40, move: 'walk', awake: 'night', climbs: true },
   { id: 'bird', name: 'Little Bird', sound: 'tweet!', hint: 'Flutters about, perches on friends', speed: 50, move: 'fly', awake: 'day', lands: true },
   { id: 'owl', name: 'Owl', sound: 'hoo hoo', hint: 'Sleeps by day, flies at night', speed: 34, move: 'fly', awake: 'night', lands: true },
   { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Flies overhead, lands to nap', speed: 36, move: 'fly', awake: 'any' },
