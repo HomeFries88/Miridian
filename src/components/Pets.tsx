@@ -13,7 +13,7 @@ import type { AppState } from '../store';
  * straight to the DOM (no React render per frame).
  */
 
-const SCALE = 3;
+const SCALE = 2;
 const W = ART_W * SCALE;
 const H = ART_H * SCALE;
 const DEFAULT_PETS: PetKind[] = ['cat'];
