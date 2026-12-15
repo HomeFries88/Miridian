@@ -239,7 +239,7 @@ function cat(s: Pose): Pix {
   p.ell(14.4, 13.4, 8, 3.6, o); // body
   p.ell(10, 14.6, 3.6, 2.6, o); // haunch
   p.pts([[10, 10], [10, 11], [13, 10], [13, 11], [16, 10], [16, 11]], d); // tabby stripes
-  p.ell(16, 16.4, 4.5, 1, w); // belly
+  p.ell(16.6, 16.6, 3, 0.8, w); // belly
   legs(p, s, b, 'near');
   p.ell(21, 11.5, 2.6, 3, o); // neck
   catHead(p, 19, 4, s, pal);
@@ -347,20 +347,6 @@ function foxHead(p: Pix, x: number, y: number, s: Pose, pal: Palette, asleep = f
   else eye(p, [x + 7, y + 4], s.eyes, pal.e);
   if (s.mouth) p.pts([[x + 9, y + 6], [x + 10, y + 6], [x + 11, y + 6]], MOUTH);
 }
-interface FoxLook {
-  pal: Palette;
-  far: string;
-  k: string;
-  /** Kitsune: three tails and red markings. */
-  spirit?: boolean;
-}
-const FOX: FoxLook = { pal: { o: '#e8742c', w: '#fff4e6', D: '#3b2417', e: '#1d120a' }, far: '#b8541a', k: '#3b1f10' };
-const KITSUNE: FoxLook = {
-  pal: { o: '#f4ede4', w: '#ffffff', D: '#d23a40', e: '#7a1426' },
-  far: '#cbbcab',
-  k: '#5e2a34',
-  spirit: true,
-};
 const WISP = ['#7fd6ff', '#c9f1ff'];
 /** Kitsune: little blue spirit flames that drift around it. */
 function wisps(p: Pix, s: Pose) {
@@ -369,61 +355,106 @@ function wisps(p: Pix, s: Pose) {
   const spots: XY[] = [[3, 3 + (t % 2)], [10, 2 + ((t + 1) % 2)], [27, 14 + (t % 2)]];
   for (const [x, y] of spots) p.px(x, y, WISP[1]).px(x, y + 1, WISP[1]).pts([[x - 1, y + 2], [x, y + 2], [x + 1, y + 2], [x, y + 3]], WISP[0]);
 }
-function foxlike(s: Pose, look: FoxLook): Pix {
-  const { pal, far, k, spirit } = look;
+function fox(s: Pose): Pix {
+  const pal: Palette = { o: '#e8742c', w: '#fff4e6', D: '#3b2417', e: '#1d120a' };
   const { o, w, D } = pal;
+  const far = '#b8541a', k = '#3b1f10';
   const p = new Pix();
   const tail = s.tail ?? 0;
-  const head = (x: number, y: number, asleep = false) => {
-    foxHead(p, x, y, s, pal, asleep);
-    if (spirit) p.pts([[x + 4, y + 3], [x + 5, y + 2]], D); // red marking over the eye
-  };
   if (s.pose === 'sit') {
     const [tx, ty] = ([[7, 19.4], [6.6, 18.8], [7.4, 19.8]] as XY[])[tail];
-    if (spirit) {
-      // Three tails fanned out behind, each outlined so they read separately.
-      p.ell(tx + 0.4, ty - 8.4, 4.2, 1.8, o).ell(tx - 3, ty - 8.4, 1.4, 1.6, D).outline(k);
-      p.ell(tx - 1.2, ty - 4.4, 4.6, 1.8, o).ell(tx - 5, ty - 4.4, 1.4, 1.6, D).outline(k);
-    }
-    p.ell(tx, ty, 5, 2.6, o).ell(tx - 4, ty, 1.8, 2, spirit ? D : w); // bushy tail swept round, tip
+    p.ell(tx, ty, 5, 2.6, o).ell(tx - 4, ty, 1.8, 2, w); // bushy tail swept round, white tip
     p.ell(14, 17.6, 4.6, 4.6, o); // haunch
     p.ell(18.4, 13.6, 3.2, 5.4, o); // chest
     p.rect(19, 16, 2, 7, far).rect(19, 21, 2, 2, D); // far front leg, dark sock
     p.rect(17, 16, 2, 7, o).rect(17, 20, 2, 3, D); // near front leg, dark sock
     p.rect(13, 21, 3, 2, o).rect(14, 22, 2, 1, D); // back foot
-    p.ell(20, 13, 1.6, 3.4, w); // chest
+    p.ell(20, 13, 1.6, 3.4, w); // white chest
+    foxHead(p, 13, 2, s, pal);
+    return p.outline(k);
+  }
+  if (s.pose === 'sleep') {
+    p.ell(14, 18.6, 7.4, 4, o);
+    p.ell(15, 21, 8.4, 1.8, o).ell(22, 21, 1.8, 1.5, w); // tail wrapped round the front
+    foxHead(p, 16, 11, s, pal, true);
+    return p.outline(k);
+  }
+  const cy = [11, 12.4, 9.6][tail];
+  p.ell(5, cy, 4.8, 2.6, o).ell(1.6, cy - 0.2, 1.8, 2, w); // bushy tail, white tip
+  const b: Build = { back: 9, front: 18, top: 15, near: o, far, paw: D, farPaw: D };
+  legs(p, s, b, 'far');
+  p.ell(14.4, 13.4, 7.4, 3.2, o); // body
+  p.ell(10.4, 14.2, 3.2, 2.6, o); // haunch
+  p.ell(18.6, 15, 3, 1.4, w); // white chest
+  legs(p, s, b, 'near');
+  p.ell(20.4, 11.2, 2.4, 2.8, o); // neck
+  foxHead(p, 18, 3, s, pal);
+  return p.outline(k);
+}
+
+// ── Kitsune: a white fox spirit with three red-tipped tails ──
+/**
+ * One plump tail along a path: thin at the base, fullest in the middle, tapering to a red
+ * tip. The three tails are told apart by shade.
+ */
+function spiritTail(p: Pix, list: [number, number][], c: string, tip: string) {
+  const r = [1.3, 1.9, 2.3, 2.2, 1.8];
+  list.forEach(([x, y], i) => p.ell(x + 0.5, y + 0.5, r[i] ?? 1.6, r[i] ?? 1.6, c));
+  const [tx, ty] = list[list.length - 1];
+  const [px, py] = list[list.length - 2];
+  p.ell(tx + 0.5 + (tx - px) * 0.25, ty + 0.5 + (ty - py) * 0.25, 1.5, 1.5, tip);
+}
+function kitsune(s: Pose): Pix {
+  const pal: Palette = { o: '#f3ebe0', w: '#ffffff', D: '#d8434a', e: '#3a1020' };
+  const { o, w, D } = pal;
+  const sh = '#d3c3b1', back = '#c2ae99', mid = '#ddd0c1', k = '#5e2a34';
+  const p = new Pix();
+  const sway = [0, 1, -1][s.tail ?? 0];
+  const head = (x: number, y: number, asleep = false) => {
+    foxHead(p, x, y, s, pal, asleep);
+    p.pts([[x + 5, y + 3], [x + 6, y + 3]], D); // red markings above the eye
+    p.px(x + 3, y + 3, D);
+  };
+  if (s.pose === 'sit') {
+    // Three tails fanned up behind: back-most darkest.
+    spiritTail(p, [[10, 17], [9, 15], [8.4, 12.8], [8.4 + sway, 10.4], [9 + sway, 8]], back, D);
+    spiritTail(p, [[10, 18], [8, 17], [6.2, 16], [4.6, 14.6 + sway], [3.6, 12.6 + sway]], mid, D);
+    spiritTail(p, [[10.4, 20], [8.4, 20], [6.4, 20], [4.4, 19.6], [2.8, 18.6 + sway]], o, D);
+    p.ell(14, 17.6, 4.6, 4.6, o); // haunch
+    p.ell(12.6, 19.6, 2.2, 1.8, sh); // shading on the haunch
+    p.ell(18.4, 13.6, 3.2, 5.4, o); // chest
+    p.rect(19, 16, 2, 7, sh); // far front leg
+    p.rect(17, 16, 2, 7, o).pts([[17, 22], [18, 22]], sh); // near front leg
+    p.rect(13, 21, 4, 2, o).rect(15, 22, 2, 1, sh); // back foot
+    p.ell(20, 13, 1.6, 3.4, w); // chest ruff
     head(13, 2);
     wisps(p, s);
     return p.outline(k);
   }
   if (s.pose === 'sleep') {
-    p.ell(14, 18.6, 7.4, 4, o);
-    if (spirit) p.ell(12, 14.6, 6, 1.6, o).ell(6.4, 14.6, 1.4, 1.4, D).outline(k);
-    p.ell(15, 21, 8.4, 1.8, o).ell(22, 21, 1.8, 1.5, spirit ? D : w); // tail wrapped round the front
-    head(16, 11, true);
+    spiritTail(p, [[8, 15.4], [10, 14.6], [12, 14.4], [14, 14.4], [16, 14.6]], back, D); // tails as a blanket
+    p.ell(14, 18.6, 7.4, 4, o).ell(14, 21.2, 6, 1, sh);
+    spiritTail(p, [[8, 20.6], [10, 20.8], [12.4, 20.8], [15, 20.8], [17.6, 20.8]], mid, D); // curled round the front
+    head(17, 11, true);
     wisps(p, s);
     return p.outline(k);
   }
-  const cy = [11, 12.4, 9.6][tail];
-  if (spirit) {
-    // Three tails: the two behind are outlined first so each reads separately.
-    p.ell(6.4, cy - 5, 4.6, 1.8, o).ell(2.6, cy - 5.2, 1.4, 1.6, D);
-    p.ell(6.8, cy + 4.4, 4.2, 1.7, o).ell(3.4, cy + 4.6, 1.4, 1.6, D).outline(k);
-  }
-  p.ell(5, cy, 4.8, 2.6, o).ell(1.6, cy - 0.2, 1.8, 2, spirit ? D : w); // bushy tail, tip
-  const b: Build = { back: 9, front: 18, top: 15, near: o, far, paw: D, farPaw: D };
+  // Walking: a fan of three plump tails behind (up, out, down), back-most darkest.
+  spiritTail(p, [[8.4, 11], [7.2, 9], [6.4, 7], [6 + sway, 4.8], [6.2 + sway, 2.8]], back, D);
+  spiritTail(p, [[8, 12.4], [6.4, 11.6], [4.8, 10.8], [3.4, 10 + sway * 0.6], [2.4, 9.2 + sway]], mid, D);
+  spiritTail(p, [[8, 13.6], [6.4, 14.4], [4.8, 15.2], [3.6, 16.2 + sway * 0.6], [2.8, 17.4 + sway]], o, D);
+  const b: Build = { back: 9, front: 18, top: 15, near: o, far: sh, paw: sh, farPaw: sh };
   legs(p, s, b, 'far');
-  p.ell(14.4, 13.4, 7.4, 3.2, o); // body
-  p.ell(10.4, 14.2, 3.2, 2.6, o); // haunch
-  p.ell(18.6, 15, 3, 1.4, w); // chest
+  p.ell(14.4, 13.4, 7.2, 3.2, o); // body
+  p.ell(10.6, 14.2, 3.2, 2.6, o); // haunch
+  p.ell(14.6, 16, 5.2, 0.9, sh); // shading along the belly
+  p.ell(19, 14.4, 2.2, 1.8, w); // chest ruff
   legs(p, s, b, 'near');
   p.ell(20.4, 11.2, 2.4, 2.8, o); // neck
   head(18, 3);
   wisps(p, s);
   return p.outline(k);
 }
-const fox = (s: Pose) => foxlike(s, FOX);
-const kitsune = (s: Pose) => foxlike(s, KITSUNE);
 
 // ── Red panda: rusty red with a ringed tail, dark legs and a white-trimmed face ──
 const RP_HEAD = [
@@ -472,20 +503,21 @@ function redpanda(s: Pose): Pix {
     head(16, 11, true);
     return p.outline(k);
   }
+  // A thick tail carried out behind, gently drooping (red pandas don't hold it up like a cat).
   const tails: XY[][] = [
-    [[7, 13], [5, 13], [4, 12], [3, 10], [3, 8], [3, 6]],
-    [[7, 13], [5, 13], [3, 13], [2, 12], [2, 10], [2, 8]],
-    [[7, 13], [5, 12], [4, 10], [4, 8], [5, 6], [6, 5]],
+    [[8, 14], [6, 15], [5, 16], [3, 16], [2, 15], [2, 14]],
+    [[8, 14], [6, 15], [5, 15], [3, 15], [2, 14], [2, 13]],
+    [[8, 14], [6, 14], [5, 14], [3, 13], [2, 12], [2, 11]],
   ];
   p.fluffy(tails[tail], [o, ring]);
-  const b: Build = { back: 8, front: 18, top: 15, near: D, far, paw: D, farPaw: far };
+  const b: Build = { back: 9, front: 18, top: 17, near: D, far, paw: D, farPaw: far };
   legs(p, s, b, 'far');
-  p.ell(14.4, 13.4, 7.8, 3.6, o); // body
-  p.ell(10, 14.6, 3.4, 2.6, o); // haunch
-  p.ell(16, 16.2, 5, 1.2, D); // dark belly
+  p.ell(15, 14.6, 7.2, 3.4, o); // long, low body
+  p.ell(10.8, 15.4, 3.2, 2.6, o); // haunch
+  p.ell(16, 17.4, 4.6, 1, D); // dark belly
   legs(p, s, b, 'near');
-  p.ell(21, 11.5, 2.6, 3, o); // neck
-  head(19, 4);
+  p.ell(21, 12.6, 2.6, 3, o); // neck
+  head(19, 5);
   return p.outline(k);
 }
 
@@ -551,22 +583,25 @@ function bunny(s: Pose): Pix {
     p.ell(10.6, 18, 1.8, 1.8, w);
     p.ell(15.6, 19.2, 6, 3.4, o);
     p.ell(20.6, 18.4, 3, 2.6, o);
-    p.rect(13, 15, 7, 2, d).rect(14, 15, 5, 1, pk).rect(13, 16, 6, 1, o); // ears laid flat along the back
+    p.thick([[18, 16], [16, 15], [14, 15], [12, 15]], d).thick([[19, 16], [17, 16], [15, 16]], o); // ears laid back along the body
     p.pts([[20, 18], [21, 18]], e); // eyes shut
     p.px(23, 19, n);
     return p.outline(k);
   }
-  // Sitting (also between hops).
-  p.ell(10, 16.6, 1.8, 1.8, w); // cotton tail
-  p.ell(15, 18.6, 5.6, 4, o); // body
-  p.rect(12, 21, 6, 2, o).rect(16, 22, 2, 1, w); // big hind foot
-  p.rect(19, 20, 2, 3, o).px(20, 22, w); // front paw
+  // Sitting (also between hops): a round rear, the back sloping up to the head.
+  p.ell(9.4, 17, 1.8, 1.8, w); // cotton tail
+  p.ell(13.4, 18.6, 4.4, 4, o); // haunch
+  p.ell(16.4, 18.2, 4, 3.6, o); // body
+  p.ell(18.8, 16, 2.4, 2.8, o); // chest
+  p.ell(11.6, 19.6, 1.6, 1.6, d); // thigh shading
+  p.rect(11, 21, 7, 2, o).rect(16, 22, 2, 1, w); // long hind foot
+  p.rect(19, 19, 2, 4, o).px(20, 22, w); // front paw
   p.ell(20.6, 13.4, 3.4, 3, o); // head
-  p.ell(21.6, 15, 1.6, 1.2, w); // muzzle
-  // Ears: the far one behind, the near one up (or flopped over when it twitches).
-  p.rect(17, 5, 2, 7, d);
-  if (s.ear) p.rect(19, 8, 2, 4, o).rect(21, 7, 3, 2, o).rect(21, 8, 2, 1, pk);
-  else p.rect(19, 4, 2, 8, o).rect(20, 5, 1, 6, pk);
+  p.ell(21.8, 15, 1.6, 1.2, w); // muzzle
+  // Ears angled back from the top of the head: the far one darker, the near one pink inside.
+  p.thick([[17, 10], [16, 8], [16, 6], [15, 4]], d);
+  if (s.ear) p.thick([[19, 10], [17, 9], [15, 9]], o).pts([[17, 10], [16, 10]], pk); // near ear flopped back
+  else p.thick([[19, 10], [18, 8], [18, 6], [17, 4]], o).pts([[19, 8], [19, 7], [18, 6], [18, 5]], pk);
   dot(p, [21, 12], s.eyes, e);
   p.px(23, 14, n);
   if (s.mouth) p.px(22, 15, MOUTH);
