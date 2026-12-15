@@ -225,6 +225,63 @@ export const THEMES: Theme[] = [
       '--white': '#f6f1eb', // the palette's #dbd3c9 sand, lightened for text
     },
   },
+  {
+    id: 'berry-mocha',
+    name: 'Berry Mocha',
+    swatch: ['#241715', '#402a2c', '#957186', '#d9b8c4'],
+    vars: {
+      '--ink': '#241715',
+      '--space': '#402a2c', // mocha panels
+      '--space-2': '#4e2c3c', // the palette's #703d57 plum, deepened
+      '--cerulean': '#957186', // mauve borders / grid
+      '--sky': '#d9b8c4', // rose-pink accents
+      '--signal': '#ff6b6b', // coral-red for overdue (it stands apart from the soft pinks)
+      '--white': '#f8eef1',
+    },
+  },
+  {
+    id: 'lychee',
+    name: 'Lychee',
+    swatch: ['#450920', '#a53860', '#ffa5ab', '#f9dbbd'],
+    vars: {
+      '--ink': '#2a0513', // the palette's #450920, darkened for the background
+      '--space': '#450920', // wine panels
+      '--space-2': '#370718',
+      '--cerulean': '#a53860', // berry borders / grid
+      '--sky': '#ffa5ab', // lychee-pink accents
+      '--signal': '#ffc857', // gold for overdue (red would blend with the pinks)
+      '--white': '#f9dbbd', // peach text
+    },
+  },
+  {
+    id: 'nightshade',
+    name: 'Nightshade',
+    swatch: ['#170f11', '#402039', '#9b287b', '#e2fcef'],
+    vars: {
+      '--ink': '#170f11',
+      '--space': '#402039', // aubergine panels
+      '--space-2': '#2e1729',
+      '--cerulean': '#9b287b', // magenta borders / grid
+      '--sky': '#e07ccc', // the palette's #9b287b magenta, brightened so accents read on the dark panels
+      '--signal': '#ffb347', // amber for overdue
+      '--white': '#e2fcef', // mint text
+    },
+  },
+  {
+    id: 'taro',
+    name: 'Taro',
+    swatch: ['#485665', '#8e7c93', '#d0a5c0', '#f6c0d0'],
+    vars: {
+      // The palette is mostly light colors, so the background is its #485665 slate, darkened.
+      '--ink': '#1c222a',
+      '--space': '#2e3743',
+      '--space-2': '#252d37',
+      '--cerulean': '#8e7c93', // mauve-grey borders / grid
+      '--sky': '#d0a5c0', // taro-purple accents
+      '--signal': '#ff8f70', // coral for overdue
+      '--white': '#fbeef3', // the palette's #f6c0d0 pink, lightened for text
+    },
+  },
 ];
 
 export const DEFAULT_THEME = 'ocean';
