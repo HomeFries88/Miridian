@@ -412,8 +412,12 @@ function kitsune(s: Pose): Pix {
   const sway = [0, 1, -1][s.tail ?? 0];
   const head = (x: number, y: number, asleep = false) => {
     foxHead(p, x, y, s, pal, asleep);
-    p.pts([[x + 5, y + 3], [x + 6, y + 3]], D); // red markings above the eye
-    p.px(x + 3, y + 3, D);
+    // A gentle face: a red mark on the forehead (not over the eye, which read as a frown),
+    // big round eyes with a glint, and a little pink blush.
+    p.px(x + 4, y + 3, D);
+    if (!asleep && (s.eyes ?? 'open') === 'open') p.rect(x + 6, y + 3, 2, 2, pal.e).px(x + 7, y + 3, '#ffffff');
+    if (!asleep) p.px(x + 8, y + 5, '#f6a7b2');
+    p.px(x + 11, y + 5, '#a8485a'); // a soft rose nose
   };
   if (s.pose === 'sit') {
     // Three tails fanned up behind: back-most darkest.
