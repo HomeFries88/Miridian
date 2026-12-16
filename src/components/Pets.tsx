@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getState, useStore } from '../store';
 import { hhmmToMin, nowMinutes } from '../lib/dates';
 import { segDone } from '../lib/scheduler';
-import { ART_H, ART_W, FLAME_COUNT, FLAME_H, FLAME_W, PETS, POOF_COUNT, flameSvg, headTop, petSvg, poofSvg, poseKey, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { ART_H, ART_W, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, PETS, POOF_COUNT, ducklingSvg, flameSvg, headTop, petSvg, poofSvg, poseKey, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
 /*
@@ -16,6 +16,10 @@ import type { AppState } from '../store';
  *    land on them; if a window scrolls away or a dialog opens, they hop back down;
  *  - the kitsune has powers: it conjures rings of blue fox fire, and slips into the shape of a
  *    random other creature for a few seconds (moving like it too) before turning back;
+ *  - others have their own habits: the phoenix burns up and is reborn from its ashes, the ghost
+ *    fades in and out and spooks whoever it meets, the unicorn's horn glows, the cerberus pup's
+ *    heads bark in turn, the raccoon finds snacks, the panda munches bamboo and rolls, the
+ *    axolotl blows bubbles, and two ducklings follow the duck;
  *  - they gather into a pile to nap through your plan's breaks, celebrate when you check off
  *    work, say hi when you click them, and pop into each window you switch to in a poof.
  * One animation loop moves them, writing straight to the DOM (no React render per frame).
@@ -45,7 +49,10 @@ type Mode =
   | 'climb' // walking over to a window to jump up onto it
   | 'leap' // in the air, jumping up onto a window or back down
   | 'land' // a flier heading for the top of a window
-  | 'cast'; // the kitsune, conjuring fox fire
+  | 'cast' // showing off: fox fire, a glowing horn, bubbles, three barks, a boo
+  | 'munch' // raccoon, panda: sitting with a snack
+  | 'roll' // panda: a slow roll
+  | 'rebirth'; // phoenix: lands, burns to ash, and rises again
 interface Pet {
   kind: PetKind;
   info: PetInfo;
@@ -86,6 +93,10 @@ interface Pet {
   fireAt: number; // fox fire: when it was conjured (0: none)
   flames: HTMLElement[];
   powerAt: number; // next show of power
+  ashAt: number; // phoenix: when it touched down to be reborn (0: not yet)
+  burst: number; // …and how many bursts of flame there have been
+  barks: number; // cerberus: how many heads have barked
+  kids: { el: HTMLElement; x: number; dist: number; dir: 1 | -1; frame: string }[]; // the duck's ducklings
   hover: number; // disguised as a flier: how far off the ground it flutters
   frame?: string;
   el?: HTMLDivElement | null;
@@ -106,6 +117,16 @@ const FIRE_CIRCLE = 2.8;
 const FIRE_OFF = 0.7;
 /** Shapeshifting: ms from the start of the poof to the swap (when the cloud is biggest). */
 const SWAP = 140;
+/** Phoenix, from touching down (s): it blazes, burns to ash, a chick peeks out, it rises. */
+const ASH = 1.1;
+const PEEK = 2.8;
+const RISE = 4;
+/** Panda: one turn of its roll (s). */
+const TURN = 1.4;
+/** When each creature next shows off its habit (ms). */
+const nextShow = (kind: PetKind) => (kind === 'phoenix' ? rand(40_000, 80_000) : rand(15_000, 30_000));
+const PASTELS = ['#ff9ecb', '#b69bff', '#8ed4ff', '#ffd166'];
+const DUCKLINGS = 2;
 const RUNNING: Mode[] = ['zoom', 'chase', 'flee'];
 
 // ── The clock ──
@@ -134,7 +155,7 @@ function onBreak(): boolean {
 }
 
 /** A puff of pixel cloud at (x, height y). */
-function poof(wrap: HTMLElement | null, x: number, y: number) {
+function poof(wrap: HTMLElement | null, x: number, y: number, fiery = false) {
   if (!wrap) return;
   const el = document.createElement('div');
   el.className = 'pet-poof';
@@ -146,7 +167,7 @@ function poof(wrap: HTMLElement | null, x: number, y: number) {
   let i = 0;
   const next = () => {
     if (i >= POOF_COUNT) return el.remove();
-    el.innerHTML = poofSvg(i++);
+    el.innerHTML = poofSvg(i++, fiery);
     setTimeout(next, 70);
   };
   next();
@@ -242,6 +263,10 @@ export function Pets({ page }: { page: string }) {
         fireAt: 0,
         flames: [],
         powerAt: now + rand(7000, 14_000),
+        ashAt: 0,
+        burst: 0,
+        barks: 0,
+        kids: [],
         hover: 0,
         bubbleUntil: 0,
       } satisfies Pet;
@@ -256,11 +281,12 @@ export function Pets({ page }: { page: string }) {
     p.bubble.classList.add('on');
     p.bubbleUntil = performance.now() + ms;
   };
-  const float = (p: Pet, cls: string, text: string) => {
+  const float = (p: Pet, cls: string, text: string, color?: string) => {
     if (!p.el) return;
     const h = document.createElement('span');
     h.className = cls;
     h.textContent = text;
+    if (color) h.style.color = color;
     h.style.left = `${rand(W * 0.15, W * 0.7)}px`;
     h.style.animationDelay = `${rand(0, 0.25)}s`;
     p.el.appendChild(h);
@@ -322,7 +348,7 @@ export function Pets({ page }: { page: string }) {
         say(p, 'zz… nice', 1800);
         continue; // on a break: a sleepy thumbs-up, then back to the nap
       }
-      if (p.mode !== 'leap') start(p, 'happy', 2400);
+      if (p.mode !== 'leap' && p.mode !== 'rebirth') start(p, 'happy', 2400);
       if (p.kind === 'kitsune' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) foxFire(p); // its own fireworks
       say(p, pick(CHEERS), 1900);
       float(p, 'pet-heart', '♥');
@@ -434,6 +460,7 @@ export function Pets({ page }: { page: string }) {
           p.leap = null;
           p.base = 0;
           endPowers(p);
+          for (const c of p.kids) c.x = p.x + W / 2;
           start(p, 'spawn', 900);
           if (Math.random() < 0.5) say(p, pick(HELLOS), 1100);
         }
@@ -485,7 +512,7 @@ export function Pets({ page }: { page: string }) {
           start(p, 'walk', rand(2000, 4000));
         }
         // The bird hops off a friend who starts running about.
-        if (p.mode === 'perch' && !p.napOnBreak && p.target && [...RUNNING, 'happy', 'play'].includes(p.target.mode)) {
+        if (p.mode === 'perch' && !p.napOnBreak && p.target && [...RUNNING, 'happy', 'play', 'roll'].includes(p.target.mode)) {
           start(p, 'walk', rand(2500, 4000));
           p.alt = rand(24, 52);
           say(p, '!', 700);
@@ -503,7 +530,7 @@ export function Pets({ page }: { page: string }) {
             } else if (p.as && now >= sh.back) {
               p.as = p.shift = null;
               p.hover = 0;
-              p.powerAt = now + rand(15_000, 30_000);
+              p.powerAt = now + nextShow(p.kind);
               say(p, pick(['hehe', 'kon!', 'ta-da!', '♪']), 1200);
             } else if (p.as && !sh.poofedBack && now >= sh.back - SWAP) {
               sh.poofedBack = true;
@@ -517,7 +544,7 @@ export function Pets({ page }: { page: string }) {
             } else {
               start(p, 'cast', (FIRE_CIRCLE + FIRE_OFF) * 1000);
               foxFire(p);
-              p.powerAt = now + rand(15_000, 30_000);
+              p.powerAt = now + nextShow(p.kind);
               say(p, pick(['✦', 'kon…', '~']), 1200);
               // Anyone close by is impressed.
               for (const q of others)
@@ -526,6 +553,54 @@ export function Pets({ page }: { page: string }) {
                   say(q, pick(['ooh!', '!', 'wow']), 1300);
                 }
             }
+          }
+        }
+
+        // ── Everyone else's habits ──
+        const free = !still && !breakNow && !p.napOnBreak && (p.mode === 'idle' || p.mode === 'walk' || (p.mode === 'greet' && !p.target && now >= p.until));
+        if (free && now >= p.powerAt && p.kind !== 'kitsune') {
+          p.powerAt = now + nextShow(p.kind);
+          if (p.kind === 'phoenix') {
+            p.ashAt = p.burst = 0;
+            start(p, 'rebirth', 1e9);
+          } else if (p.kind === 'raccoon' || (p.kind === 'panda' && (p.ledge || Math.random() < 0.6))) {
+            start(p, 'munch', rand(4500, 7500));
+            say(p, p.kind === 'panda' ? 'bamboo!' : pick(['a cookie!', 'ooh, snack']), 1300);
+          } else if (p.kind === 'panda') start(p, 'roll', TURN * 2000);
+          else if (p.kind === 'unicorn' || p.kind === 'axolotl') {
+            start(p, 'cast', 2600);
+            say(p, p.kind === 'unicorn' ? '✨' : 'blub blub', 1300);
+          } else if (p.kind === 'cerberus') {
+            p.barks = 0;
+            start(p, 'cast', 2100);
+          }
+        }
+        if (p.mode === 'cast' && p.kind === 'cerberus' && p.barks < 3 && p.t > 0.1 + p.barks * 0.6) say(p, ['woof!', 'arf!', 'WOOF!'][p.barks++], 550);
+        if (p.mode === 'munch' && Math.random() < dt * 0.5) say(p, pick(['*munch*', '*nom*', '*crunch*']), 800);
+        // The ghost drifts up behind someone… boo!
+        if (p.kind === 'ghost' && free && now >= p.socialAt) {
+          const q = others.find((o) => o.info.move !== 'fly' && (o.mode === 'idle' || o.mode === 'walk') && Math.abs(o.x - p.x) < W * 0.7 && Math.abs(o.base + o.y - p.y) < H * 1.5);
+          if (q) {
+            p.socialAt = now + rand(14_000, 28_000);
+            q.socialAt = Math.max(q.socialAt, now + 4000);
+            p.dir = q.x >= p.x ? 1 : -1;
+            start(p, 'cast', 1300);
+            say(p, 'boo!', 1200);
+            q.dir = q.x < p.x ? 1 : -1;
+            start(q, 'play', 900);
+            say(q, pick(['eek!', '!!', 'ah!']), 1100);
+          }
+        }
+        // The phoenix: lands, blazes, burns down to ash, peeks out, and rises again.
+        if (p.mode === 'rebirth' && p.ashAt) {
+          const at = (now - p.ashAt) / 1000;
+          if (p.burst === 0 && at >= ASH - 0.14) (p.burst = 1), poof(wrap.current, p.x, p.y, true);
+          else if (p.burst === 1 && at >= PEEK) (p.burst = 2), say(p, 'peep?', 900);
+          else if (p.burst === 2 && at >= RISE - 0.14) (p.burst = 3), poof(wrap.current, p.x, p.y, true);
+          else if (at >= RISE) {
+            p.ledge = null;
+            start(p, 'happy', 1800); // up with a loop-the-loop
+            say(p, 'reborn!', 1400);
           }
         }
         /** What it looks like (and how that gets around): itself, unless it's a kitsune in disguise. */
@@ -646,8 +721,8 @@ export function Pets({ page }: { page: string }) {
         }
 
         // ── Move ──
-        const mult = { zoom: 2.6, chase: 2.2, flee: 2.3, gather: 1.3, climb: 1.2, land: 1.3 }[p.mode as string] ?? (fly && p.mode === 'happy' ? 1.6 : 1);
-        let moving = ['walk', 'zoom', 'chase', 'flee', 'visit', 'gather', 'climb', 'land'].includes(p.mode) || (fly && p.mode === 'happy');
+        const mult = { zoom: 2.6, chase: 2.2, flee: 2.3, gather: 1.3, climb: 1.2, land: 1.3, roll: 3.2 }[p.mode as string] ?? (fly && p.mode === 'happy' ? 1.6 : 1);
+        let moving = ['walk', 'zoom', 'chase', 'flee', 'visit', 'gather', 'climb', 'land', 'roll'].includes(p.mode) || (fly && p.mode === 'happy');
         // Where it may walk: along its window, or the ground.
         const lo = on && !fly ? on.left : bounds.left;
         const hi = on && !fly ? on.right : maxX;
@@ -759,16 +834,17 @@ export function Pets({ page }: { page: string }) {
           }
         } else if (fly) {
           const landing =
-            p.mode === 'sleep' || (info.lands && p.mode === 'idle') || (p.ledge && p.mode === 'idle') || (p.mode === 'gather' && Math.abs(p.goal - p.x) < 24);
+            p.mode === 'sleep' || p.mode === 'rebirth' || (info.lands && p.mode === 'idle') || (p.ledge && p.mode === 'idle') || (p.mode === 'gather' && Math.abs(p.goal - p.x) < 24);
           const nearGoal = p.mode === 'land' && Math.abs(p.goal - p.x) < 30;
           const aim = landing || nearGoal ? floor : p.mode === 'happy' ? p.alt + 22 : p.mode === 'play' ? p.alt + 10 : Math.max(p.alt, p.mode === 'land' ? floor + 20 : 0);
           p.y += (aim - p.y) * Math.min(dt * 2.5, 1);
+          if (p.mode === 'rebirth' && !p.ashAt && p.y - floor < 2) p.ashAt = now;
           if (p.y - floor > 3 && !still) bob = Math.sin((now + p.seed) / 260) * 3;
           if (p.mode === 'happy' && !still) {
             // A loop-the-loop.
             const u = Math.min(Math.max((p.t - 0.2) / 0.9, 0), 1);
             rot = -360 * (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
-          } else if (moving && p.y > 3 && p.kind === 'dragon') rot = -6; // leans into the flight
+          } else if (moving && p.y > 3 && (p.kind === 'dragon' || p.kind === 'phoenix')) rot = -6; // leans into the flight
         } else if (gait === 'hop' && moving && !still) {
           p.y = hopH * (look === 'frog' ? 20 : 13) * (mult > 1.5 ? 1.3 : 1);
           if (hopH === 0 || hopH < 0.12) (sx = 1.12), (sy = 0.88); // crouched / landing
@@ -800,6 +876,7 @@ export function Pets({ page }: { page: string }) {
           sy *= 1 + b * (p.mode === 'sleep' ? 0.045 : 0.025);
           sx *= 1 - b * 0.012;
         }
+        if (p.mode === 'roll') rot = (p.t / TURN) * 360;
         if (p.mode === 'spawn') {
           const k = still ? 1 : popScale(p.t);
           sx *= k;
@@ -814,7 +891,7 @@ export function Pets({ page }: { page: string }) {
           sx *= s;
           sy *= s;
         }
-        if (flutter) p.hover += ((moving || (look === 'dragon' && p.mode !== 'sleep') ? 14 : 0) - p.hover) * Math.min(dt * 6, 1);
+        if (flutter) p.hover += ((moving || ((look === 'dragon' || look === 'ghost') && p.mode !== 'sleep') ? 14 : 0) - p.hover) * Math.min(dt * 6, 1);
         // After dark the kitsune drifts a little above the ground.
         const glowing = look === 'kitsune' && night && p.mode !== 'sleep';
         const lift = p.hover + (glowing && !still ? 4 + Math.sin((now + p.seed) / 420) * 2 : 0);
@@ -855,16 +932,33 @@ export function Pets({ page }: { page: string }) {
         const tail = TAIL[Math.floor((now + p.seed) / tailPeriod) % 4];
         const eyes: Pose['eyes'] = happyFace ? 'happy' : blinking ? 'blink' : 'open';
         const ear = !happyFace && now >= p.earAt;
-        const fire =
-          look === 'frog'
-            ? now < p.snapUntil
-            : look === 'kitsune'
-              ? glowing && !p.fireAt // (the real flames take over during fox fire)
-              : p.mode === 'happy' && p.t > 1.15 && p.t < 2 && Math.floor(p.t * 8) % 2 === 0;
+        /** Its own extra touch right now (see Pose.fire). */
+        const extra = (): boolean => {
+          switch (look) {
+            case 'frog':
+              return now < p.snapUntil;
+            case 'kitsune':
+              return glowing && !p.fireAt; // (the real flames take over during fox fire)
+            case 'unicorn':
+              return p.mode === 'cast' || p.mode === 'happy';
+            case 'phoenix':
+              return p.mode === 'rebirth' || p.mode === 'happy';
+            case 'cerberus': // the right head blinks in its own time; asleep, it opens an eye now and then
+              return p.mode === 'sleep' ? (now + p.seed) % 9000 < 3000 : (now + p.seed) % 3700 < 150;
+            case 'dragon':
+              return p.mode === 'happy' && p.t > 1.15 && p.t < 2 && Math.floor(p.t * 8) % 2 === 0;
+            default:
+              return false; // (snacks only come out while munching)
+          }
+        };
+        const fire = extra();
         let pose: Pose;
         if (fly) {
           const flap = p.mode === 'zoom' || p.mode === 'happy' ? 75 : p.mode === 'walk' ? 115 : 165;
-          if (perched) pose = p.napOnBreak ? { pose: 'sleep' } : { pose: 'sit', tail, eyes, ear, mouth: happyFace };
+          const ash = p.mode === 'rebirth' && p.ashAt ? (now - p.ashAt) / 1000 : 0;
+          if (ash >= ASH) pose = { pose: 'ash', step: (ash >= PEEK ? 2 : 0) + (Math.floor(now / 260) % 2) };
+          else if (p.mode === 'rebirth' && p.ashAt) pose = { pose: 'sit', tail, step: Math.floor(now / 140) % 4, mouth: true, fire };
+          else if (perched) pose = p.napOnBreak ? { pose: 'sleep' } : { pose: 'sit', tail, eyes, ear, mouth: happyFace };
           else if ((p.mode === 'sleep' || p.mode === 'gather') && p.y - floor < 3) pose = { pose: 'sleep' };
           else if (info.lands && p.y - floor < 3 && !moving) pose = { pose: bouncy && p.y > 1 ? 'jump' : 'sit', tail, eyes, ear, mouth: happyFace };
           else
@@ -878,14 +972,16 @@ export function Pets({ page }: { page: string }) {
               fire,
             };
         } else if (flutter && p.mode !== 'sleep') {
-          if (look === 'dragon' || moving || p.mode === 'leap' || p.y > 3 || p.hover > 3)
+          if (look === 'dragon' || look === 'ghost' || moving || p.mode === 'leap' || p.y > 3 || p.hover > 3)
             pose = { pose: 'walk', step: Math.floor((now + p.seed) / 115) % 4, tail, eyes, ear, mouth: happyFace, fire };
           else pose = { pose: 'sit', tail, eyes, ear, mouth: happyFace };
         } else if (p.mode === 'leap') pose = { pose: 'jump', tail, eyes, mouth: true, fire };
         else if (p.mode === 'sleep') pose = { pose: 'sleep', fire };
+        else if (p.mode === 'roll') pose = { pose: 'roll' };
+        else if (p.mode === 'munch') pose = { pose: 'sit', tail, eyes, ear, mouth: Math.floor((now + p.seed) / 230) % 2 === 0, fire: true };
         else if (gait === 'hop' && (moving || bouncy))
           pose = { pose: p.y > 2 ? 'jump' : 'sit', tail, eyes, mouth: happyFace, fire };
-        else if (gait === 'waddle' && RUNNING.includes(p.mode)) pose = { pose: 'slide', eyes, mouth: true };
+        else if (look === 'penguin' && RUNNING.includes(p.mode)) pose = { pose: 'slide', eyes, mouth: true };
         else if (moving) {
           const s = Math.floor(p.dist / 6) % 4;
           if (!still && (s === 1 || s === 3)) bob = SCALE; // a little bounce in every step
@@ -902,10 +998,60 @@ export function Pets({ page }: { page: string }) {
             p.sprite.innerHTML = petSvg(look, pose);
             p.frame = key;
           }
-          p.sprite.style.transformOrigin = fly && !perched && p.y - floor > 3 ? '50% 50%' : '50% 100%';
-          p.sprite.style.transform = `scale(${(p.dir * sx).toFixed(3)}, ${sy.toFixed(3)})${rot ? ` rotate(${(p.dir * rot).toFixed(1)}deg)` : ''}`;
+          p.sprite.style.transformOrigin = p.mode === 'roll' ? '50% 69%' : fly && !perched && p.y - floor > 3 ? '50% 50%' : '50% 100%';
+          p.sprite.style.transform = `scale(${(p.dir * sx).toFixed(3)}, ${sy.toFixed(3)})${rot ? ` rotate(${rot.toFixed(1)}deg)` : ''}`;
         }
-        if (p.el) p.el.classList.toggle('glow', glowing || !!p.fireAt);
+        if (p.el) {
+          p.el.classList.toggle('glow', glowing || !!p.fireAt);
+          p.el.classList.toggle('blaze', p.mode === 'rebirth' && !!p.ashAt && p.burst === 0);
+        }
+
+        // ── Sparkles, embers and bubbles ──
+        if (!still) {
+          const every = (n: number) => Math.random() < dt * n;
+          if (look === 'unicorn' && (p.mode === 'cast' ? every(7) : moving && every(1.4))) float(p, 'pet-spark', '✦', pick(PASTELS));
+          if (look === 'phoenix' && pose.pose !== 'sleep' && (p.mode === 'rebirth' ? every(6) : moving && every(3))) float(p, 'pet-ember', '▪', pick(['#ff8a3d', '#ffd166', '#e2504f']));
+          if (look === 'axolotl' && (p.mode === 'cast' ? every(5) : every(0.12))) float(p, 'pet-bub', '○');
+        }
+        // The ghost fades in and out.
+        if (p.sprite) p.sprite.style.opacity = look === 'ghost' && !still && p.mode !== 'cast' ? (0.62 + 0.33 * Math.sin((now + p.seed) / 1900)).toFixed(2) : '';
+
+        // ── The ducklings: each one waddles after whoever is in front of it ──
+        if (p.kind === 'duck' && p.el) {
+          while (p.kids.length < DUCKLINGS) {
+            const el = document.createElement('div');
+            el.className = 'duckling';
+            el.style.width = `${DUCKLING_W * SCALE}px`;
+            el.style.height = `${DUCKLING_H * SCALE}px`;
+            p.el.appendChild(el);
+            p.kids.push({ el, x: p.x + W / 2, dist: 0, dir: 1, frame: '' });
+          }
+          const up = Math.round(p.base + p.y + bob + lift); // the duck's own height, so they stay on the ground
+          p.kids.forEach((c, i) => {
+            const ahead = i ? p.kids[i - 1].x : p.x + W / 2;
+            const gap = i ? DUCKLING_W * SCALE * 0.85 : W * 0.56;
+            const dx = ahead - c.x;
+            const far = Math.abs(dx) - gap;
+            if (far > 0) {
+              const v = Math.min(far * 5, info.speed * Math.max(mult, 1) * 1.6);
+              c.dir = dx > 0 ? 1 : -1;
+              c.x += c.dir * v * dt;
+              c.dist += v * dt;
+            }
+            const napping = p.mode === 'sleep';
+            const hopping = (p.mode === 'happy' || p.mode === 'play') && !still;
+            const h = hopping ? Math.abs(Math.sin(p.t * 7 + i * 1.1)) * 8 : 0;
+            const frame = `${far > 1 ? Math.floor(c.dist / 4) % 4 : 0}|${napping}|${!napping && (now + p.seed + i * 900) % 3300 < 130}`;
+            if (frame !== c.frame) {
+              const [st, nap, wink] = frame.split('|');
+              c.el.innerHTML = ducklingSvg(+st, nap === 'true', wink === 'true');
+              c.frame = frame;
+            }
+            const k = p.mode === 'spawn' && !still ? popScale(p.t - 0.14 * (i + 1)) : 1;
+            c.el.style.transformOrigin = '50% 100%';
+            c.el.style.transform = `translate(${Math.round(c.x - Math.round(p.x) - (DUCKLING_W * SCALE) / 2)}px, ${up - Math.round(h)}px) scale(${(c.dir * k).toFixed(2)}, ${k.toFixed(2)})`;
+          });
+        }
         if (p.bubble) {
           const sleepyNow = pose.pose === 'sleep';
           if (now < p.bubbleUntil) p.bubble.classList.add('on');
@@ -937,12 +1083,12 @@ export function Pets({ page }: { page: string }) {
                 say(p, 'zz… 5 more min', 1600);
                 return;
               }
-              if (p.mode === 'perch' || p.mode === 'leap') {
+              if (p.mode === 'perch' || p.mode === 'leap' || p.mode === 'rebirth') {
                 say(p, sound); // stays put on its friend's head
                 float(p, 'pet-heart', '♥');
                 return;
               }
-              p.powerAt = Math.min(p.powerAt, performance.now() + 1700); // the kitsune shows off a power next
+              p.powerAt = Math.min(p.powerAt, performance.now() + 1700); // those with a special habit show it off next
               start(p, 'greet', 1700);
               say(p, p.mode === 'sleep' && p.info.awake === 'night' ? `${sound}?` : sound);
               float(p, 'pet-heart', '♥');

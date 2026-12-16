@@ -952,6 +952,13 @@ html[data-scanlines='off'] .app::after { display: none; }
 @keyframes pet-spark { 0% { transform: translate(0, 0) rotate(0) scale(0.4); opacity: 1; } 100% { transform: translate(14px, -30px) rotate(180deg) scale(1.1); opacity: 0; } }
 .pet-flame { position: absolute; left: 0; bottom: 0; pointer-events: none; filter: drop-shadow(0 0 4px rgba(79, 184, 255, 0.9)); } /* the kitsune's fox fire */
 .pet-flame svg { display: block; width: 100%; height: 100%; }
+.pet.blaze .pet-sprite { filter: drop-shadow(0 0 4px rgba(255, 138, 61, 0.9)); } /* the phoenix, about to be reborn */
+.pet-ember, .pet-bub { position: absolute; bottom: 35%; font-size: 9px; color: #ff8a3d; pointer-events: none; opacity: 0; animation: pet-ember 1.2s ease-out forwards; }
+.pet-bub { bottom: 45%; font-size: 13px; color: #a5e6ff; animation-name: pet-bub; }
+@keyframes pet-ember { 0% { transform: translateY(0) scale(1); opacity: 1; } 100% { transform: translateY(16px) scale(0.4); opacity: 0; } }
+@keyframes pet-bub { 0% { transform: translate(0, 0) scale(0.5); opacity: 0.9; } 50% { transform: translate(4px, -18px) scale(1); } 100% { transform: translate(-2px, -38px) scale(1.2); opacity: 0; } }
+.duckling { position: absolute; left: 0; bottom: 0; pointer-events: none; }
+.duckling svg { display: block; width: 100%; height: 100%; }
 .pet-poof { position: absolute; left: 0; bottom: 0; pointer-events: none; }
 .pet-poof svg { display: block; width: 100%; height: 100%; }
 .choice-pic.pet-pic { justify-content: center; padding: 3px; }
