@@ -92,6 +92,26 @@ class Pix {
     list.forEach(([x, y], i) => this.rect(x - 1, y - 1, 3, 3, bands[Math.floor(i / every) % bands.length]));
     return this;
   }
+  /** Filled polygon: every pixel whose center falls inside. */
+  poly(pts: [number, number][], c: string) {
+    for (let y = 0; y < ART_H; y++)
+      for (let x = 0; x < ART_W; x++) {
+        let inside = false;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const [xi, yi] = pts[i];
+          const [xj, yj] = pts[j];
+          if (yi > y + 0.5 !== yj > y + 0.5 && x + 0.5 < ((xj - xi) * (y + 0.5 - yi)) / (yj - yi) + xi) inside = !inside;
+        }
+        if (inside) this.px(x, y, c);
+      }
+    return this;
+  }
+  /** A 1px line. */
+  line([x0, y0]: [number, number], [x1, y1]: [number, number], c: string) {
+    const n = Math.max(Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))), 1);
+    for (let i = 0; i <= n; i++) this.px(Math.floor(x0 + ((x1 - x0) * i) / n), Math.floor(y0 + ((y1 - y0) * i) / n), c);
+    return this;
+  }
   /** Stamp a little drawing: one string per row, one character per pixel, '.' left empty. */
   stamp(x: number, y: number, rows: string[], pal: Palette) {
     rows.forEach((row, j) => [...row].forEach((ch, i) => ch !== '.' && pal[ch] && this.px(x + i, y + j, pal[ch])));
@@ -788,104 +808,100 @@ function owl(s: Pose): Pix {
 }
 
 
-// ── Dragon: a little green one that flies (and breathes a puff of fire when happy) ──
+// ── Dragon: a great old wyrm in miniature: long neck, crocodile snout, swept-back horns, spines,
+//    huge bat wings and two legs. Jade with copper wings. `fire` = its chest glowing as the fire builds ──
 const DRAGON_HEAD = [
-  'h...........',
-  '.hh.........',
-  '..hgggg.....',
-  '.gggggggggg.',
-  '.ggggggggGgg',
-  '..ggggggggg.',
-  '...yyyyy....',
+  'hh.........',
+  '.hhh.......',
+  '..hhhgGg...',
+  'hhhggggggGg',
+  '..Ggggggggg',
 ];
-const DRAGON_HORN = [
-  '.h..........',
-  '.h..........',
-];
+/** Where its mouth is, in pixels from the top left of the sprite (for the fire). */
+export const DRAGON_MOUTH = { fly: [30, 7], sit: [28, 7] } as const;
 function dragonHead(p: Pix, x: number, y: number, s: Pose, pal: Palette, asleep = false) {
   p.stamp(x, y, DRAGON_HEAD, pal);
-  if (s.ear) p.rect(x, y, 2, 2, '').stamp(x, y, DRAGON_HORN, pal);
-  if (asleep) p.pts([[x + 6, y + 3], [x + 7, y + 3]], pal.e);
-  else eye(p, [x + 7, y + 3], s.eyes, pal.e);
-  if (s.mouth) p.pts([[x + 8, y + 5], [x + 9, y + 5], [x + 10, y + 5]], MOUTH);
+  if (s.ear) p.px(x, y, '').px(x + 1, y, pal.h); // a horn flicks
+  if (asleep || s.eyes === 'blink') p.pts([[x + 5, y + 3], [x + 6, y + 3]], pal.e);
+  else if (s.eyes === 'happy') p.pts([[x + 5, y + 3], [x + 6, y + 2], [x + 7, y + 3]], pal.e);
+  else p.px(x + 5, y + 3, '#ffe04a').px(x + 6, y + 3, pal.e); // a golden, slit-pupilled eye
+  if (s.mouth) {
+    // Jaws open: teeth above, the lower jaw dropped.
+    p.pts([[x + 5, y + 5], [x + 6, y + 5], [x + 7, y + 5], [x + 9, y + 5]], s.fire ? '#ff9a3d' : MOUTH).pts([[x + 8, y + 5], [x + 10, y + 5]], pal.h);
+    p.pts([[x + 3, y + 5], [x + 4, y + 5], [x + 4, y + 6], [x + 5, y + 6], [x + 6, y + 6], [x + 7, y + 6], [x + 8, y + 6]], pal.y);
+  } else p.pts([[x + 3, y + 5], [x + 4, y + 5], [x + 5, y + 5], [x + 6, y + 5], [x + 7, y + 5], [x + 8, y + 5], [x + 9, y + 5]], pal.y);
 }
-/** A bat-like wing: bones from the shoulder fanning out with membrane between. */
-const WINGS: string[][] = [
-  // 0 up
-  [
-    '.......B.......',
-    '......BmB......',
-    '.....BmmB......',
-    '....BmmmB......',
-    '...BmmmmB......',
-    '..BmmmmmmB.....',
-    '...BBmmmmB.....',
-    '.....BBmmB.....',
-    '.......BBB.....',
-  ],
-  // 1 level
-  [
-    '...............',
-    '...............',
-    '...............',
-    '...............',
-    'BBBBB..........',
-    '.BmmmBBBB......',
-    '..BmmmmmmBB....',
-    '...BBmmmmmB....',
-    '.....BBBBBB....',
-  ],
-  // 2 down
-  [
-    '...............',
-    '...............',
-    '...............',
-    '...............',
-    '...............',
-    '...............',
-    '.......BBBB....',
-    '.....BmmmmB....',
-    '....BmmmmB.....',
-    '...BmmmB.......',
-    '...BBB.........',
-  ],
+type Pt = [number, number];
+/** A bat wing: an arm from the shoulder to the wrist, fingers fanning back, and skin scalloped between. */
+function batWing(p: Pix, shoulder: Pt, wrist: Pt, tips: Pt[], root: Pt, bone: string, skin: string) {
+  const edge: Pt[] = [];
+  tips.forEach((t, i) => {
+    edge.push(t);
+    const n = tips[i + 1] ?? root;
+    const mid: Pt = [(t[0] + n[0]) / 2, (t[1] + n[1]) / 2];
+    edge.push([mid[0] + (wrist[0] - mid[0]) * 0.28, mid[1] + (wrist[1] - mid[1]) * 0.28]);
+  });
+  p.poly([shoulder, wrist, ...edge, root], skin);
+  for (const t of tips) p.line(wrist, t, bone);
+  p.line(shoulder, wrist, bone).line([shoulder[0] - 1, shoulder[1]], [wrist[0] - 1, wrist[1]], bone);
+}
+/** Wing beats: up · level · down. [wrist, finger tips] */
+const BEATS: [Pt, Pt[]][] = [
+  [[12.5, 1.5], [[2.5, 0.5], [0.5, 6], [4, 11]]],
+  [[9.5, 6], [[0.5, 5], [0.5, 10], [5, 13]]],
+  [[11, 19], [[3.5, 22.5], [1.5, 18.5], [4.5, 15]]],
 ];
 function dragon(s: Pose): Pix {
-  const pal: Palette = { g: '#5bbf7a', G: '#2f8a57', y: '#f4d35e', e: '#1a1a1a', h: '#f4ecd8', B: '#2f8a57', m: '#86d9a0' };
+  const pal: Palette = { g: '#35ab9a', G: '#1d7173', y: s.fire ? '#ffb02e' : '#e9c07a', e: '#0c1f22', h: '#f3e6c8' };
   const { g, G, y, h } = pal;
-  const k = '#173d28';
+  const skin = '#c9774a', farSkin = '#8a4a30', farBone = '#164f54', k = '#0b2a2f';
   const p = new Pix();
+  /** The fire building: light between the scales of its chest and up its throat. */
+  const ember = (list: XY[]) => s.fire && p.pts(list, '#ff6a2b');
+  const neck = (list: [number, number, number][]) => list.forEach(([x, yy, r]) => p.ell(x, yy, r, r, g));
   if (s.pose === 'sleep') {
-    p.thick([[9, 20], [7, 21], [5, 20], [4, 18]], g, G); // tail curled round
-    p.ell(14, 18.6, 6.6, 3.8, g).ell(15, 21, 5, 1.2, y); // body, belly
-    p.stamp(9, 13, ['..BBBBB...', '.BmmmmmBB.', 'BmmmmmmmmB', '.BBBBBBBB.'], pal); // wings folded on the back
-    p.pts([[11, 13], [14, 13]], h); // spines
-    dragonHead(p, 17, 13, { ...s, ear: false }, pal, true);
+    p.ell(13.4, 18.6, 7, 3.8, g); // curled up
+    p.pts([[17, 14]], h);
+    batWing(p, [16, 16], [12, 12.5], [[3.5, 15], [4, 18.5], [8, 20]], [14, 19], G, skin); // a wing for a blanket
+    neck([[18.6, 18, 2.2], [20, 19, 1.8]]);
+    p.thick([[6, 20], [8, 21], [10, 21], [12, 21], [14, 21], [16, 21]], g).pts([[18, 22], [19, 21], [19, 22]], G); // tail wrapped round the front
+    dragonHead(p, 18, 16, { ...s, ear: false, mouth: false }, pal, true);
+    return p.outline(k);
+  }
+  const sway = [0, 1, -1][s.tail ?? 0];
+  if (s.pose === 'sit') {
+    // Perched upright on its two legs, wings folded, neck held high.
+    p.thick([[10, 20], [8, 20], [6, 21], [4, 21]], g).pts([[3, 21], [2, 20], [2, 21], [1, 19 + sway], [1, 20], [0, 18 + sway]], G); // long tail on the ground
+    batWing(p, [16, 12], [13.5, 5.5], [[5.5, 14], [4.5, 18], [8, 19]], [12, 17], farBone, farSkin); // far wing
+    p.ell(13, 18, 4, 4, g); // haunch
+    p.ell(16, 14.6, 3, 4.4, g); // chest
+    neck([[17.6, 10.6, 2], [18.2, 8.6, 1.7], [18.4, 7, 1.6]]);
+    p.ell(17.6, 15.4, 1.5, 3.2, y).pts([[17, 14], [18, 16], [17, 18]], '#c99a52'); // plated belly
+    p.pts([[19, 12], [19, 11], [19, 10], [19, 9]], y); // throat
+    ember([[18, 14], [17, 16], [18, 12], [19, 10]]);
+    p.pts([[16, 6], [16, 8], [15, 10]], h); // spines down its neck
+    batWing(p, [15.5, 13], [11, 6], [[3.5, 15], [3.5, 19], [8, 20]], [13, 18], G, skin); // near wing, folded
+    p.rect(13, 19, 3, 3, g).rect(13, 22, 5, 1, g).pts([[15, 22], [17, 22]], h); // leg and claws
+    dragonHead(p, 17, 2, s, pal);
     return p.outline(k);
   }
   const wing = (s.step ?? 0) % 4; // 0 up · 1 level · 2 down · 3 level
-  const tails: XY[][] = [
-    [[8, 14], [6, 15], [4, 15], [2, 14], [1, 12]],
-    [[8, 14], [6, 15], [4, 16], [2, 16], [0, 16]],
-    [[8, 14], [6, 14], [4, 13], [2, 12], [1, 10]],
-  ];
-  const tl = tails[s.tail ?? 0];
-  p.thick(tl, g);
-  const [ex, ey] = tl[tl.length - 1];
-  p.pts([[ex - 1, ey], [ex, ey - 1], [ex + 1, ey - 1], [ex, ey + 2]], G); // arrow tip
-  if (wing === 2) p.stamp(8, 4, WINGS[2], pal); // far wing below shows behind the body
-  p.ell(14.6, 13, 6.4, 3.4, g); // body
-  p.ell(15.6, 14.8, 4.6, 1.4, y); // belly plates
-  p.pts([[13, 16], [16, 16]], y);
-  p.rect(11, 16, 2, 2, g).rect(17, 16, 2, 2, g); // little legs tucked up
-  p.pts([[11, 18], [12, 18], [17, 18], [18, 18]], h); // claws
-  p.pts([[10, 9], [13, 9], [16, 9]], h); // spines down the back
-  p.ell(20.4, 10.6, 2.2, 2.6, g); // neck
-  dragonHead(p, 18, 4, s, pal);
-  if (wing !== 2) p.stamp(6, wing === 0 ? 1 : 3, WINGS[wing === 0 ? 0 : 1], pal);
-  p.outline(k);
-  if (s.fire) p.pts([[30, 8]], '#ff8a3d').pts([[31, 7], [31, 9]], '#ffd166'); // a puff of fire
-  return p;
+  const [wrist, tips] = BEATS[wing === 3 ? 1 : wing];
+  const shift = ([x, yy]: Pt): Pt => [x + 4, yy + (wing === 2 ? -1 : 0.5)];
+  batWing(p, [18, 12], shift(wrist), tips.map(shift), [14, 13], farBone, farSkin); // far wing
+  // A long tail, tapering to a barb.
+  p.ell(9.6, 14, 2, 1.6, g).ell(7.4, 14.8 + sway * 0.3, 1.6, 1.3, g).rect(4, 15 + sway, 2, 2, g).rect(2, 15 + sway, 2, 1, g);
+  p.pts([[1, 14 + sway], [0, 13 + sway], [0, 15 + sway], [1, 15 + sway]], G);
+  p.ell(13.4, 13.2, 4.8, 2.6, g); // slim body
+  p.ell(16.8, 12.8, 2.8, 2.8, g); // deep chest
+  p.thick([[12, 15], [10, 17], [9, 18]], G).pts([[8, 20], [9, 20], [10, 20]], h); // legs trailing
+  neck([[19, 11, 1.9], [20.4, 9.4, 1.7], [21, 7.8, 1.6]]);
+  p.pts([[12, 15], [13, 15], [14, 15], [15, 15], [16, 15], [17, 15], [18, 14], [19, 13]], y).pts([[20, 12], [21, 11], [22, 10], [22, 9]], y); // plated belly and throat
+  ember([[15, 14], [17, 14], [18, 13], [20, 11], [21, 9]]);
+  p.pts([[8, 12], [11, 10], [18, 8], [17, 10]], h); // spines
+  dragonHead(p, 19, 2, s, pal);
+  batWing(p, [15.5, 12.5], wrist, tips, [10, 13.5], G, skin); // near wing
+  return p.outline(k);
 }
 
 // ── Phoenix: a fire bird with a long flowing tail (`ash` = the pile it's reborn from) ──
@@ -1471,7 +1487,7 @@ export const PETS: PetInfo[] = [
   { id: 'axolotl', name: 'Axolotl', sound: 'blub!', hint: 'Wiggles, smiles, blows bubbles', speed: 16, move: 'walk', awake: 'any' },
   { id: 'bird', name: 'Little Bird', sound: 'tweet!', hint: 'Flutters about, perches on friends', speed: 50, move: 'fly', awake: 'day', lands: true },
   { id: 'owl', name: 'Owl', sound: 'hoo hoo', hint: 'Sleeps by day, flies at night', speed: 34, move: 'fly', awake: 'night', lands: true },
-  { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Flies overhead, lands to nap', speed: 36, move: 'fly', awake: 'any' },
+  { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Breathes fire; its wings whip up wind', speed: 36, move: 'fly', awake: 'any', lands: true },
   { id: 'phoenix', name: 'Phoenix', sound: 'kreee!', hint: 'Trails embers; reborn from ash', speed: 40, move: 'fly', awake: 'any', lands: true },
   { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'Fox fire and disguises. Glows at night', speed: 40, move: 'walk', awake: 'night', climbs: true },
   { id: 'unicorn', name: 'Unicorn', sound: 'neigh~', hint: 'Leaves sparkles; its horn glows', speed: 42, move: 'walk', awake: 'day' },
@@ -1545,4 +1561,44 @@ export function flameSvg(i: number): string {
     }),
   );
   return `<svg viewBox="0 0 ${FLAME_W} ${FLAME_H}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${out}</svg>`;
+}
+
+// ── The dragon's fire: a roaring cone, widening from its mouth (drawn facing right) ──
+export const BREATH_W = 30;
+export const BREATH_H = 15;
+export const BREATH_COUNT = 4;
+const breaths: string[] = [];
+export function breathSvg(i: number): string {
+  const n = i % BREATH_COUNT;
+  if (breaths[n]) return breaths[n];
+  const p = new Pix();
+  const mid = BREATH_H / 2;
+  /** One layer of flame: puffs along the cone, flickering from frame to frame. */
+  const layer = (len: number, girth: number, c: string) => {
+    for (let x = 1; x < len; x += 1.5) {
+      const u = x / BREATH_W;
+      const wob = Math.sin(x * 0.75 - n * 1.6) * u * 2.2;
+      const r = (0.7 + u * 6.2) * girth * (x > len - 5 ? 0.72 : 1);
+      p.ell(x, mid + wob, 1.8, Math.max(r, 0.6), c);
+    }
+  };
+  layer(27, 1, '#d8402a');
+  layer(25, 0.78, '#ff7a2b');
+  layer(20, 0.55, '#ffc23d');
+  layer(12, 0.38, '#fff3c4');
+  // Tongues and sparks breaking off the end.
+  const bits: XY[] = [[27, 3], [28, 8], [26, 12], [29, 5]];
+  bits.forEach(([x, y], j) => p.px(x - ((n + j) % 3), y + ((n + j) % 2), j % 2 ? '#ffc23d' : '#ff7a2b'));
+  return (breaths[n] = toSvg(p, BREATH_W, BREATH_H));
+}
+
+// ── Wind: a curling gust, drawn blowing to the right ──
+export const GUST_W = 18;
+export const GUST_H = 9;
+const GUSTS = [
+  ['...........www....', '..........w...w...', '..............w...', '.wwwwwwwwwwwww....', '..................', '....wwwwwwwwwww...', '...............w..', '............w..w..', '.............ww...'],
+  ['..................', '........www.......', '.......w...w......', '...........w......', 'wwwwwwwwwww.......', '..................', '..wwwwwwwwwwwww...', '..................', '......wwwww.......'],
+];
+export function gustSvg(i: number): string {
+  return toSvg(new Pix().stamp(0, 0, GUSTS[i % GUSTS.length], { w: 'currentColor' }), GUST_W, GUST_H);
 }

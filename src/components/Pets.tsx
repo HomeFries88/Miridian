@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getState, useStore } from '../store';
 import { hhmmToMin, nowMinutes } from '../lib/dates';
 import { segDone } from '../lib/scheduler';
-import { ART_H, ART_W, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, PETS, POOF_COUNT, ducklingSvg, flameSvg, headTop, petSvg, poofSvg, poseKey, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GUST_H, GUST_W, PETS, POOF_COUNT, breathSvg, ducklingSvg, flameSvg, gustSvg, headTop, petSvg, poofSvg, poseKey, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
 /*
@@ -16,6 +16,8 @@ import type { AppState } from '../store';
  *    land on them; if a window scrolls away or a dialog opens, they hop back down;
  *  - the kitsune has powers: it conjures rings of blue fox fire, and slips into the shape of a
  *    random other creature for a few seconds (moving like it too) before turning back;
+ *  - the dragon's chest glows and it breathes fire, and its wings whip up wind as it takes off
+ *    and lands;
  *  - others have their own habits: the phoenix burns up and is reborn from its ashes, the ghost
  *    fades in and out and spooks whoever it meets, the unicorn's horn glows, the cerberus pup's
  *    heads bark in turn (or it splits into three wolves for a few seconds), the raccoon finds snacks, the panda munches bamboo and rolls, the
@@ -49,7 +51,7 @@ type Mode =
   | 'climb' // walking over to a window to jump up onto it
   | 'leap' // in the air, jumping up onto a window or back down
   | 'land' // a flier heading for the top of a window
-  | 'cast' // showing off: fox fire, a glowing horn, bubbles, three barks, a boo
+  | 'cast' // showing off: fox fire, dragon fire, a glowing horn, bubbles, three barks, a boo
   | 'munch' // raccoon, panda: sitting with a snack
   | 'roll' // panda: a slow roll
   | 'rebirth'; // phoenix: lands, burns to ash, and rises again
@@ -97,6 +99,10 @@ interface Pet {
   burst: number; // …and how many bursts of flame there have been
   /** Cerberus, split into three wolves: when, until when, and the other two. */
   split: { at: number; end: number; merging: boolean; twins: { el: HTMLElement; side: 1 | -1; x: number; dist: number; dir: 1 | -1; frame: string }[] } | null;
+  /** Dragon: off the ground (or its window)? And how high the thing it last stood on is. */
+  aloft: boolean;
+  stood: number;
+  breath: HTMLElement | null; // its fire, while it's breathing it
   barks: number; // cerberus: how many heads have barked
   kids: { el: HTMLElement; x: number; dist: number; dir: 1 | -1; frame: string }[]; // the duck's ducklings
   hover: number; // disguised as a flier: how far off the ground it flutters
@@ -123,6 +129,9 @@ const SWAP = 140;
 const ASH = 1.1;
 const PEEK = 2.8;
 const RISE = 4;
+/** Dragon: how long its chest glows before the fire comes, and how long it breathes it (s). */
+const INHALE = 0.8;
+const FIRE = 1.8;
 /** Panda: one turn of its roll (s). */
 const TURN = 1.4;
 /** When each creature next shows off its habit (ms). */
@@ -175,6 +184,33 @@ function poof(wrap: HTMLElement | null, x: number, y: number, fiery = false) {
     setTimeout(next, 70);
   };
   next();
+}
+
+/** Wind from the dragon's wings: gusts and dust rushing out both ways along the ground at (x, height y). */
+function gust(wrap: HTMLElement | null, x: number, y: number, strong: boolean) {
+  if (!wrap) return;
+  const puff = (cls: string, dir: 1 | -1, up: number, reach: number, delay: number, size: number, html: string) => {
+    const el = document.createElement('div');
+    el.className = cls;
+    el.style.left = `${Math.round(x)}px`;
+    el.style.bottom = `${Math.round(y + up)}px`;
+    if (html) {
+      el.style.width = `${GUST_W * size}px`;
+      el.style.height = `${GUST_H * size}px`;
+      el.style.marginLeft = `${(-GUST_W * size) / 2}px`;
+      el.innerHTML = html;
+    } else el.style.width = el.style.height = `${size}px`;
+    el.style.setProperty('--dir', `${dir}`);
+    el.style.setProperty('--reach', `${Math.round(dir * reach)}px`);
+    el.style.setProperty('--rise', `${-Math.round(rand(4, 16))}px`);
+    el.style.animationDelay = `${delay}ms`;
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 1100 + delay);
+  };
+  for (const dir of [1, -1] as const) {
+    for (let i = 0; i < (strong ? 3 : 2); i++) puff('pet-gust', dir, i * 7, rand(58, 84) + i * 10, i * 110, SCALE, gustSvg(i));
+    for (let i = 0; i < (strong ? 6 : 4); i++) puff('pet-dust', dir, rand(0, 5), rand(30, 95), rand(0, 220), pick([2, 2, 4]), '');
+  }
 }
 
 /** Pop-in scale for a pet arriving in a poof: hidden while the cloud swells, then springs up. */
@@ -270,6 +306,9 @@ export function Pets({ page }: { page: string }) {
         ashAt: 0,
         burst: 0,
         split: null,
+        aloft: false,
+        stood: 0,
+        breath: null,
         barks: 0,
         kids: [],
         hover: 0,
@@ -328,6 +367,8 @@ export function Pets({ page }: { page: string }) {
     p.hover = 0;
     for (const w of p.split?.twins ?? []) w.el.remove();
     p.split = null;
+    p.breath?.remove();
+    p.breath = null;
   };
 
   // Switched windows → the pets vanish along with the old window (before it's even painted),
@@ -459,6 +500,8 @@ export function Pets({ page }: { page: string }) {
           p.x = rand(bounds.left, maxX);
           const landed = fly && info.lands && drowsy(info, hour);
           p.y = fly && !landed ? p.alt : 0;
+          p.aloft = p.y > 0;
+          p.stood = 0;
           p.dir = Math.random() < 0.5 ? 1 : -1;
           poof(wrap.current, p.x, p.y);
           p.hidden = false;
@@ -577,6 +620,12 @@ export function Pets({ page }: { page: string }) {
           else if (p.kind === 'unicorn' || p.kind === 'axolotl') {
             start(p, 'cast', 2600);
             say(p, p.kind === 'unicorn' ? '✨' : 'blub blub', 1300);
+          } else if (p.kind === 'dragon') {
+            start(p, 'cast', (INHALE + FIRE) * 1000);
+            // Faces whichever way there's room for the fire.
+            const reach = BREATH_W * SCALE;
+            if (p.x + W + reach > bounds.right) p.dir = -1;
+            else if (p.x - reach < bounds.left) p.dir = 1;
           } else if (p.kind === 'cerberus' && p.el && Math.random() < 0.6) {
             // A burst of flame, and it's three wolves.
             const at = now + SWAP;
@@ -862,11 +911,24 @@ export function Pets({ page }: { page: string }) {
           }
         } else if (fly) {
           const landing =
-            p.mode === 'sleep' || p.mode === 'rebirth' || (info.lands && p.mode === 'idle') || (p.ledge && p.mode === 'idle') || (p.mode === 'gather' && Math.abs(p.goal - p.x) < 24);
+            p.mode === 'sleep' || p.mode === 'rebirth' || (info.lands && p.mode === 'idle') || (p.mode === 'cast' && !p.aloft && p.kind === 'dragon') || (p.ledge && p.mode === 'idle') || (p.mode === 'gather' && Math.abs(p.goal - p.x) < 24);
           const nearGoal = p.mode === 'land' && Math.abs(p.goal - p.x) < 30;
           const aim = landing || nearGoal ? floor : p.mode === 'happy' ? p.alt + 22 : p.mode === 'play' ? p.alt + 10 : Math.max(p.alt, p.mode === 'land' ? floor + 20 : 0);
           p.y += (aim - p.y) * Math.min(dt * 2.5, 1);
           if (p.mode === 'rebirth' && !p.ashAt && p.y - floor < 2) p.ashAt = now;
+          // The dragon's great wings: a blast of wind as it pushes off, and another as it touches down.
+          if (p.kind === 'dragon' && p.mode !== 'spawn') {
+            const down = landing || nearGoal;
+            if (!p.aloft && down) p.stood = floor;
+            if (!p.aloft && !down && p.y - p.stood > 3) {
+              p.aloft = true;
+              if (!still) gust(wrap.current, p.x + W / 2, p.stood, true);
+            } else if (p.aloft && down && Math.abs(p.y - floor) < 9) {
+              p.aloft = false;
+              p.stood = floor;
+              if (!still) gust(wrap.current, p.x + W / 2, floor, false);
+            }
+          }
           if (p.y - floor > 3 && !still) bob = Math.sin((now + p.seed) / 260) * 3;
           if (p.mode === 'happy' && !still) {
             // A loop-the-loop.
@@ -958,7 +1020,10 @@ export function Pets({ page }: { page: string }) {
         if (now >= p.earAt + 180) p.earAt = now + rand(3000, 8000);
         const tailPeriod = happyFace ? 110 : p.mode === 'walk' ? 260 : 430;
         const tail = TAIL[Math.floor((now + p.seed) / tailPeriod) % 4];
-        const eyes: Pose['eyes'] = happyFace ? 'happy' : blinking ? 'blink' : 'open';
+        /** Dragon: how far into its fire breath it is (s; below 0 while it breathes in). By the clock, so slow frames don't cut it short. */
+        const blow = p.kind === 'dragon' && p.mode === 'cast' ? FIRE - (p.until - now) / 1000 : -1;
+        const breathing = blow >= 0 && blow < FIRE;
+        const eyes: Pose['eyes'] = happyFace && !(p.kind === 'dragon' && p.mode === 'cast') ? 'happy' : blinking ? 'blink' : 'open';
         const ear = !happyFace && now >= p.earAt;
         /** Its own extra touch right now (see Pose.fire). */
         const extra = (): boolean => {
@@ -974,7 +1039,7 @@ export function Pets({ page }: { page: string }) {
             case 'cerberus': // the right head blinks in its own time; asleep, it opens an eye now and then
               return p.mode === 'sleep' ? (now + p.seed) % 9000 < 3000 : (now + p.seed) % 3700 < 150;
             case 'dragon':
-              return p.mode === 'happy' && p.t > 1.15 && p.t < 2 && Math.floor(p.t * 8) % 2 === 0;
+              return p.mode === 'cast'; // its chest glows as the fire builds
             default:
               return false; // (snacks only come out while munching)
           }
@@ -988,6 +1053,10 @@ export function Pets({ page }: { page: string }) {
           else if (p.mode === 'rebirth' && p.ashAt) pose = { pose: 'sit', tail, step: Math.floor(now / 140) % 4, mouth: true, fire };
           else if (perched) pose = p.napOnBreak ? { pose: 'sleep' } : { pose: 'sit', tail, eyes, ear, mouth: happyFace };
           else if ((p.mode === 'sleep' || p.mode === 'gather') && p.y - floor < 3) pose = { pose: 'sleep' };
+          else if (p.kind === 'dragon' && p.mode === 'cast')
+            pose = p.aloft
+              ? { pose: 'walk', step: Math.floor((now + p.seed) / flap) % 4, tail, eyes, mouth: breathing, fire }
+              : { pose: 'sit', tail, eyes, mouth: breathing, fire };
           else if (info.lands && p.y - floor < 3 && !moving) pose = { pose: bouncy && p.y > 1 ? 'jump' : 'sit', tail, eyes, ear, mouth: happyFace };
           else
             pose = {
@@ -1050,6 +1119,35 @@ export function Pets({ page }: { page: string }) {
         }
         // The ghost fades in and out.
         if (p.sprite) p.sprite.style.opacity = look === 'ghost' && !still && p.mode !== 'cast' ? (0.62 + 0.33 * Math.sin((now + p.seed) / 1900)).toFixed(2) : '';
+
+        // ── Dragon fire: pours out of its mouth, angled down a little when it's in the air ──
+        if (p.kind === 'dragon' && p.el) {
+          if (!breathing) {
+            if (p.breath) {
+              p.breath.remove();
+              p.breath = null;
+              for (let i = 0; i < 3; i++) float(p, 'pet-bub', '▪', pick(['#9aa3ad', '#c3c9d0'])); // a little smoke
+            }
+          } else {
+            if (!p.breath) {
+              p.breath = document.createElement('div');
+              p.breath.className = 'pet-breath';
+              p.breath.style.width = `${BREATH_W * SCALE}px`;
+              p.breath.style.height = `${BREATH_H * SCALE}px`;
+              p.el.appendChild(p.breath);
+              say(p, 'RAWR!', 1300);
+            }
+            const n = `${Math.floor(blow * 13) % BREATH_COUNT}`;
+            if (p.breath.dataset.n !== n) {
+              p.breath.dataset.n = n;
+              p.breath.innerHTML = breathSvg(+n);
+            }
+            const [mx, my] = DRAGON_MOUTH[p.aloft ? 'fly' : 'sit'];
+            const len = Math.min(blow / 0.22, 1) * Math.min((FIRE - blow) / 0.25, 1);
+            const x = p.dir === 1 ? mx * SCALE : W - mx * SCALE;
+            p.breath.style.transform = `translate(${x}px, ${my * SCALE - (BREATH_H * SCALE) / 2}px) scaleX(${p.dir}) rotate(${p.aloft ? 14 : 4}deg) scale(${Math.max(len, 0.05).toFixed(2)}, ${(0.5 + 0.5 * len).toFixed(2)})`;
+          }
+        }
 
         // ── Split in three: the other two wolves run out either side, bound about, and run back ──
         if (three && p.split && p.el) {
