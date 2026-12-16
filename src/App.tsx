@@ -13,7 +13,7 @@ import { AssignmentList } from './components/AssignmentList';
 import { MatrixChart } from './components/MatrixChart';
 import { EditModal } from './components/EditModal';
 import { DailyPlan } from './components/DailyPlan';
-import { PlanAlerts } from './components/FocusTimer';
+import { PlanAlerts, togglePopout } from './components/FocusTimer';
 import { Pets } from './components/Pets';
 import { CalendarView } from './components/CalendarView';
 import { FeedbackView } from './components/FeedbackView';
@@ -183,7 +183,6 @@ export function App() {
     };
   }, []);
 
-  // Keyboard shortcuts
   // Presence: let the server know this app is open (drives the "online now" count).
   // Aggregate-only — just a random session id + timestamp, no personal data.
   useEffect(() => {
@@ -192,15 +191,19 @@ export function App() {
     return () => clearInterval(t);
   }, []);
 
+  // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (t.closest('input, select, textarea, [contenteditable="true"]') || document.querySelector('.scrim, .tour')) return;
+      // Not while typing (a checkbox that was just clicked doesn't count).
+      if (t.closest('input:not([type="checkbox"], [type="radio"]), select, textarea, [contenteditable="true"]') || document.querySelector('.scrim, .tour')) return;
       const n = Number(e.key);
       if (n >= 1 && n <= WINS.length) setWin(WINS[n - 1]);
       else if (e.key === 'n' || e.key === 'N') newAssignment();
-      else if (e.key === '/') {
+      else if (e.key === 't' || e.key === 'T') {
+        if (!e.repeat) void togglePopout();
+      } else if (e.key === '/') {
         setWin('matrix');
         setMobileTab('list');
         setTimeout(() => searchRef.current?.focus(), 30);

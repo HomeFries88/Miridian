@@ -1,7 +1,7 @@
 /**
  * Pop-out timer: a small always-on-top window (Chrome's Document Picture-in-Picture)
  * that shows the countdown while you work in other tabs or apps. It must be opened
- * from a click. The window is shared app-wide so it survives switching pages.
+ * from a click or a key press. The window is shared app-wide so it survives switching pages.
  */
 import { useSyncExternalStore } from 'react';
 
@@ -11,11 +11,14 @@ const api = (): PipApi | undefined => (window as unknown as { documentPictureInP
 export const popoutSupported = () => typeof window !== 'undefined' && !!api();
 
 let win: Window | null = null;
+let opening = false;
 const subs = new Set<() => void>();
 const setWin = (w: Window | null) => {
   win = w;
   subs.forEach((f) => f());
 };
+
+export const popoutOpen = () => !!win;
 
 /** The open pop-out window, or null. Re-renders when it opens or closes. */
 export const usePopout = () =>
@@ -58,16 +61,26 @@ export function syncTheme(to: Window | null = win) {
   for (const [k, v] of Object.entries(from.dataset)) html.dataset[k] = v;
 }
 
-/** Open the pop-out (from a click). Throws if the browser refuses. */
+/** Open the pop-out (from a click or a key press). Throws if the browser refuses. */
 export async function openPopout() {
   const pip = api();
   if (!pip) throw new Error('unsupported');
-  if (win) return;
-  const w = await pip.requestWindow({ width: 340, height: 150 });
+  if (win || opening) return;
+  opening = true;
+  let w: Window;
+  try {
+    w = await pip.requestWindow({ width: 340, height: 150 });
+  } finally {
+    opening = false;
+  }
   copyStyles(w);
   w.document.title = 'Miridian timer';
   w.document.body.className = 'pip-body';
   w.addEventListener('pagehide', () => setWin(null));
+  // T closes it again, even while the pop-out itself has the keyboard.
+  w.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 't' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) closePopout();
+  });
   setWin(w);
 }
 

@@ -396,6 +396,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
               <dl className="keys">
                 <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Home · Matrix · Plan · Calendar · Feedback</dd>
                 <dt><kbd>N</kbd></dt><dd>New assignment</dd>
+                <dt><kbd>T</kbd></dt><dd>Open or close the pop-out timer</dd>
                 <dt><kbd>/</kbd></dt><dd>Search assignments</dd>
                 <dt><kbd>Esc</kbd></dt><dd>Close a window like this one</dd>
               </dl>

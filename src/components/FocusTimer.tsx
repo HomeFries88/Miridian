@@ -5,7 +5,7 @@ import { fmt12, fmtMinutes, hhmmToMin } from '../lib/dates';
 import { notifySupported, requestNotify } from '../lib/notify';
 import { alarm, breakOver, chime, switchOver } from '../lib/sounds';
 import { getAttention } from '../lib/attention';
-import { closePopout, openPopout, popoutSupported, syncTheme, usePopout } from '../lib/popout';
+import { closePopout, openPopout, popoutOpen, popoutSupported, syncTheme, usePopout } from '../lib/popout';
 import type { PlanBlock } from '../types';
 
 /**
@@ -302,6 +302,16 @@ export function PlanAlerts() {
   );
 }
 
+/** Open the pop-out timer, or close it if it's open (its button in the Plan, and the T key). */
+export async function togglePopout() {
+  if (popoutOpen()) return closePopout();
+  try {
+    await openPopout();
+  } catch {
+    actions.toast('The pop-out timer needs Chrome, with Miridian open in its own tab.');
+  }
+}
+
 /** The timer card in the Plan: countdown, Alerts switch and the pop-out button. */
 export function FocusTimer() {
   const alertsOn = useStore((s) => !!s.settings.planAlerts);
@@ -309,23 +319,14 @@ export function FocusTimer() {
   const { view } = useClock();
   const pip = usePopout();
 
-  const togglePopout = async () => {
-    if (pip) return closePopout();
-    try {
-      await openPopout();
-    } catch {
-      actions.toast('The pop-out timer needs Chrome, with Miridian open in its own tab.');
-    }
-  };
-
   if (!view) return null;
   return (
     <div className={`focus-card no-print focus-${view.state}`} aria-live="polite">
       <ClockFace view={view} />
       <div className="focus-side">
         {popoutSupported() && (
-          <button className="btn small focus-pop" onClick={togglePopout} title="A small timer window that stays on top of your other windows">
-            {pip ? 'Close pop-out' : '⧉ Pop out'}
+          <button className="btn small focus-pop" onClick={() => void togglePopout()} title="A small timer window that stays on top of your other windows">
+            {pip ? 'Close pop-out' : '⧉ Pop out'} <kbd>T</kbd>
           </button>
         )}
         <label className="focus-toggle" title="Alert me at each block and break">
