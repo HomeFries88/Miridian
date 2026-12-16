@@ -28,9 +28,9 @@ export type PetKind =
   | 'panda';
 
 export interface Pose {
-  /** slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from. */
-  pose: 'walk' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash';
-  /** Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
+  /** run: flat out (see GAITS). slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from. */
+  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash';
+  /** Run: which of the 6 frames of the stride. Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
   step?: number;
   /** Tail position, 0–2. */
   tail?: number;
@@ -211,6 +211,126 @@ function legs(p: Pix, s: Pose, b: Build, layer: 'far' | 'near') {
   }
 }
 
+// ── Running ──
+// A run isn't a fast walk: the legs work in pairs (hind pair, then front pair), the back bends
+// and straightens, and for part of every stride no foot is on the ground. Each frame below says
+// where the hips, shoulders, head and feet are; each animal then adds its own build and style.
+/** Frames: 0 gathered · 1 hind feet land · 2 push off · 3 stretched out · 4 front feet land · 5 hind legs swing through. */
+export const RUN_FRAMES = 6;
+interface Stride {
+  hip: [number, number];
+  sh: [number, number];
+  /** How far the middle of the back bows up (negative) or sags. */
+  arch: number;
+  head: [number, number];
+  /** [near, far] feet: how far ahead of the hip / shoulder, and how high off the ground. */
+  hind: [[number, number], [number, number]];
+  fore: [[number, number], [number, number]];
+}
+/** Cats, dogs, foxes, rabbits: a supple back that folds up and flings out, off the ground twice a stride. */
+const SUPPLE: Stride[] = [
+  { hip: [3, 0.4], sh: [-1, 0.2], arch: -2.2, head: [-1, 1], hind: [[8, 3], [6, 2]], fore: [[-7, 3], [-5, 2]] },
+  { hip: [2.6, 1], sh: [-0.4, -1], arch: -1.2, head: [-0.6, 0], hind: [[5, 0], [7, 0]], fore: [[-1, 4], [1, 5]] },
+  { hip: [1, 0.6], sh: [0.4, -1.8], arch: 0, head: [0.4, -1], hind: [[-2, 0], [0, 0]], fore: [[5, 5], [6, 4]] },
+  { hip: [0, -0.6], sh: [1, -0.8], arch: 0.3, head: [1, 0], hind: [[-7, 4], [-6, 3]], fore: [[8, 4], [7, 3]] },
+  { hip: [0.6, -1.8], sh: [0.8, 0.8], arch: 0, head: [0.8, 1], hind: [[-5, 7], [-6, 6]], fore: [[3, 0], [5, 0]] },
+  { hip: [2, -1.4], sh: [0, 0.8], arch: -1.8, head: [0, 1], hind: [[2, 5], [4, 5]], fore: [[-3, 0], [-1, 0]] },
+];
+/** Horses (and capybaras): a stiff, level back, the feet landing one after another, gathered under it in the air. */
+const GALLOP: Stride[] = [
+  { hip: [0, -0.6], sh: [0, -0.6], arch: 0, head: [-0.6, 0], hind: [[5, 4], [3, 3]], fore: [[-4, 4], [-2, 3]] },
+  { hip: [0, 0.6], sh: [0, -1], arch: 0, head: [-1, -1], hind: [[6, 2], [3, 0]], fore: [[1, 6], [3, 5]] },
+  { hip: [0, 0.8], sh: [0, -1], arch: 0, head: [-0.4, -1], hind: [[2, 0], [-2, 0]], fore: [[6, 6], [6, 3]] },
+  { hip: [0, 0], sh: [0, 0], arch: 0, head: [0.6, 0], hind: [[-4, 0], [-7, 3]], fore: [[8, 3], [3, 0]] },
+  { hip: [0, -0.8], sh: [0, 0.8], arch: 0, head: [1, 1], hind: [[-7, 4], [-5, 6]], fore: [[4, 0], [-3, 0]] },
+  { hip: [0, -1], sh: [0, 0.6], arch: 0, head: [0.4, 1], hind: [[-1, 6], [-1, 5]], fore: [[-1, 0], [-5, 4]] },
+];
+interface Runner {
+  /** Where the hips and shoulders are when it stands, and how thick it is at the hips, middle and shoulders. */
+  hip: [number, number];
+  sh: [number, number];
+  r: [number, number, number];
+  /** Leg length (hind, front), how far the feet reach, how much the back bends, and how much it rocks. */
+  legs: [number, number];
+  reach: number;
+  flex: number;
+  rock: number;
+  coat: string;
+  near: string;
+  far: string;
+  paw?: string;
+  farPaw?: string;
+}
+/** A jointed leg from the hip to the foot (its bottom row), 2px thick. `bend`: 1 knees forward (front legs), -1 hocks back (hind legs). */
+function limb(p: Pix, hx: number, hy: number, fx: number, fy: number, len: number, bend: 1 | -1, c: string, paw?: string) {
+  const ty = fy - 1;
+  const dx = fx - hx, dy = ty - hy;
+  const d = Math.max(Math.hypot(dx, dy), 0.01);
+  const h = Math.min(d < len ? Math.sqrt(len * len - d * d) / 2 : 0, 2.6) * bend;
+  const joint: [number, number] = [hx + dx / 2 + (dy / d) * h, hy + dy / 2 - (dx / d) * h];
+  const seg = ([ax, ay]: [number, number], [bx, by]: [number, number]) => {
+    const n = Math.max(Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay))), 1);
+    for (let i = 0; i <= n; i++) p.rect(Math.round(ax + ((bx - ax) * i) / n), Math.round(ay + ((by - ay) * i) / n), 2, 2, c);
+  };
+  seg([hx, hy], joint);
+  seg(joint, [fx, ty]);
+  if (paw) p.rect(Math.round(fx), Math.round(ty) + 1, 2, 1, paw);
+}
+/** Work out one frame of an animal's run, ready to draw a layer at a time. */
+function running(p: Pix, s: Pose, table: Stride[], b: Runner) {
+  const f = table[(s.step ?? 0) % RUN_FRAMES];
+  const hip: [number, number] = [b.hip[0] + f.hip[0] * b.flex, b.hip[1] + f.hip[1] * b.rock];
+  const sh: [number, number] = [b.sh[0] + f.sh[0] * b.flex, b.sh[1] + f.sh[1] * b.rock];
+  const foot = ([x, up]: [number, number], from: number): [number, number] => [Math.round(from + x * b.reach), GROUND - Math.round(up * Math.min(b.reach, 1))];
+  const feet = { hind: f.hind.map((q) => foot(q, b.hip[0] - 1)), fore: f.fore.map((q) => foot(q, b.sh[0] - 0.5)) };
+  return {
+    hip,
+    sh,
+    feet,
+    /** How far to move the head. */
+    head: [Math.round(f.head[0]), Math.round(f.head[1] * b.rock)] as XY,
+    legs(layer: 'near' | 'far') {
+      const i = layer === 'near' ? 0 : 1;
+      const c = layer === 'near' ? b.near : b.far;
+      const paw = layer === 'near' ? b.paw : b.farPaw;
+      limb(p, hip[0] - 1 + i, hip[1], ...feet.hind[i], b.legs[0], -1, c, paw);
+      limb(p, sh[0] - 1 + i, sh[1] + 0.6, ...feet.fore[i], b.legs[1], 1, c, paw);
+    },
+    /** Along the back, 0 at the hips to 1 at the shoulders. */
+    back(t: number): [number, number] {
+      return [hip[0] + (sh[0] - hip[0]) * t, hip[1] + (sh[1] - hip[1]) * t + f.arch * b.flex * 4 * t * (1 - t)];
+    },
+    body() {
+      for (let t = 0; t <= 1.001; t += 1 / 14) {
+        const [x, y] = this.back(t);
+        const [a, m, c] = b.r;
+        const q = t < 0.5 ? a + (m - a) * t * 2 : m + (c - m) * (t * 2 - 1);
+        p.ell(x, y, q, q * 0.96, b.coat);
+      }
+    },
+    /** Marks that ride along with the back: [how far along, how far up from the middle]. */
+    marks(list: [number, number][], c: string) {
+      for (const [t, up] of list) {
+        const [x, y] = this.back(t);
+        p.px(Math.floor(x), Math.floor(y - up), c);
+      }
+    },
+  };
+}
+/** A tail streaming out behind, rippling: points from the hips back. */
+function stream(from: [number, number], n: number, gap: number, rise: number, wave: number, step: number, lag = 0.9): [number, number][] {
+  return Array.from({ length: n }, (_, i) => [from[0] - i * gap, from[1] - i * rise + Math.sin((step / RUN_FRAMES) * Math.PI * 2 - i * lag) * wave * (i / n)]);
+}
+const snap = (list: [number, number][]): XY[] => list.map(([x, y]) => [Math.round(x), Math.round(y)]);
+/** Little flames or sparks around the feet (drawn after the outline, so they glow). */
+function feetAlight(p: Pix, feet: { hind: [number, number][]; fore: [number, number][] }, step: number, a: string, b: string) {
+  [...feet.hind, ...feet.fore].forEach(([x, y], i) => {
+    const t = (step + i) % 2;
+    const spots: [XY, string][] = [[[x - 1, y + (t ? 0 : 1)], a], [[x - 2, y - t], b], [[x - 3, y - 1 + t], a]];
+    for (const [[px, py], c] of spots) if (py < ART_H && py >= 0 && px >= 0 && p.g[py][px] !== undefined) p.px(px, py, c);
+  });
+}
+
 // ── Cat: orange tabby ──
 const CAT_HEAD = [
   '...o....o...',
@@ -260,6 +380,19 @@ function cat(s: Pose): Pix {
     p.thick([[7, 20], [9, 21], [11, 21], [13, 21], [15, 21], [17, 21], [19, 21]], o, d); // tail wrapped round
     p.rect(9, 21, 2, 1, d).rect(13, 21, 2, 1, d);
     catHead(p, 17, 11, { ...s, ear: false }, pal, true);
+    return p.outline(k);
+  }
+  if (s.pose === 'run') {
+    // A cat's sprint: the back folds right up and springs straight, tail out behind for balance.
+    const st = s.step ?? 0;
+    const g = running(p, s, SUPPLE, { hip: [8.4, 14], sh: [17.6, 13.6], r: [3.1, 2.8, 2.9], legs: [9, 8.5], reach: 1, flex: 1, rock: 1, coat: o, near: o, far: d, paw: w, farPaw: d });
+    p.thick(snap(stream([g.hip[0] - 3, g.hip[1] - 2], 7, 1.3, 0.5, 2.2, st)), o, d);
+    g.legs('far');
+    g.body();
+    g.marks([[0.15, 3], [0.15, 2], [0.45, 2.6], [0.45, 1.6], [0.75, 2.6], [0.75, 1.6]], d);
+    g.legs('near');
+    p.ell(g.sh[0] + 2.6, g.sh[1] - 1.4, 2.6, 2.6, o); // neck, stretched forward
+    catHead(p, 18 + g.head[0], 6 + g.head[1], { ...s, mouth: false }, pal);
     return p.outline(k);
   }
   const tails: XY[][] = [
@@ -335,6 +468,22 @@ function dog(s: Pose): Pix {
     p.ell(14, 18.8, 8, 3.8, o).pts([[11, 16], [12, 16], [11, 17]], D);
     p.rect(19, 21, 6, 1, o).rect(23, 21, 2, 1, w); // front paws stretched out
     dogHead(p, 16, 13, { ...s, ear: false }, pal, true);
+    return p.outline(k);
+  }
+  if (s.pose === 'run') {
+    // Zoomies: big loose bounds, ears flying up, tongue out, tail high.
+    const st = s.step ?? 0;
+    const g = running(p, s, SUPPLE, { hip: [8.2, 13.6], sh: [17, 13], r: [3.2, 3, 3.4], legs: [9.5, 9], reach: 0.95, flex: 0.8, rock: 1.2, coat: o, near: o, far: D, paw: w, farPaw: D });
+    p.thick(snap(stream([g.hip[0] - 3, g.hip[1] - 3], 5, 0.9, 1.3, 2.4, st, 0.6)), o);
+    g.legs('far');
+    g.body();
+    g.marks([[0.1, 2], [0.18, 2], [0.1, 1]], D);
+    g.legs('near');
+    p.ell(g.sh[0] + 2.8, g.sh[1] - 2, 2.8, 3, o); // neck
+    const [hx, hy] = [17 + g.head[0], 4 + g.head[1]];
+    dogHead(p, hx, hy, { ...s, ear: st === 4 || st === 5 || st === 0, mouth: true }, pal);
+    if (st >= 3) p.px(hx + 8, hy + 7, TONGUE); // …and the tongue flaps back
+    p.rect(hx + 2, hy + 8, 4, 1, collar);
     return p.outline(k);
   }
   const tails: XY[][] = [
@@ -413,6 +562,20 @@ function fox(s: Pose): Pix {
     foxHead(p, 16, 11, s, pal, true);
     return p.outline(k);
   }
+  if (s.pose === 'run') {
+    // Low and flat out, the brush streaming level behind as a counterweight.
+    const st = s.step ?? 0;
+    const g = running(p, s, SUPPLE, { hip: [9.6, 14.6], sh: [18, 14.2], r: [2.7, 2.5, 2.6], legs: [8.5, 8], reach: 1.05, flex: 0.85, rock: 0.8, coat: o, near: o, far, paw: D, farPaw: D });
+    const t = stream([g.hip[0] - 3, g.hip[1] - 0.6], 6, 1.25, 0.1, 2.4, st, 0.7);
+    t.forEach(([x, y], i) => p.ell(x, y, 1.6, [1.3, 1.8, 2.2, 2.3, 2, 1.5][i], i > 3 ? w : o));
+    g.legs('far');
+    g.body();
+    p.ell(g.sh[0], g.sh[1] + 1.6, 2.4, 1.1, w); // white chest
+    g.legs('near');
+    p.ell(g.sh[0] + 2, g.sh[1] - 1.4, 2.4, 2.4, o); // neck held low
+    foxHead(p, 19 + g.head[0], 7 + g.head[1], { ...s, mouth: false }, pal);
+    return p.outline(k);
+  }
   const cy = [11, 12.4, 9.6][tail];
   p.ell(5, cy, 4.8, 2.6, o).ell(1.6, cy - 0.2, 1.8, 2, w); // bushy tail, white tip
   const b: Build = { back: 9, front: 18, top: 15, near: o, far, paw: D, farPaw: D };
@@ -476,6 +639,25 @@ function kitsune(s: Pose): Pix {
     head(17, 11, true);
     wisps(p, s);
     return p.outline(k);
+  }
+  if (s.pose === 'run') {
+    // A spirit's run: long floating bounds that barely touch the ground, three tails streaming
+    // like banners and fox fire trailing from its paws.
+    const st = s.step ?? 0;
+    const g = running(p, s, SUPPLE, { hip: [10.6, 13.6], sh: [18, 13], r: [2.7, 2.6, 2.7], legs: [9, 8.5], reach: 0.95, flex: 0.75, rock: 1, coat: o, near: o, far: sh, paw: sh, farPaw: sh });
+    const from: [number, number] = [g.hip[0] - 2.4, g.hip[1] - 1.4];
+    spiritTail(p, stream([from[0], from[1] - 1], 5, 1.7, 1.5, 3, st + 2, 0.8), back, D);
+    spiritTail(p, stream([from[0], from[1] + 1], 5, 1.7, -0.5, 3, st + 4, 0.8), mid, D);
+    spiritTail(p, stream(from, 5, 1.8, 0.4, 3, st, 0.8), o, D);
+    g.legs('far');
+    g.body();
+    p.ell(g.sh[0] + 0.6, g.sh[1] + 1, 2.2, 1.7, w); // chest ruff
+    g.legs('near');
+    p.ell(g.sh[0] + 2.2, g.sh[1] - 1.8, 2.4, 2.6, o); // neck
+    head(18 + g.head[0], 4 + g.head[1]);
+    p.outline(k);
+    feetAlight(p, g.feet, st, WISP[0], WISP[1]);
+    return p;
   }
   // Walking: a fan of three plump tails behind (up, out, down), back-most darkest.
   spiritTail(p, [[8.4, 11], [7.2, 9], [6.4, 7], [6 + sway, 4.8], [6.2 + sway, 2.8]], back, D);
@@ -541,6 +723,19 @@ function redpanda(s: Pose): Pix {
     head(16, 11, true);
     return p.outline(k);
   }
+  if (s.pose === 'run') {
+    // A bouncy scamper on short legs, front pair then back pair, the ringed tail bobbing behind.
+    const st = s.step ?? 0;
+    const g = running(p, s, SUPPLE, { hip: [10, 15.2], sh: [18.4, 15], r: [3, 2.9, 2.9], legs: [7, 6.5], reach: 0.75, flex: 0.85, rock: 1.1, coat: o, near: D, far, paw: D, farPaw: far });
+    p.fluffy(snap(stream([g.hip[0] - 3, g.hip[1] - 0.6], 6, 1.4, 0.3, 3, st, 0.6)), [o, ring]);
+    g.legs('far');
+    g.body();
+    g.marks([[0.35, -2], [0.45, -2], [0.55, -2], [0.65, -2], [0.75, -2]], D); // dark belly
+    g.legs('near');
+    p.ell(g.sh[0] + 2.4, g.sh[1] - 1.8, 2.6, 2.8, o); // neck
+    head(19 + g.head[0], 6 + g.head[1]);
+    return p.outline(k);
+  }
   // A thick tail carried out behind, gently drooping (red pandas don't hold it up like a cat).
   const tails: XY[][] = [
     [[8, 14], [6, 15], [5, 16], [3, 16], [2, 15], [2, 14]],
@@ -591,6 +786,17 @@ function capybara(s: Pose): Pix {
     head(18, asleep ? 13 : 10, asleep);
     return p.outline(k);
   }
+  if (s.pose === 'run') {
+    // Surprisingly quick: a barrel galloping on little legs, head perfectly level and calm.
+    const g = running(p, s, GALLOP, { hip: [9.2, 14.6], sh: [17.6, 14.2], r: [4.3, 4.5, 4], legs: [6.5, 6], reach: 0.7, flex: 0, rock: 0.9, coat: o, near: o, far });
+    g.legs('far');
+    g.body();
+    g.marks([[0.2, 3], [0.5, 4], [0.8, 3]], d);
+    g.legs('near');
+    s = { ...s, eyes: s.eyes === 'blink' ? 'blink' : 'open', mouth: false };
+    head(19, 7);
+    return p.outline(k);
+  }
   const b: Build = { back: 8, front: 18, top: 17, near: o, far };
   legs(p, s, b, 'far');
   p.ell(14, 14, 9.2, 4.6, o); // body
@@ -624,6 +830,24 @@ function bunny(s: Pose): Pix {
     p.thick([[18, 16], [16, 15], [14, 15], [12, 15]], d).thick([[19, 16], [17, 16], [15, 16]], o); // ears laid back along the body
     p.pts([[20, 18], [21, 18]], e); // eyes shut
     p.px(23, 19, n);
+    return p.outline(k);
+  }
+  if (s.pose === 'run') {
+    // Flat out: the long hind feet swing past the front ones, then fling it forward, ears pinned back.
+    const st = s.step ?? 0;
+    const g = running(p, s, SUPPLE, { hip: [11, 16.4], sh: [17.4, 16.4], r: [3.5, 2.9, 2.5], legs: [8.5, 5.5], reach: 0.85, flex: 1, rock: 1, coat: o, near: o, far: d, farPaw: d });
+    p.ell(g.hip[0] - 3.6, g.hip[1] - 1.6, 1.7, 1.7, w); // cotton tail
+    g.legs('far');
+    g.body();
+    g.legs('near');
+    const [fx, fy] = g.feet.hind[0];
+    p.rect(st === 3 || st === 4 ? fx - 1 : fx, fy, 3, 1, o); // long hind foot
+    const [hx, hy] = [g.sh[0] + 3.4, g.sh[1] - 3.8];
+    const x = Math.round(hx), y = Math.round(hy), up = st === 4 || st === 5 ? 1 : 0;
+    p.thick([[x - 2, y - 3], [x - 4, y - 5 - up], [x - 6, y - 6 - up]], d).thick([[x - 3, y - 2], [x - 5, y - 3 - up], [x - 7, y - 4 - up], [x - 8, y - 4 - up * 2]], o).pts([[x - 4, y - 2], [x - 5, y - 2 - up], [x - 6, y - 3 - up]], pk); // ears streaming back
+    p.ell(hx, hy, 3.2, 2.7, o); // head
+    dot(p, [x, y - 1], s.eyes, e);
+    p.px(x + 2, y, n);
     return p.outline(k);
   }
   // Sitting (also between hops): a round rear, the back sloping up to the head.
@@ -666,6 +890,38 @@ function frog(s: Pose): Pix {
     if (s.mouth) p.pts([[20, 16], [21, 16]], MOUTH);
     return p.outline(k);
   }
+  if (s.pose === 'run') {
+    // Frogs don't run: one huge leap after another. Launch · full stretch · legs folding, arms out · landing.
+    const st = s.step ?? 0;
+    if (st === 0) {
+      p.thick([[12, 15], [10, 17], [9, 18], [7, 20]], g).rect(4, 22, 5, 1, g); // hind legs shoving off
+      p.thick([[13, 16], [12, 18], [10, 20]], G).rect(8, 22, 4, 1, G);
+      p.ell(14.6, 13.6, 3.6, 2.8, g).ell(18, 11.4, 3.8, 2.8, g); // pitched up
+      p.ell(17.4, 13.8, 2.8, 1.3, y);
+      p.pts([[18, 15], [17, 16], [16, 16]], g); // arms pressed to its sides
+      eyes(18, 8);
+    } else if (st === 1) {
+      p.thick([[11, 14], [9, 15], [7, 15], [5, 16], [3, 16]], g).rect(0, 16, 3, 1, g).px(0, 15, g).px(0, 17, g); // legs dead straight behind, toes spread
+      p.thick([[11, 15], [8, 17], [5, 18]], G).rect(2, 19, 3, 1, G);
+      p.ell(15, 14, 4.8, 2.4, g).ell(20, 13, 3.6, 2.5, g);
+      p.ell(18, 15.2, 4, 1.1, y);
+      p.pts([[17, 16], [16, 17], [15, 17]], g);
+      eyes(20, 10);
+    } else if (st === 2) {
+      p.thick([[11, 14], [9, 13], [8, 15], [6, 17]], g).rect(4, 19, 3, 1, g); // knees folding back up
+      p.ell(15, 14.4, 4.6, 2.8, g).ell(19.6, 14.6, 3.5, 2.6, g);
+      p.ell(18, 16.2, 3.6, 1.1, y);
+      p.thick([[21, 16], [23, 17]], g).rect(24, 19, 3, 1, g).px(27, 18, g); // arms reaching for the ground
+      eyes(19, 11);
+    } else {
+      p.thick([[11, 15], [9, 16], [11, 18]], g).rect(8, 20, 4, 1, g);
+      p.ell(14, 15.4, 4.4, 3, g).ell(18.6, 17.4, 3.6, 2.6, g); // tipped onto its arms
+      p.ell(17, 19, 3.2, 1.1, y);
+      p.rect(20, 18, 2, 4, g).rect(20, 22, 4, 1, g);
+      eyes(18, 14);
+    }
+    return p.outline(k);
+  }
   if (s.pose === 'sleep') {
     p.ell(15.5, 20, 5.8, 2.6, g).ell(16, 21.2, 4, 1, y);
     p.pts([[12, 19], [14, 18]], G);
@@ -700,8 +956,14 @@ function penguin(s: Pose): Pix {
     const asleep = s.pose === 'sleep';
     p.ell(15, 19.6, 8, 2.8, b); // lying on its belly
     p.ell(15.6, 21, 6.4, 1.2, w);
-    p.thick([[11, 18], [9, 17]], B); // flipper swept back
-    p.pts([[6, 21], [7, 21], [6, 20]], o); // feet trailing
+    // Tobogganing: it rows itself along with its flippers and kicks with its feet.
+    const row = asleep || s.step === undefined ? -1 : s.step % 4;
+    if (row === 0) p.thick([[14, 17], [16, 15], [18, 14]], B); // flipper reaching forward
+    else if (row === 1) p.thick([[13, 18], [14, 20], [15, 21]], B); // …digging in
+    else if (row === 2) p.thick([[12, 18], [10, 19], [8, 20]], B); // …shoving back
+    else p.thick([[11, 18], [9, 17]], B); // …swept back, gliding
+    if (row === 1 || row === 2) p.pts([[6, 21], [5, 22], [4, 22], [7, 20], [5, 20]], o); // feet pushing
+    else p.pts([[6, 21], [7, 21], [6, 20]], o); // feet trailing
     p.ell(22, 18.2, 2.8, 2.6, b); // head
     face(23, 17, asleep);
     p.pts([[25, 18], [26, 18], [25, 19]], o); // beak
@@ -1039,6 +1301,26 @@ function unicorn(s: Pose): Pix {
     p.outline(k);
     return glow();
   }
+  if (s.pose === 'run') {
+    // A storybook gallop: level back, neck driving forward and back, mane and tail streaming.
+    const st = s.step ?? 0;
+    const g = running(p, s, GALLOP, { hip: [9.8, 13], sh: [17.2, 12.6], r: [3.2, 2.9, 3], legs: [10, 9.5], reach: 0.95, flex: 0, rock: 1, coat: w, near: w, far: sh, paw: hoof, farPaw: hoof });
+    const from: [number, number] = [g.hip[0] - 3.4, g.hip[1] - 2.2];
+    p.thick(snap(stream([from[0], from[1] + 2], 6, 1.4, -0.3, 2.6, st + 3, 0.8)), bl);
+    p.thick(snap(stream([from[0], from[1] + 1], 6, 1.4, 0.1, 2.6, st + 1.5, 0.8)), li);
+    p.thick(snap(stream(from, 6, 1.4, 0.5, 2.6, st, 0.8)), pk);
+    g.legs('far');
+    g.body();
+    g.legs('near');
+    const [hx, hy] = [18 + g.head[0], 5 + g.head[1]];
+    p.ell(g.sh[0] + 1.6, g.sh[1] - 1.4, 2.6, 3, w).ell(g.sh[0] + 2.6 + g.head[0] * 0.5, g.sh[1] - 3.6 + g.head[1] * 0.5, 2.4, 2.8, w); // neck
+    head(hx, hy);
+    // The mane blown straight back off its neck.
+    const ripple = [0, -1, -1, 0, 1, 1][st % RUN_FRAMES];
+    p.thick([[hx - 1, hy], [hx - 3, hy - 1 + ripple], [hx - 5, hy - 1 + ripple]], pk).thick([[hx - 2, hy + 2], [hx - 4, hy + 1 - ripple], [hx - 6, hy + 2 - ripple]], li).thick([[hx - 3, hy + 4], [hx - 5, hy + 4 + ripple]], bl);
+    p.outline(k);
+    return glow();
+  }
   // Flowing tail: three pastel locks.
   p.thick([[7, 12], [5, 12], [4, 14], [3, 16 + sway], [3, 18 + sway]], bl);
   p.thick([[7, 11], [5, 11], [3, 12], [2, 14 + sway], [1, 16 + sway]], li);
@@ -1189,6 +1471,27 @@ function cerberus(s: Pose): Pix {
     if (armed) chain([[10, 14], [11, 15], [12, 16], [13, 16], [14, 16], [15, 16], [16, 16], [17, 16], [18, 15]]); // the sword's chain, round its chest
     return p.outline(k);
   }
+  if (s.pose === 'run') {
+    // A hellhound's charge: heavy, driving bounds with its heads thrust low and forward, fire at its feet.
+    const st = s.step ?? 0;
+    const g = running(p, s, SUPPLE, { hip: [8.6, 14.2], sh: [15.8, 13.4], r: [3, 3.1, 3.6], legs: [8.5, 8.5], reach: 0.95, flex: 0.7, rock: 1.1, coat: o, near: o, far: D, paw: h, farPaw: D });
+    brush(stream([g.hip[0] - 3, g.hip[1] - 1.4], 5, 1.5, 0.3, 2.6, st, 0.7));
+    g.legs('far');
+    g.body();
+    g.marks([[0.1, 3.6], [0.35, 4], [0.6, 4]], o); // hackles up
+    g.marks([[0.25, -3.6], [0.45, -3.8], [0.6, -3.8]], D);
+    g.legs('near');
+    const [sx, sy] = [Math.round(g.sh[0]), Math.round(g.sh[1])];
+    if (armed) sword(sx - 4, sy - 2, 9);
+    const [hx, hy] = [17 + g.head[0], 8 + g.head[1]];
+    p.ell(g.sh[0] + 2, g.sh[1] - 1, 3.2, 3.2, o); // thick neck
+    if (solo) head(2, hx, hy - 1, calm);
+    else heads(hx, hy, left, right, calm);
+    if (armed) chain([[sx - 4, sy], [sx - 3, sy + 1], [sx - 2, sy + 2], [sx - 1, sy + 2], [sx, sy + 2], [sx + 1, sy + 2], [sx + 2, sy + 1]]);
+    p.outline(k);
+    feetAlight(p, g.feet, st, hot, ember);
+    return p;
+  }
   brush(([[[6.4, 12.4], [5, 13.2], [3.6, 14.6], [2.6, 16.4], [2, 18.2]], [[6.4, 12.4], [4.8, 13], [3.2, 14], [2.2, 15.4], [1.4, 17]], [[6.4, 12.4], [4.8, 12.6], [3.2, 13], [2.2, 13.8], [1.4, 15]]] as XY[][])[tail]);
   const b: Build = { back: 7, front: 15, top: 15, near: o, far: D, paw: h, farPaw: D };
   legs(p, s, b, 'far');
@@ -1228,6 +1531,31 @@ function duck(s: Pose): Pix {
     p.ell(14, 19.4, 4.4, 2, sh).ell(14, 18.8, 4.2, 1.8, w);
     p.ell(17.6, 15.6, 2.8, 2.4, w); // head turned round, bill tucked into its back
     p.pts([[17, 15], [18, 15]], e).pts([[14, 16], [15, 16], [14, 17]], o);
+    return p.outline(k);
+  }
+  if (s.pose === 'run') {
+    // A mad dash: body tipped forward, neck out straight, wings beating, big feet slapping down in turn.
+    const st = s.step ?? 0;
+    const stepper = (hx: number, at: number, c: string) => {
+      const a = ((st + at) / RUN_FRAMES) * Math.PI * 2;
+      const fx = Math.round(hx + Math.cos(a) * 4), fy = GROUND - Math.round(Math.max(Math.sin(a), 0) * 4);
+      p.line([hx, 18], [hx + (fx - hx) / 2 + 1, 18 + (fy - 18) / 2], c).line([hx + (fx - hx) / 2 + 1, 18 + (fy - 18) / 2], [fx, fy], c).rect(fx, fy, 3, 1, c);
+    };
+    const bob = st % 3 === 1 ? -1 : 0;
+    stepper(14, 3, '#d97f1a');
+    p.thick([[7, 13 + bob], [6, 12 + bob], [5, 11 + bob]], w); // tail up
+    p.ell(12.4, 14.8 + bob, 5.6, 3.4, w).ell(16.4, 13.6 + bob, 3.2, 3, w); // tipped forward
+    p.ell(13, 17.2 + bob, 4, 0.9, sh);
+    stepper(12, 0, o);
+    p.ell(19.4, 11.6 + bob, 2.6, 2, w).ell(21.4, 10.4 + bob, 2.2, 1.9, w); // neck stretched out in front
+    const up = [0, 1, 2, 2, 1, 0][st % RUN_FRAMES];
+    if (up === 2) p.poly([[9, 13 + bob], [16, 13 + bob], [9, 4 + bob], [4, 4 + bob]], w).line([4, 4 + bob], [9, 4 + bob], sh).line([9, 4 + bob], [15, 12 + bob], sh); // wings beating: up
+    else if (up === 1) p.poly([[8, 12 + bob], [16, 12 + bob], [8, 9 + bob], [1, 9 + bob]], w).line([1, 9 + bob], [14, 11 + bob], sh); // level
+    else p.poly([[9, 13 + bob], [16, 13 + bob], [9, 19 + bob], [5, 19 + bob]], w).line([9, 19 + bob], [15, 14 + bob], sh).line([5, 19 + bob], [9, 19 + bob], sh); // down
+    const cx = 23, cy = 9 + bob;
+    p.ell(cx + 0.4, cy + 0.4, 2.6, 2.4, w);
+    dot(p, [cx + 1, cy - 1], s.eyes, e);
+    p.rect(cx + 3, cy, 3, 1, o).px(cx + 3, cy + 1, MOUTH).rect(cx + 3, cy + 2, 2, 1, '#d97f1a');
     return p.outline(k);
   }
   const low = s.pose === 'sit' ? 2 : 0;
@@ -1307,6 +1635,19 @@ function raccoon(s: Pose): Pix {
     head(16, 13, true);
     return p.outline(k);
   }
+  if (s.pose === 'run') {
+    // The raccoon lope: hunched and humping along, rump high, like it's getting away with something.
+    const st = s.step ?? 0;
+    const g = running(p, s, SUPPLE, { hip: [10.4, 14], sh: [17.8, 14.6], r: [3.8, 3.9, 3.1], legs: [7.5, 6.5], reach: 0.7, flex: 0.8, rock: 1.2, coat: pal.g, near: D, far, paw: D, farPaw: far });
+    p.fluffy(snap(stream([g.hip[0] - 3.4, g.hip[1] + 0.4], 6, 1.4, -0.1, 2.6, st, 0.6)), [D, pal.g], 1);
+    g.legs('far');
+    g.body();
+    g.marks([[0.3, -3], [0.4, -3], [0.5, -3], [0.6, -3], [0.7, -3]], lt); // pale belly
+    g.legs('near');
+    p.ell(g.sh[0] + 2.2, g.sh[1] - 1, 2.8, 2.8, pal.g); // neck
+    head(18 + g.head[0], 8 + g.head[1]);
+    return p.outline(k);
+  }
   const tails: XY[][] = [
     [[9, 13], [7, 14], [5, 15], [3, 16], [1, 16]],
     [[9, 13], [7, 14], [5, 14], [3, 15], [1, 15]],
@@ -1330,6 +1671,28 @@ function axolotl(s: Pose): Pix {
   const p = new Pix();
   const asleep = s.pose === 'sleep';
   const t = s.tail ?? 0;
+  if (s.pose === 'run') {
+    // Axolotls dart by swimming: legs folded flat, the whole body rippling from the head back to the tail.
+    const st = s.step ?? 0;
+    const wave = (i: number) => Math.sin((st / RUN_FRAMES) * Math.PI * 2 - i * 0.55) * (0.4 + i * 0.3);
+    const spine = Array.from({ length: 10 }, (_, i) => [19 - i * 2, 16 + wave(i)] as [number, number]);
+    spine.forEach(([x, y], i) => i > 3 && p.ell(x, y, 1.8, [0, 0, 0, 0, 3, 3.2, 3.2, 2.9, 2.2, 1.4][i], b)); // the fin
+    spine.forEach(([x, y], i) => p.ell(x, y, 1.9, [2.8, 2.8, 2.7, 2.4, 1.8, 1.4, 1.2, 1, 0.9, 0.8][i], o));
+    spine.slice(0, 3).forEach(([x, y]) => p.ell(x, y + 1.9, 1.4, 0.8, b)); // belly
+    const at = (i: number): XY => [Math.round(spine[i][0]), Math.round(spine[i][1])];
+    const [ax, ay] = at(1), [bx, by] = at(4);
+    p.thick([[ax - 1, ay + 1], [ax - 3, ay + 2]], d).thick([[bx, by + 1], [bx - 2, by + 2]], d); // legs swept back
+    p.pts([at(2), [at(3)[0], at(3)[1] - 1]], d);
+    // Gills pressed back by the rush of water.
+    const f = st % 2;
+    const hy = Math.round(15 + wave(0));
+    p.pts([[19, hy - 3], [18, hy - 4], [17, hy - 4 - f], [16, hy - 5]], gl).pts([[18, hy - 2], [17, hy - 2], [16, hy - 3], [15, hy - 3 + f]], gl).pts([[18, hy], [17, hy], [16, hy - 1], [15, hy - f]], gl);
+    p.ell(22.5, hy + 0.5, 4.8, 3.3, o);
+    if (s.eyes === 'happy') p.pts([[21, hy], [22, hy - 1], [23, hy], [25, hy], [26, hy - 1]], e);
+    else p.rect(22, hy - 1, 1, 2, e).rect(26, hy - 1, 1, 2, e);
+    p.pts([[22, hy + 1], [23, hy + 2], [24, hy + 2], [25, hy + 2], [26, hy + 1]], gl); // still smiling
+    return p.outline(k);
+  }
   const sway = s.pose === 'walk' ? [0, 1, 0, -1][(s.step ?? 0) % 4] : [0, 1, -1][t];
   const lift = s.pose === 'jump' ? -1 : 0;
   // A long finned tail, waving.
@@ -1417,6 +1780,17 @@ function panda(s: Pose): Pix {
     } else p.thick([[18, 13], [19, 15], [19, 16]], b); // arm resting
     return p.outline(k);
   }
+  if (s.pose === 'run') {
+    // A rocking-horse gallop: heavy front end plunging down, then the big round rear, head bobbing.
+    const g = running(p, s, SUPPLE, { hip: [9.4, 14.6], sh: [16.8, 14.2], r: [4.2, 4.7, 4.2], legs: [6.5, 6.5], reach: 0.6, flex: 0.4, rock: 1.5, coat: w, near: b, far: '#22222b' });
+    p.ell(g.hip[0] - 3.8, g.hip[1] - 2.6, 1.5, 1.4, w); // tail
+    g.legs('far');
+    g.body();
+    p.ell(g.sh[0] + 1.2, g.sh[1], 2.8, 4.4, b); // black shoulders
+    g.legs('near');
+    head(18 + Math.min(g.head[0], 1), 6 + g.head[1]);
+    return p.outline(k);
+  }
   p.ell(5.8, 12.4, 1.5, 1.4, w); // tail
   const build: Build = { back: 8, front: 17, top: 17, near: b, far: '#22222b' };
   legs(p, s, build, 'far');
@@ -1494,6 +1868,40 @@ export const PETS: PetInfo[] = [
   { id: 'ghost', name: 'Ghost', sound: 'boo!', hint: 'Fades in and out, spooks friends', speed: 24, move: 'fly', awake: 'night' },
   { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'A fiery sword; splits into three wolves', speed: 38, move: 'walk', awake: 'any' },
 ];
+
+/** How each creature runs: its 6-frame stride, and what its feet kick up. (Fliers don't run; the penguin toboggans.) */
+export interface Gait {
+  /** Screen px covered per stride, and how high it bounds. */
+  stride: number;
+  lift: number;
+  /** Times it's off the ground each stride: 2 for a supple back (gathered and stretched), 1 for a stiff one. 0: it swims or sprints. */
+  air: 0 | 1 | 2;
+  /** Runs faster than its walking speed would suggest. */
+  pace?: number;
+  kicks: 'dust' | 'foxfire' | 'embers' | 'sparkles' | 'bubbles';
+}
+export const GAITS: Partial<Record<PetKind, Gait>> = {
+  cat: { stride: 56, lift: 6, air: 2, pace: 1.35, kicks: 'dust' },
+  dog: { stride: 66, lift: 9, air: 2, pace: 1.1, kicks: 'dust' },
+  fox: { stride: 68, lift: 4, air: 2, pace: 1.1, kicks: 'dust' },
+  bunny: { stride: 64, lift: 10, air: 2, pace: 1.1, kicks: 'dust' },
+  redpanda: { stride: 46, lift: 7, air: 2, pace: 1.15, kicks: 'dust' },
+  raccoon: { stride: 48, lift: 5, air: 2, pace: 1.1, kicks: 'dust' },
+  panda: { stride: 40, lift: 4, air: 2, pace: 1.3, kicks: 'dust' },
+  capybara: { stride: 42, lift: 4, air: 1, pace: 1.5, kicks: 'dust' },
+  duck: { stride: 30, lift: 0, air: 0, pace: 1.3, kicks: 'dust' },
+  axolotl: { stride: 36, lift: 0, air: 0, pace: 1.5, kicks: 'bubbles' },
+  kitsune: { stride: 84, lift: 14, air: 2, pace: 1.15, kicks: 'foxfire' },
+  unicorn: { stride: 78, lift: 8, air: 1, pace: 1.15, kicks: 'sparkles' },
+  cerberus: { stride: 66, lift: 7, air: 2, pace: 1.1, kicks: 'embers' },
+};
+/** How high a runner is, `u` (0–1) of the way through its stride. */
+export function runHeight({ lift, air }: Gait, u: number): number {
+  const v = u - 0.5 / RUN_FRAMES; // gathered in the middle of frame 0, stretched in the middle of frame 3
+  if (air === 1) return Math.max(Math.cos(v * Math.PI * 2), 0) * lift;
+  if (air === 2) return Math.max(Math.cos(v * Math.PI * 4), 0) * lift * (u > 0.33 && u < 0.83 ? 1 : 0.6);
+  return 0;
+}
 
 const tops = new Map<string, { x: number; y: number }>();
 /**

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getState, useStore } from '../store';
 import { hhmmToMin, nowMinutes } from '../lib/dates';
 import { segDone } from '../lib/scheduler';
-import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GUST_H, GUST_W, PETS, POOF_COUNT, breathSvg, ducklingSvg, flameSvg, gustSvg, headTop, petSvg, poofSvg, poseKey, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, breathSvg, ducklingSvg, flameSvg, gustSvg, headTop, petSvg, poofSvg, poseKey, runHeight, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
 /*
@@ -10,6 +10,7 @@ import type { AppState } from '../store';
  * way (walking, hopping, waddling or flying) and they form a little ecosystem:
  *  - they notice each other: say hi when they meet, sometimes play tag, wander over to sit
  *    by a friend (everyone likes the capybara), and the bird perches on friends' heads;
+ *  - when they run (zoomies, tag) each has its own gait: see GAITS in petArt;
  *  - they keep to the clock: the owl and the kitsune come out at night and sleep by day,
  *    day creatures doze at night, the bird sings in the morning, the kitsune glows after dark;
  *  - some jump up onto the tops of windows to sit, stroll along or nap there, and the fliers
@@ -68,6 +69,7 @@ interface Pet {
   t: number; // seconds in this mode
   dist: number; // px travelled (drives the steps)
   alt: number; // fliers: the height they cruise at
+  stride: number; // running: the frame of the stride it was last on
   phase: number; // hoppers: where they are in a hop
   napOnBreak: boolean; // asleep because the plan is on a break
   blinkAt: number;
@@ -238,6 +240,26 @@ function gust(wrap: HTMLElement | null, x: number, y: number, strong: boolean) {
   }
 }
 
+/** What a runner's feet kick up behind them at (x, height y) as they push off. */
+const KICKS: Record<Gait['kicks'], string[]> = { dust: [''], foxfire: ['#7fd6ff', '#c9f1ff'], embers: ['#ff6a2b', '#ffa63d'], sparkles: PASTELS, bubbles: ['#a5e6ff'] };
+function kick(wrap: HTMLElement | null, x: number, y: number, dir: 1 | -1, what: Gait['kicks']) {
+  if (!wrap) return;
+  for (let i = 0; i < (what === 'dust' ? 3 : 4); i++) {
+    const el = document.createElement('div');
+    const size = pick([2, 2, 4]);
+    el.className = 'pet-dust';
+    el.style.left = `${Math.round(x + rand(-4, 4))}px`;
+    el.style.bottom = `${Math.round(y + rand(0, 4))}px`;
+    el.style.width = el.style.height = `${size}px`;
+    el.style.color = pick(KICKS[what]);
+    if (what === 'bubbles') el.style.borderRadius = '50%';
+    el.style.setProperty('--reach', `${-dir * Math.round(rand(8, 26))}px`);
+    el.style.setProperty('--rise', `${-Math.round(rand(3, what === 'bubbles' ? 30 : 14))}px`);
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 900);
+  }
+}
+
 /** A patch of ground set alight at x: it flares up, burns a while, and dies down. */
 function burn(wrap: HTMLElement | null, x: number) {
   if (!wrap) return;
@@ -287,7 +309,7 @@ function ledgeOf(el: Element, ceiling: number): Ledge | null {
 
 /** Where the bird stands when perched on `host`'s head (its sprite's left edge and height). */
 function perchSpot(host: Pet): { x: number; y: number } {
-  const pose = host.pose === 'jump' ? 'walk' : host.pose;
+  const pose = host.pose === 'jump' || host.pose === 'run' ? 'walk' : host.pose;
   const t = headTop(host.as ?? host.kind, pose, SCALE);
   const hx = host.dir === 1 ? t.x : W - t.x;
   return { x: host.x + hx - BIRD_FEET, y: host.base + host.y + t.y };
@@ -326,6 +348,7 @@ export function Pets({ page }: { page: string }) {
         t: 0,
         dist: 0,
         alt: rand(20, 48),
+        stride: 0,
         phase: 0.7,
         napOnBreak: false,
         blinkAt: now + rand(1500, 4000),
@@ -745,6 +768,7 @@ export function Pets({ page }: { page: string }) {
         const lookInfo = p.as ? PETS.find((q) => q.id === p.as)! : info;
         const flutter = !!p.as && lookInfo.move === 'fly'; // disguised as a flier: flutters low over the ground
         const gait = flutter ? 'walk' : lookInfo.move;
+        const runs = !fly && !flutter && !still ? GAITS[look] : undefined;
 
         // ── What to do next ──
         if (!p.napOnBreak && now >= p.until) {
@@ -791,7 +815,7 @@ export function Pets({ page }: { page: string }) {
           } else if (['walk', 'zoom', 'visit', 'chase', 'flee'].includes(p.mode)) {
             if (r < 0.36) start(p, 'idle', rand(2200, 5500));
             else if (r < 0.46 && !still) start(p, 'play', 1300);
-            else if (r < 0.55 && !still) start(p, 'zoom', rand(1400, 2300));
+            else if (r < 0.55 && !still) start(p, 'zoom', rand(2000, 3400));
             else if (r < 0.6) start(p, 'sleep', rand(5000, 9000)); // a short nap
             else if (r < 0.68 && tryClimb(p)) {
               // off to jump up onto a window
@@ -860,7 +884,7 @@ export function Pets({ page }: { page: string }) {
         }
 
         // ── Move ──
-        const mult = { zoom: 2.6, chase: 2.2, flee: 2.3, gather: 1.3, climb: 1.2, land: 1.3, roll: 3.2 }[p.mode as string] ?? (fly && p.mode === 'happy' ? 1.6 : 1);
+        const mult = (runs && RUNNING.includes(p.mode) ? runs.pace ?? 1 : 1) * ({ zoom: 2.6, chase: 2.2, flee: 2.3, gather: 1.3, climb: 1.2, land: 1.3, roll: 3.2 }[p.mode as string] ?? (fly && p.mode === 'happy' ? 1.6 : 1));
         let moving = ['walk', 'zoom', 'chase', 'flee', 'visit', 'gather', 'climb', 'land', 'roll'].includes(p.mode) || (fly && p.mode === 'happy');
         // Where it may walk: along its window, or the ground.
         const lo = on && !fly ? on.left : bounds.left;
@@ -906,10 +930,12 @@ export function Pets({ page }: { page: string }) {
           say(q, pick(['hehe', 'eep!', '♪']), 1100);
         }
 
+        /** Running flat out right now? Its gait, and how far through the stride it is (0–1). */
+        const run = runs && moving && RUNNING.includes(p.mode) ? runs : undefined;
         let hopH = 0;
         if (moving && !still) {
           let v = info.speed * mult;
-          if (gait === 'hop') {
+          if (gait === 'hop' && !run) {
             // Hops: in the air 60% of the time, a little pause on the ground between.
             p.phase += dt * (mult > 1.5 ? 2.3 : 1.5);
             const f = p.phase % 1;
@@ -922,6 +948,8 @@ export function Pets({ page }: { page: string }) {
           if (p.x >= hi) (p.x = hi), (p.dir = -1);
         } else if (gait === 'hop') p.phase = 0.7;
         if (p.mode !== 'leap') p.x = Math.min(Math.max(p.x, lo), hi);
+
+        const stride = run ? (p.dist / run.stride) % 1 : 0;
 
         // ── Height, squash & stretch, tilt ──
         let bob = 0;
@@ -1013,9 +1041,19 @@ export function Pets({ page }: { page: string }) {
             const u = Math.min(Math.max((p.t - 0.2) / 0.9, 0), 1);
             rot = -360 * (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
           } else if (moving && p.y > 3 && (p.kind === 'dragon' || p.kind === 'phoenix')) rot = -6; // leans into the flight
+        } else if (run) {
+          p.y = runHeight(run, stride);
+          const f = Math.floor(stride * RUN_FRAMES);
+          if (f !== p.stride) {
+            p.stride = f;
+            // Pushing off: the feet kick something up behind them. (The duck's feet take turns; swimmers just leave a trail.)
+            if (f === 2 || (run.air === 0 && f === 5)) kick(wrap.current, p.x + W / 2 - p.dir * W * 0.2, p.base + (run.kicks === 'bubbles' ? 12 : 2), p.dir, run.kicks);
+          }
         } else if (gait === 'hop' && moving && !still) {
           p.y = hopH * (look === 'frog' ? 20 : 13) * (mult > 1.5 ? 1.3 : 1);
-          if (hopH === 0 || hopH < 0.12) (sx = 1.12), (sy = 0.88); // crouched / landing
+          if (look === 'frog' && RUNNING.includes(p.mode)) {
+            if (hopH === 0) (sx = 1.1), (sy = 0.9); // (its leap has its own frames)
+          } else if (hopH === 0 || hopH < 0.12) (sx = 1.12), (sy = 0.88); // crouched / landing
           else (sx = 0.95), (sy = 1.06);
         } else if (bouncy && !still) {
           const rate = p.mode === 'happy' ? 2.4 : p.mode === 'play' ? 2 : 1.6;
@@ -1033,8 +1071,6 @@ export function Pets({ page }: { page: string }) {
             if (h < 0.14) (sx = 1.14), (sy = 0.86); // squash on landing
             else (sx = 0.95), (sy = 1.07); // stretch in the air
           }
-        } else if (RUNNING.includes(p.mode) && gait === 'walk' && !still) {
-          p.y = Math.abs(Math.sin(p.dist / 9)) * 5; // bounding along
         } else {
           p.y = 0;
         }
@@ -1160,9 +1196,12 @@ export function Pets({ page }: { page: string }) {
         else if (p.mode === 'sleep') pose = { pose: 'sleep', fire };
         else if (p.mode === 'roll') pose = { pose: 'roll' };
         else if (p.mode === 'munch') pose = { pose: 'sit', tail, eyes, ear, mouth: Math.floor((now + p.seed) / 230) % 2 === 0, fire: true };
+        else if (run) pose = { pose: 'run', step: Math.floor(stride * RUN_FRAMES), eyes, mouth: true, fire: fire && look === 'cerberus' };
+        else if (look === 'frog' && RUNNING.includes(p.mode) && hopH > 0)
+          pose = { pose: 'run', step: Math.min(Math.floor(((p.phase % 1) / 0.6) * 4), 3), eyes }; // launch · stretch · arms out · landing
         else if (gait === 'hop' && (moving || bouncy))
           pose = { pose: p.y > 2 ? 'jump' : 'sit', tail, eyes, mouth: happyFace, fire };
-        else if (look === 'penguin' && RUNNING.includes(p.mode)) pose = { pose: 'slide', eyes, mouth: true };
+        else if (look === 'penguin' && RUNNING.includes(p.mode)) pose = { pose: 'slide', step: still ? undefined : Math.floor(p.dist / 11) % 4, eyes, mouth: true };
         else if (moving) {
           const s = Math.floor(p.dist / 6) % 4;
           if (!still && (s === 1 || s === 3)) bob = SCALE; // a little bounce in every step
@@ -1274,12 +1313,14 @@ export function Pets({ page }: { page: string }) {
             w.dist += Math.abs(dx);
             const speed = dt > 0 ? Math.abs(dx) / dt : 0;
             if (speed > 12) w.dir = dx > 0 ? 1 : -1;
-            const bound = speed > 12 ? Math.abs(Math.sin(w.dist / 10)) * 5 : 0;
+            const dash = GAITS.cerberus!;
+            const u = (w.dist / dash.stride + (w.side === 1 ? 0.4 : 0)) % 1;
+            const bound = speed > 12 ? runHeight(dash, u) * 0.8 : 0;
             const twin: Pose =
               p.mode === 'sleep'
                 ? { pose: 'sleep', solo: 2 }
                 : speed > 12
-                  ? { pose: 'walk', step: Math.floor(w.dist / 7) % 4, tail, eyes: 'happy', mouth: true, solo: 2 }
+                  ? { pose: 'run', step: Math.floor(u * RUN_FRAMES), eyes: 'happy', mouth: true, solo: 2 }
                   : { pose: 'sit', tail, eyes, mouth: happyFace, solo: 2 };
             const key = poseKey(twin);
             if (key !== w.frame) {
