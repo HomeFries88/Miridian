@@ -114,6 +114,8 @@ interface Pet {
   /** Dragon: off the ground (or its window)? And how high the thing it last stood on is. */
   aloft: boolean;
   stood: number;
+  /** land: it has climbed clear of the window's top edge, so it can come down onto it. */
+  above: boolean;
   breath: HTMLElement | null; // its fire, while it's breathing it
   neck: number; // how far its neck is stretched out to breathe fire in a swoop (0–1)
   /** …and its swoop: where it starts and ends (x), its height at the start and top, and where it last set alight. */
@@ -509,6 +511,7 @@ export function Pets({ page }: { page: string }) {
         split: null,
         aloft: false,
         stood: 0,
+        above: false,
         breath: null,
         neck: 0,
         swoop: null,
@@ -1376,6 +1379,12 @@ export function Pets({ page }: { page: string }) {
         if (p.mode === 'chase' && p.target) goal = p.target.x;
         if (goal !== null) {
           const dx = goal - p.x;
+          if (p.mode === 'land' && target) {
+            // Waits beside its spot until it's high enough to come down onto the window from above.
+            if (p.y > target.y + 12) p.above = true;
+            else if (p.y < target.y - 2) p.above = false;
+            if (!p.above && Math.abs(dx) < 30) moving = false;
+          }
           if (Math.abs(dx) < 3) {
             moving = false;
             if (p.mode === 'visit' && p.target) {
@@ -1388,9 +1397,10 @@ export function Pets({ page }: { page: string }) {
               p.napOnBreak = true;
               p.t = 0;
             } else if (p.mode === 'climb' && target) {
-              leapTo(p, Math.min(Math.max(p.x + p.dir * 6, target.left), target.right), target.y, target.el, 22); // up!
+              leapTo(p, Math.min(Math.max(p.x + p.dir * 6, target.left), target.right), target.y, target.el, Math.max(22, (target.y - p.base) * 0.17)); // up, over the edge, and down onto it
               moving = false;
-            } else if (p.mode === 'land' && target && Math.abs(p.y - target.y) < 4) {
+            } else if (p.mode === 'land' && target && p.above && p.y - target.y < 2) {
+              on = target; // (from this very frame, or it'd start sinking to the ground)
               p.ledge = target.el; // touched down on the window
               p.goalLedge = null;
               p.y = target.y;
@@ -1496,7 +1506,7 @@ export function Pets({ page }: { page: string }) {
         } else if (fly) {
           const landing =
             p.mode === 'sleep' || p.mode === 'rebirth' || (info.lands && p.mode === 'idle') || (p.mode === 'cast' && !p.aloft && p.kind === 'dragon') || (p.ledge && p.mode === 'idle') || (p.mode === 'gather' && Math.abs(p.goal - p.x) < 24);
-          const nearGoal = p.mode === 'land' && Math.abs(p.goal - p.x) < 30;
+          const nearGoal = p.mode === 'land' && p.above && Math.abs(p.goal - p.x) < 30;
           const aim = landing || nearGoal ? floor : p.mode === 'happy' ? p.alt + 22 : p.mode === 'play' ? p.alt + 10 : Math.max(p.alt, p.mode === 'land' ? floor + 20 : 0);
           if (p.mode === 'swoop' && p.swoop) {
             // Up, then down in a dive, level and low over the ground, and back up into the air.
