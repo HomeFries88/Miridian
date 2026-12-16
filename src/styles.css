@@ -504,6 +504,11 @@ select {
 .choice-card.on { border-color: var(--sky); box-shadow: inset 0 0 0 1px var(--sky); }
 .choice-name { font-size: 12px; font-weight: 700; }
 .choice-hint { font-size: 11px; color: var(--dim); }
+.pet-table summary { cursor: pointer; color: var(--sky); }
+.pet-table table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12px; }
+.pet-table th { padding: 12px 0 4px; text-align: left; color: var(--sky); }
+.pet-table td { padding: 4px 8px 4px 0; border-top: 1px solid var(--cerulean); vertical-align: top; }
+.pet-table td:first-child { width: 38%; }
 .pet-show { margin-top: 2px; color: var(--sky); }
 .choice-pic { width: 100%; height: 54px; margin-bottom: 4px; background: var(--ink); border: 1px solid var(--space-2); padding: 5px; display: flex; }
 .choice-pic i { display: block; }
@@ -964,6 +969,8 @@ html[data-scanlines='off'] .app::after { display: none; }
 @keyframes pet-bub { 0% { transform: translate(0, 0) scale(0.5); opacity: 0.9; } 50% { transform: translate(4px, -18px) scale(1); } 100% { transform: translate(-2px, -38px) scale(1.2); opacity: 0; } }
 /* the dragon: its fire, and the wind off its wings (in the theme's text color, so it shows on every theme) */
 .pet-breath { position: absolute; left: 0; top: 0; pointer-events: none; transform-origin: 0 50%; filter: drop-shadow(0 0 5px rgba(255, 122, 47, 0.75)); }
+.pet-breath.own { top: auto; bottom: 0; }
+.pet-burn.eaten { scale: 0.1; transition: scale 0.25s ease-in; } /* (cerberus) */
 .pet-burn { position: absolute; bottom: 0; pointer-events: none; transform-origin: 50% 100%; filter: drop-shadow(0 0 4px rgba(255, 122, 47, 0.7)); animation: pet-burn 2s ease-out forwards; }
 @keyframes pet-burn { 0% { transform: scale(0.3, 0.2); } 12% { transform: scale(1.1, 1.25); } 25%, 60% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.7, 0.15); opacity: 0; } }
 .pet-breath svg, .pet-gust svg, .pet-burn svg { display: block; width: 100%; height: 100%; }

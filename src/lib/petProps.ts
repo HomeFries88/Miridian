@@ -125,7 +125,15 @@ function pool(front: boolean): Drawing {
 }
 const yuzu = make(rows(['...gg..', '..kgkk.', '.kyyyyk', 'kywyyyk', 'kyyyyyk', '.kyyyk.', '..kkk..'], { k: '#8a5a10', y: '#ffc93d', w: '#fff3b8', g: '#4f9a35' }));
 
-const STILL = { page, calendar, ball, crate, box, snow, pebble, yuzu };
+/** For the pets' reactions to each other: a marshmallow on a stick, a bubble, a stray lick of fox fire. */
+const stick = (w: string, d: string, k: string) =>
+  make(rows(['...........kkkk.', '..........kwwwwk', 'sssssssssskwwwdk', '..........kwwddk', '...........kkkk.'], { s: '#a8743c', w, d, k }));
+const marshmallow = stick('#ffffff', '#e6e2ea', '#8f8a9c');
+const toasted = stick('#e8b36a', '#a8642a', '#5c3413');
+const bubble = make(rows(['..kkk..', '.k...k.', 'k.ww..k', 'k.w...k', 'k.....k', '.k...k.', '..kkk..'], { k: '#a5e6ff', w: '#ffffff' }));
+const wisp = make(rows(['...b..', '..bb..', '.bbwb.', 'bbwwb.', 'bwwwwb', '.bwwb.', '..bb..'], { b: '#4fb8ff', w: '#c9f1ff' }));
+
+const STILL = { page, calendar, ball, crate, box, snow, pebble, yuzu, marshmallow, toasted, bubble, wisp };
 export type PropName = keyof typeof STILL | `nest${number}` | `bamboo${number}` | 'poolback' | 'poolfront';
 const cache = new Map<string, Drawing>();
 export function drawing(name: PropName): Drawing {

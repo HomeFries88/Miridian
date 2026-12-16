@@ -6,6 +6,8 @@ import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
 import { blockStars, finishStars, pebbles, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
 import { applyStep, makeStep } from '../src/lib/history';
+import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
+import { PETS } from '../src/lib/petArt';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
 const today = '2026-11-25';
@@ -559,4 +561,17 @@ console.log('scheduler: example plan and overload (230) match');
   const stop = applyStep([r1x], makeStep('delete', '', [was, r2x], [r1x]), 'undo').list;
   assert.deepEqual([ids(stop), stop[0].repeat], ['bc', 'weekly']);
   console.log('undo: takes back adding, deleting and completing, and nothing else');
+}
+
+// ── Pets: who reacts to whose power ──
+{
+  const known = new Set<string>(PETS.map((p) => p.id));
+  for (const power of Object.keys(REACTS) as Power[]) {
+    const who = Object.keys(REACTS[power]);
+    assert.ok(who.length && who.every((k) => known.has(k)), power);
+    assert.ok(!who.includes(POWERS[power].who), `${power}: nobody reacts to their own power`);
+  }
+  // Nobody but the dragon is left standing in the fire without a thought (the fliers are above it).
+  assert.deepEqual([...known].filter((k) => !(k in REACTS.fire)).sort(), ['bird', 'dragon', 'owl']);
+  console.log('pets: the reaction table makes sense');
 }

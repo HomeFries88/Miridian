@@ -6,6 +6,7 @@ import { FIRST_TAILS, dueNow, onMoment, pebbles, studyLeft, tailsFor } from '../
 import { ACTS, WORDS, drawing, type Frame, type PropAt, type Stage } from '../lib/petActs';
 import type { PropName } from '../lib/petProps';
 import { popoutOpen } from '../lib/popout';
+import { NEAR, REACTS, type Power, type ReactStage, type Reaction } from '../lib/petReacts';
 import { DOT_ACTS, catchDots, dropDots, keepDots, readyDots, type DotRef, type DotStage } from '../lib/petDots';
 import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, breathSvg, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseKey, runFrame, runHeight, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
@@ -123,7 +124,8 @@ interface Pet {
   /** Its moment has come: start its special move as soon as it's free (until this time, ms). */
   cue: { n: number; until: number; dots?: DotRef[] | null } | null;
   /** The special move it's in the middle of. */
-  act: { at: number; n: number; mem: Record<string, number>; props: Map<string, { el: HTMLElement; name: PropName }>; dots?: DotRef[] | null } | null;
+  act: { at: number; n: number; mem: Record<string, number>; props: Map<string, { el: HTMLElement; name: PropName }>; dots?: DotRef[] | null; react?: { how: Reaction; power: Power; from: Pet; x: number | null } } | null;
+  reactAt: number; // won't react to anyone else's powers before this
   starredAt: number; // last time it got the stage (so they take turns)
   prey: { el: HTMLElement; x: number; y?: number } | null; // dragon: the assignment it's about to burn up
   brood: number; // duck: extra ducklings in tow…
@@ -357,6 +359,7 @@ function burn(wrap: HTMLElement | null, x: number) {
   const el = document.createElement('div');
   const size = pick([2, 2.5, 3]);
   el.className = 'pet-burn';
+  el.dataset.x = `${Math.round(x)}`;
   el.style.left = `${Math.round(x - (FLAME_W * size) / 2)}px`;
   el.style.width = `${FLAME_W * size}px`;
   el.style.height = `${FLAME_H * size}px`;
@@ -515,6 +518,7 @@ export function Pets({ page }: { page: string }) {
         cue: null,
         act: null,
         starredAt: 0,
+        reactAt: 0,
         prey: null,
         brood: 0,
         broodUntil: 0,
@@ -803,12 +807,40 @@ export function Pets({ page }: { page: string }) {
         start(p, 'swoop', SWOOP * 1000);
         return true;
       };
+      /**
+       * Somebody used a power at `x`: whoever's near and has something to say about it (see petReacts) says it.
+       * `fixed`: it stays at x. (Otherwise it goes where they go.)
+       */
+      const notice = (from: Pet, power: Power, x: number, { only, fixed, within }: { only?: Pet; fixed?: boolean; within?: number } = {}) => {
+        if (still || breakNow || modal) return;
+        let n = 0; // (so they don't all sit in the same place)
+        for (const q of only ? [only] : seen) {
+          const how = REACTS[power][q.kind];
+          if (!how || q === from || now < q.reactAt || q.cue || q.act || q.split || q.shift || q.breath || q.napOnBreak || (q.ledge && q.info.move !== 'fly')) continue;
+          if (!['idle', 'walk', 'visit', 'zoom', 'play'].includes(q.mode) && !(how.wakes && q.mode === 'sleep')) continue;
+          if (Math.abs(q.x + W / 2 - x) > (how.range ?? within ?? NEAR)) continue;
+          for (const o of all) if (o.target === q && ['visit', 'perch'].includes(o.mode)) start(o, 'walk', rand(2000, 4000));
+          q.ledge = q.goalLedge = null;
+          q.reactAt = now + rand(12_000, 18_000);
+          q.socialAt = Math.max(q.socialAt, now + 6000);
+          q.act = { at: now, n: n++, mem: {}, props: new Map(), react: { how, power, from, x: fixed ? x : null } };
+          start(q, 'act', 1e9);
+        }
+      };
+      /** The tip of the dragon's fire (or where it's going to be): x, and height. */
+      const fireTip = (p: Pet): [number, number] => {
+        const [mx, my] = DRAGON_MOUTH[p.aloft ? 'fly' : 'sit'];
+        const far = BREATH_W * SCALE * 0.8;
+        const tilt = ((p.aloft ? 14 : 4) * Math.PI) / 180;
+        return [(p.dir === 1 ? p.x + mx * SCALE : p.x + W - mx * SCALE) + p.dir * far * Math.cos(tilt), Math.max(p.y + H - my * SCALE - far * Math.sin(tilt), 6)];
+      };
       /** …or breathes fire where it is, facing whichever way there's room. */
       const breathe = (p: Pet) => {
         const reach = BREATH_W * SCALE;
         start(p, 'cast', (INHALE + FIRE) * 1000);
         if (p.x + W + reach > bounds.right) p.dir = -1;
         else if (p.x - reach < bounds.left) p.dir = 1;
+        notice(p, 'fire', fireTip(p)[0], { within: W * 1.1 });
       };
       /** Off it goes: its special move. */
       const beginAct = (p: Pet, others: Pet[]) => {
@@ -903,6 +935,7 @@ export function Pets({ page }: { page: string }) {
           split: (ms) => {
             p.split = { at: now + SWAP, end: now + ms, merging: false, howl: true, twins: [] };
             poof(wrap.current, p.x, p.base + p.y, true);
+            notice(p, 'howl', p.x + W / 2);
           },
           whole: () => !p.split,
           carryOn: () => (p.kind === 'owl' ? popoutOpen() : !!study),
@@ -910,6 +943,58 @@ export function Pets({ page }: { page: string }) {
           addPebble: () => void (shown.current.nest = Math.min(shown.current.nest + 1, pebbles(getState()))),
           tails: () => shown.current.tails,
           growTail: () => growTail(1),
+        };
+      };
+      /** …and everything a reaction can do (see ReactStage). */
+      const reactStageFor = (p: Pet, dt: number): ReactStage => {
+        const a = p.act!;
+        const { from, power, x } = a.react!;
+        const burning = () => [...(wrap.current?.querySelectorAll<HTMLElement>('.pet-burn:not(.eaten)') ?? [])];
+        const patch = (near: number) => {
+          if (x === null) return null;
+          const all = burning().map((el) => Number(el.dataset.x)).filter((b) => Math.abs(b - near) < 260);
+          return all.length ? all.reduce((m, b) => (Math.abs(b - near) < Math.abs(m - near) ? b : m)) : null;
+        };
+        return {
+          ...stageFor(p, dt),
+          from,
+          spot: () => (x !== null ? [x, 8] : power === 'fire' ? fireTip(from) : [from.x + W / 2, from.base + from.y + 20]),
+          on: () => (power === 'fire' ? (x !== null ? patch(x) !== null : !!from.breath) : power === 'rebirth' ? from.mode === 'rebirth' : power === 'howl' ? !!from.split : true),
+          patch,
+          gobble: (near) => {
+            for (const el of burning())
+              if (Math.abs(Number(el.dataset.x) - near) < 42) {
+                el.classList.add('eaten');
+                setTimeout(() => el.remove(), 260);
+              }
+          },
+          flame: (fx, fy, dir, size, tilt, out, gone) => {
+            let f = a.props.get('flame');
+            if (!f) {
+              f = { el: document.createElement('div'), name: 'page' };
+              f.el.className = 'pet-breath own';
+              f.el.style.width = `${BREATH_W * SCALE}px`;
+              f.el.style.height = `${BREATH_H * SCALE}px`;
+              wrap.current?.appendChild(f.el);
+              a.props.set('flame', f);
+            }
+            const key = `${Math.floor(now / 75) % BREATH_COUNT}|${out.toFixed(1)}|${gone.toFixed(1)}`;
+            if (f.el.dataset.n !== key) {
+              f.el.dataset.n = key;
+              f.el.innerHTML = gone >= 0.95 ? '' : breathSvg(Math.floor(now / 75) % BREATH_COUNT, gone * 0.9, Math.max(out, 0.1));
+            }
+            f.el.style.transform = `translate(${fx.toFixed(1)}px, ${((BREATH_H * SCALE) / 2 - fy).toFixed(1)}px) scaleX(${dir}) rotate(${tilt}deg) scale(${size})`;
+          },
+          answer: (text, heart) => {
+            if (from.hidden || !all.includes(from)) return;
+            if ((['idle', 'walk', 'land', 'sleep'].includes(from.mode) || power === 'boo') && !from.act && !from.cue) {
+              from.ledge = from.goalLedge = null;
+              start(from, 'idle', 3600, p);
+              from.dir = p.x > from.x ? 1 : -1;
+            }
+            say(from, text, 1400);
+            if (heart) float(from, 'pet-heart', '♥');
+          },
         };
       };
       const dotStageFor = (p: Pet, dt: number): DotStage => {
@@ -1064,6 +1149,7 @@ export function Pets({ page }: { page: string }) {
             } else {
               start(p, 'cast', (FIRE_CIRCLE + FIRE_OFF) * 1000);
               foxFire(p);
+              notice(p, 'foxfire', p.x + W / 2);
               p.powerAt = now + nextShow(p.kind);
               say(p, pick(['✦', 'kon…', '~']), 1200);
               // Anyone close by is impressed.
@@ -1091,6 +1177,7 @@ export function Pets({ page }: { page: string }) {
           else if (p.kind === 'unicorn' || p.kind === 'axolotl') {
             start(p, 'cast', 2600);
             say(p, p.kind === 'unicorn' ? '✨' : 'blub blub', 1300);
+            notice(p, p.kind === 'unicorn' ? 'horn' : 'bubbles', p.x + W / 2);
           } else if (p.kind === 'dragon') {
             if (Math.random() >= 0.2 || !swoop(p)) breathe(p); // mostly just breathes fire where it is
           } else if (p.kind === 'cerberus' && p.el && Math.random() < 0.2) {
@@ -1103,6 +1190,7 @@ export function Pets({ page }: { page: string }) {
             p.socialAt = Math.max(p.socialAt, end + 2000); // busy running about
             p.powerAt = end + nextShow(p.kind);
             say(p, 'awoo!', 1300);
+            notice(p, 'howl', p.x + W / 2);
           } else if (p.kind === 'cerberus') {
             p.barks = 0;
             start(p, 'cast', 2100);
@@ -1133,8 +1221,11 @@ export function Pets({ page }: { page: string }) {
             start(p, 'cast', 1300);
             say(p, 'boo!', 1200);
             q.dir = q.x < p.x ? 1 : -1;
-            start(q, 'play', 900);
-            say(q, pick(['eek!', '!!', 'ah!']), 1100);
+            notice(p, 'boo', p.x + W / 2, { only: q });
+            if (!q.act) {
+              start(q, 'play', 900);
+              say(q, pick(['eek!', '!!', 'ah!']), 1100);
+            }
           }
         }
         // The phoenix: lands, blazes, burns down to ash, peeks out, and rises again.
@@ -1350,7 +1441,7 @@ export function Pets({ page }: { page: string }) {
         /** Its special move says where it is and how to draw it, until it's finished. */
         let shot: Frame | null = null;
         if (p.mode === 'act') {
-          shot = p.act && (p.act.dots ? DOT_ACTS[p.kind]!(dotStageFor(p, dt)) : ACTS[p.kind]!(stageFor(p, dt)));
+          shot = p.act && (p.act.react ? p.act.react.how.move(reactStageFor(p, dt)) : p.act.dots ? DOT_ACTS[p.kind]!(dotStageFor(p, dt)) : ACTS[p.kind]!(stageFor(p, dt)));
           if (shot) {
             (sx = shot.sx ?? 1), (sy = shot.sy ?? 1), (rot = shot.rot ?? 0), (bob = shot.bob ?? 0);
             p.x = clampX(p.x);
@@ -1424,7 +1515,10 @@ export function Pets({ page }: { page: string }) {
               gust(wrap.current, p.x + W / 2, 0, true); // its wings beat hard, right over the ground
             }
           } else p.y += (aim - p.y) * Math.min(dt * 2.5, 1);
-          if (p.mode === 'rebirth' && !p.ashAt && p.y - floor < 2) p.ashAt = now;
+          if (p.mode === 'rebirth' && !p.ashAt && p.y - floor < 2) {
+            p.ashAt = now;
+            if (!p.ledge) notice(p, 'rebirth', p.x + W / 2);
+          }
           // The dragon's great wings: a blast of wind as it pushes off, and another as it touches down.
           if (p.kind === 'dragon' && p.mode !== 'spawn') {
             const down = landing || nearGoal;
@@ -1694,7 +1788,8 @@ export function Pets({ page }: { page: string }) {
                 for (let i = 1; i <= n; i++) burn(wrap.current, from + p.dir * 17 * i);
                 p.swoop.burnt = from + p.dir * 17 * n;
                 if (p.prey && (p.swoop.burnt - p.prey.x) * p.dir > -8) char(wrap.current, p);
-                // Anyone standing there hops out of the way.
+                // The ones who like it come running; anyone else standing there gets out of the way.
+                notice(p, 'fire', p.swoop.burnt, { fixed: true, within: W * 0.6 });
                 for (const q of others)
                   if (q.info.move !== 'fly' && !q.ledge && (q.mode === 'idle' || q.mode === 'walk') && Math.abs(q.x + W / 2 - hit) < W * 0.6) {
                     start(q, 'play', 1000);

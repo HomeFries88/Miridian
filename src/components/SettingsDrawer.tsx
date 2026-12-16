@@ -7,6 +7,7 @@ import { SyncSettings } from './SyncSettings';
 import { THEMES } from '../lib/themes';
 import { FIRST_TAILS, tailsFor, toNextTail } from '../lib/moments';
 import { PETS, petSvg, type PetKind } from '../lib/petArt';
+import { POWERS, REACTS, type Power } from '../lib/petReacts';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
 import { setPlanAlerts, setSwitchAlerts } from './FocusTimer';
@@ -23,6 +24,7 @@ const CATS: { id: Cat; label: string }[] = [
   { id: 'data', label: 'Data & backup' },
   { id: 'keys', label: 'Shortcuts' },
 ];
+const petName = (kind: PetKind) => PETS.find((p) => p.id === kind)!.name;
 let lastCat: Cat = 'appearance'; // reopening Settings goes back to the last category
 
 /** A row of picture buttons for one layout choice. */
@@ -248,6 +250,32 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 <p className="dim small">
                   While the Matrix is open, special moves happen to the assignment's real dot: the frog snaps a deleted one off the chart, the fox leaps up at a new one. Everywhere else (and with this off), they use a little page along the bottom.
                 </p>
+                <details className="pet-table">
+                  <summary>How they react to each other’s powers</summary>
+                  <table>
+                    {(Object.keys(REACTS) as Power[]).map((power) => {
+                      // Those who do the same thing share a row.
+                      const rows = new Map<string, string[]>();
+                      for (const [kind, r] of Object.entries(REACTS[power])) rows.set(r.does, [...(rows.get(r.does) ?? []), petName(kind as PetKind)]);
+                      return (
+                        <tbody key={power}>
+                          <tr>
+                            <th colSpan={2} scope="rowgroup">
+                              When the {petName(POWERS[power].who)} {POWERS[power].what}
+                            </th>
+                          </tr>
+                          {[...rows].map(([does, who]) => (
+                            <tr key={does}>
+                              <td>{who.join(', ')}</td>
+                              <td>{does}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      );
+                    })}
+                  </table>
+                  <p className="dim small">They have to be close enough to notice. Anyone not listed just carries on.</p>
+                </details>
               </fieldset>
               <fieldset>
                 <legend>Who comes out</legend>
