@@ -29,7 +29,7 @@ export type PetKind =
 
 export interface Pose {
   /** run: flat out (see GAITS). slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from.
-   *  glide: the dragon, breathing fire in the air. */
+   *  glide: the dragon, swooping. */
   pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide';
   /** Run: which of the 6 frames of the stride. Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
   step?: number;
@@ -1112,7 +1112,7 @@ const DRAGON_HEAD = [
   '..Ggggggggg',
 ];
 /** Where its mouth is, in pixels from the top left of the sprite (for the fire). */
-export const DRAGON_MOUTH = { sit: [28, 7] } as const;
+export const DRAGON_MOUTH = { fly: [30, 7], sit: [28, 7] } as const;
 /** The same while it glides with its neck stretched out, pointing `down` (see Pose). */
 export const glideMouth = (down: number): [number, number] => [35, NECK_Y + (35 - NECK_X) * down];
 /** Where its outstretched neck leaves its chest. */
@@ -1189,7 +1189,7 @@ function dragon(s: Pose): Pix {
     dragonHead(p, 17, 2, s, pal);
     return p.outline(k);
   }
-  // In the air. Breathing fire, it glides (step 4–5: wings spread and still) with its neck stretched out straight.
+  // In the air. Swooping, it glides (step 4–5: wings spread and still) with its neck stretched out straight.
   const glide = s.pose === 'glide';
   const out = glide ? (s.neck ?? 1) : 0;
   const down = (s.down ?? 0) * out;
