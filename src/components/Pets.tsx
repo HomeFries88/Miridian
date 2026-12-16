@@ -486,12 +486,22 @@ function perchSpot(host: Pet): { x: number; y: number } {
   return { x: host.x + hx - BIRD_FEET, y: host.base + host.y + t.y * size };
 }
 
+/** How far outside its drawing (px) a pet can still be clicked: with a mouse, and with a finger. */
+const REACH = { mouse: 18, touch: 26 };
+/** Things drawn over the pets. */
+const ABOVE = '[aria-modal="true"], .scrim, .tour, .toast';
+/** Can this be clicked (or typed in) itself? */
+const usable = (el: Element) =>
+  !!el.closest('button, a, input, select, textarea, label, summary, [role="button"], [contenteditable="true"]') || !['auto', 'default', 'grab', 'grabbing', 'crosshair', 'text'].includes(getComputedStyle(el).cursor);
+
 export function Pets({ page }: { page: string }) {
   const on = useStore((s) => !!s.settings.petsOn);
   const kindsKey = useStore((s) => (s.settings.pets?.length ? s.settings.pets : DEFAULT_PETS).join(','));
   const done = useStore(doneCount);
   const pets = useRef<Pet[]>([]);
   const wrap = useRef<HTMLDivElement | null>(null);
+  /** The pet you're pointing at, where the pointer is, and when it last moved. */
+  const near = useRef<{ p: Pet; x: number; at: number } | null>(null);
   const lastDone = useRef(done);
   const lastPage = useRef(page);
   const mountedAt = useRef(performance.now());
@@ -683,6 +693,110 @@ export function Pets({ page }: { page: string }) {
       }),
     [],
   );
+
+  /** Clicked: it says hi. */
+  const poke = (p: Pet) => {
+    const sound = p.as ? PETS.find((q) => q.id === p.as)!.sound : p.info.sound; // in disguise, it plays along
+    if (p.napOnBreak) {
+      say(p, 'zz… 5 more min', 1600);
+      return;
+    }
+    if (p.mode === 'perch' || p.mode === 'leap' || p.mode === 'rebirth' || p.mode === 'swoop' || p.mode === 'act') {
+      say(p, sound); // carries on with what it's doing
+      float(p, 'pet-heart', '♥');
+      return;
+    }
+    if (!p.split) p.powerAt = Math.min(p.powerAt, performance.now() + 1700); // those with a special habit show it off next
+    start(p, 'greet', 1700);
+    say(p, p.mode === 'sleep' && p.info.awake === 'night' ? `${sound}?` : sound);
+    float(p, 'pet-heart', '♥');
+  };
+  const pokeRef = useRef(poke);
+  pokeRef.current = poke;
+
+  // Pointing at and clicking the pets. They're small and they move, so the nearest one within reach counts, not just
+  // the one right under the pointer (but anything you can click beneath that margin comes first).
+  useEffect(() => {
+    if (!kinds.length) return;
+    const root = document.documentElement;
+    let press: { p: Pet; x: number; y: number; at: number } | null = null;
+    let poked = 0;
+    let asked: Element | null = null; // the last thing it checked, and the answer
+    let taken = false;
+    const find = (e: PointerEvent): Pet | null => {
+      const el = e.target instanceof Element ? e.target : null;
+      if (!el || el.closest(ABOVE)) return null;
+      if (!el.closest('.pet-sprite')) {
+        if (el !== asked) {
+          root.classList.remove('pet-near'); // (so it sees the thing's own cursor)
+          asked = el;
+          taken = usable(el);
+        }
+        if (taken) return null;
+      }
+      const reach = e.pointerType === 'mouse' ? REACH.mouse : REACH.touch;
+      const up = window.innerHeight - e.clientY;
+      let best: Pet | null = null;
+      let least = Infinity;
+      for (const p of pets.current) {
+        if (p.hidden) continue;
+        const size = (p.as ?? p.kind) === 'cerberus' ? FUSED : 1;
+        const dx = e.clientX - (p.x + W / 2);
+        const dy = up - (p.base + p.y + p.hover + (H * size) / 2);
+        if (Math.abs(dx) > (W * size) / 2 + reach || Math.abs(dy) > (H * size) / 2 + reach) continue;
+        const d = Math.hypot(dx, dy);
+        if (d < least) (least = d), (best = p);
+      }
+      return best;
+    };
+    const over = (p: Pet | null, x: number) => {
+      if (near.current?.p !== p) {
+        near.current?.p.el?.classList.remove('near');
+        p?.el?.classList.add('near');
+      }
+      near.current = p && { p, x, at: performance.now() };
+      root.classList.toggle('pet-near', !!p);
+    };
+    const move = (e: PointerEvent) => e.pointerType === 'mouse' && over(e.buttons ? null : find(e), e.clientX);
+    const leave = () => over(null, 0);
+    // Whoever was there when the button went down is the one that's clicked, even if it's walked on by the time it comes up.
+    const down = (e: PointerEvent) => {
+      poked = 0;
+      const p = e.button === 0 && e.isPrimary ? find(e) : null;
+      press = p && { p, x: e.clientX, y: e.clientY, at: performance.now() };
+      if (e.pointerType === 'mouse') over(p, e.clientX);
+    };
+    const up = (e: PointerEvent) => {
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 14 && performance.now() - press.at < 800) {
+        poked = performance.now();
+        pokeRef.current(press.p);
+      }
+      press = null;
+    };
+    const cancel = () => void (press = null); // (a finger scrolling the page)
+    const hold = (e: MouseEvent) => press && e.preventDefault(); // (doesn't select text)
+    const click = (e: MouseEvent) => {
+      if (poked && performance.now() - poked < 400) e.stopPropagation(), e.preventDefault(); // (that was for the pet)
+      poked = 0;
+    };
+    window.addEventListener('pointermove', move, { passive: true });
+    root.addEventListener('pointerleave', leave);
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('mousedown', hold, true);
+    window.addEventListener('click', click, true);
+    return () => {
+      leave();
+      window.removeEventListener('pointermove', move);
+      root.removeEventListener('pointerleave', leave);
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('mousedown', hold, true);
+      window.removeEventListener('click', click, true);
+    };
+  }, [kinds.join(',')]);
 
   // Checked something off → everyone celebrates. (Not on first load or a sign-in's data swap.)
   useEffect(() => {
@@ -1450,6 +1564,18 @@ export function Pets({ page }: { page: string }) {
           if (p.ledge && ['walk', 'zoom', 'chase', 'flee', 'visit', 'gather', 'land', 'perch', 'swoop'].includes(p.mode)) p.ledge = on = null; // off it goes
           if (p.grounded && p.mode !== 'gather') moving = false; // (not till it's taken off)
         }
+        // You're pointing at it: if it's only out for a stroll, it stops and looks at you (for a moment: a mouse left lying there doesn't hold it up).
+        const eyed = near.current?.p === p ? near.current : null;
+        if (eyed && now - eyed.at < 2500) {
+          if (p.mode === 'walk') {
+            moving = false;
+            if (Math.abs(eyed.x - (p.x + W / 2)) > 12) p.dir = eyed.x > p.x + W / 2 ? 1 : -1;
+          }
+        } else if (eyed && Math.abs(eyed.x - (p.x + W / 2)) > W / 2 + REACH.mouse) {
+          p.el?.classList.remove('near'); // it's wandered off
+          near.current = null;
+          document.documentElement.classList.remove('pet-near');
+        }
         // Where it may walk: along its window, or the ground.
         const lo = on && !fly ? on.left : bounds.left;
         const hi = on && !fly ? on.right : maxX;
@@ -2095,22 +2221,6 @@ const extra = p.kids.length - DUCKLINGS;
             className="pet-sprite"
             ref={(el) => void (p.sprite = el)}
             title={`${p.info.name} — click to say hi`}
-            onClick={() => {
-              const sound = p.as ? PETS.find((q) => q.id === p.as)!.sound : p.info.sound; // in disguise, it plays along
-              if (p.napOnBreak) {
-                say(p, 'zz… 5 more min', 1600);
-                return;
-              }
-              if (p.mode === 'perch' || p.mode === 'leap' || p.mode === 'rebirth' || p.mode === 'swoop' || p.mode === 'act') {
-                say(p, sound); // carries on with what it's doing
-                float(p, 'pet-heart', '♥');
-                return;
-              }
-              if (!p.split) p.powerAt = Math.min(p.powerAt, performance.now() + 1700); // those with a special habit show it off next
-              start(p, 'greet', 1700);
-              say(p, p.mode === 'sleep' && p.info.awake === 'night' ? `${sound}?` : sound);
-              float(p, 'pet-heart', '♥');
-            }}
           />
         </div>
       ))}

@@ -948,6 +948,8 @@ html[data-scanlines='off'] .app::after { display: none; }
 .pet-sprite { width: 100%; height: 100%; pointer-events: auto; cursor: pointer; }
 .pet.glow .pet-sprite { filter: drop-shadow(0 0 3px rgba(127, 214, 255, 0.75)); } /* the kitsune, after dark */
 .pet-sprite svg, .pet-pic svg { display: block; width: 100%; height: 100%; }
+.pet-sprite svg { pointer-events: none; } /* (it's redrawn all the time: the click is on the sprite, not on one drawing of it) */
+html.pet-near { cursor: pointer; }
 .pet-bubble {
   position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); padding: 1px 6px;
   font-size: 11px; white-space: nowrap; color: var(--white); background: var(--ink); border: 1px solid var(--sky);
@@ -963,6 +965,7 @@ html[data-scanlines='off'] .app::after { display: none; }
 .pet-flame svg { display: block; width: 100%; height: 100%; }
 .pet.cinder .pet-sprite { filter: drop-shadow(0 0 2px rgba(255, 122, 47, 0.8)); } /* the cerberus pup: an ember glow, so its dark fur shows on dark themes */
 .pet.blaze .pet-sprite { filter: drop-shadow(0 0 4px rgba(255, 138, 61, 0.9)); } /* the phoenix, about to be reborn */
+.pet.near .pet-sprite { filter: drop-shadow(0 0 1px var(--white)) drop-shadow(0 0 4px var(--sky)); } /* the one you're pointing at */
 .pet-ember, .pet-bub { position: absolute; bottom: 35%; font-size: 9px; color: #ff8a3d; pointer-events: none; opacity: 0; animation: pet-ember 1.2s ease-out forwards; }
 .pet-bub { bottom: 45%; font-size: 13px; color: #a5e6ff; animation-name: pet-bub; }
 @keyframes pet-ember { 0% { transform: translateY(0) scale(1); opacity: 1; } 100% { transform: translateY(16px) scale(0.4); opacity: 0; } }
