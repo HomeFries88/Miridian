@@ -20,7 +20,7 @@ import { CalendarView } from './components/CalendarView';
 import { FeedbackView } from './components/FeedbackView';
 import { HomeView, type Win } from './components/HomeView';
 import { Tour, isFirstVisit } from './components/Tour';
-import { SettingsDrawer } from './components/SettingsDrawer';
+import { SettingsDrawer, type Cat } from './components/SettingsDrawer';
 import { DueSoon } from './components/DueSoon';
 import { CommunityBar } from './components/CommunityBar';
 import { maybeNotifyDueSoon } from './lib/notify';
@@ -62,6 +62,7 @@ export function App() {
   const [win, setWin] = useState<Win>(() => WINS.find((w) => location.hash === `#${w}`) ?? 'home');
   // First visit on this device → walk them through the app (replayable from Home).
   const [touring, setTouring] = useState(() => isFirstVisit(signInIncoming()));
+  const [tourSettings, setTourSettings] = useState<Cat | undefined>(); // the page of Settings the tour is showing
   const [editId, setEditId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -339,6 +340,7 @@ export function App() {
           )}
           <button
             className="btn undo-btn"
+            data-tour="undo"
             onClick={() => actions.undo()}
             disabled={!lastStep}
             aria-label={lastStep ? `Undo: ${lastStep}` : 'Undo'}
@@ -346,7 +348,7 @@ export function App() {
           >
             ↶<span className="undo-word"> Undo</span>
           </button>
-          <div className="export">
+          <div className="export" data-tour="export">
             <button className="btn export-btn" aria-haspopup="menu" aria-expanded={exportOpen} aria-label="Export or print" onClick={() => setExportOpen((o) => !o)}>
               {phone ? '⋯' : 'Export ▾'}
             </button>
@@ -429,18 +431,20 @@ export function App() {
 
       {touring && (
         <Tour
-          show={(w, pane) => {
+          show={(w, pane, settings) => {
             setWin(w);
             if (pane) setMobileTab(pane);
+            setTourSettings(settings);
           }}
           onClose={() => {
             setTouring(false);
+            setTourSettings(undefined);
             setWin('home');
           }}
         />
       )}
       {editId && <EditModal id={editId} onClose={() => setEditId(null)} />}
-      {settingsOpen && <SettingsDrawer onClose={() => setSettingsOpen(false)} />}
+      {(settingsOpen || tourSettings) && <SettingsDrawer page={tourSettings} onClose={() => setSettingsOpen(false)} />}
       <SyncConflictModal />
       {toast && (
         <div className="toast no-print" role="status">

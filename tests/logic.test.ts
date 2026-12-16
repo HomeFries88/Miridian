@@ -1,5 +1,6 @@
 // Run with: npx tsx tests/logic.test.ts   (or adapt to Vitest)
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { score } from '../src/lib/scoring';
 import { generatePlan, rebuildPlan, segDone, splitEven } from '../src/lib/scheduler';
 import { addDays, daysBetween } from '../src/lib/dates';
@@ -645,3 +646,18 @@ console.log('scheduler: example plan and overload (230) match');
   }
 }
 console.log('themes: dark and light are grouped, ordered and readable');
+
+// The tour: everything it points at is still somewhere in the app.
+{
+  const dir = new URL('../src/components/', import.meta.url);
+  const read = (f: string) => readFileSync(new URL(f, dir), 'utf8');
+  const tour = read('Tour.tsx');
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8') + readdirSync(dir).filter((f) => f !== 'Tour.tsx').map(read).join('\n');
+  const spots = [...tour.matchAll(/(?:target|scroll): '([\w-]+)'/g)].map((m) => m[1]);
+  assert.ok(spots.length > 20);
+  for (const s of new Set(spots)) {
+    const marked = [`data-tour="${s}"`, ` tour="${s}"`].some((x) => app.includes(x)) || new RegExp(`data-tour=\\{[^}]*'${s}'`).test(app);
+    assert.ok(marked, `the tour points at “${s}”, which isn't there`);
+  }
+}
+console.log('tour: every step has something to point at');

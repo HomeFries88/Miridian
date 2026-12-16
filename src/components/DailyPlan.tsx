@@ -112,6 +112,8 @@ export function DailyPlan({ onOpenMatrix, onEdit }: { onOpenMatrix: () => void; 
   // "Add to budget": how much of the overload would really fit before the study end time.
   const room = useMemo(() => budgetRoom(), [plan, settings, assignments, now]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const firstOpen = study.find((b) => !b.done && when(b) !== ' past')?.id; // (the one the tour points at)
+
   const titleOf = (id: string) => byId.get(id)?.title ?? 'Deleted assignment';
 
   return (
@@ -251,7 +253,7 @@ export function DailyPlan({ onOpenMatrix, onEdit }: { onOpenMatrix: () => void; 
                 </span>
               </li>
             ) : (
-              <li key={b.id} className={`blk${b.done ? ' done' : ''}${when(b)}`}>
+              <li key={b.id} data-tour={b.id === firstOpen ? 'block' : undefined} className={`blk${b.done ? ' done' : ''}${when(b)}`}>
                 <time>
                   {fmt12(b.start)}
                   <small>{fmt12(b.end)}</small>
@@ -373,7 +375,7 @@ export function DailyPlan({ onOpenMatrix, onEdit }: { onOpenMatrix: () => void; 
         </ol>
         </div>
 
-        <section className="todo">
+        <section className="todo" data-tour="todo">
           <h2>[ TO-DO ]</h2>
           <PlanTasks onEdit={onEdit} />
           <h3>Today's study</h3>

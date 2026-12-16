@@ -31,7 +31,7 @@ export function WorkPicker() {
   };
 
   return (
-    <aside className="work-pick no-print" aria-label="Choose what to work on">
+    <aside className="work-pick no-print" data-tour="work" aria-label="Choose what to work on">
       <h2>[ WORK ON ]</h2>
       <p className="dim small">
         {chosen.size ? `Only what you checked (${chosen.size}).` : 'Check what you want to do today — or leave it to Miridian.'}

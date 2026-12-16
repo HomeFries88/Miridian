@@ -34,7 +34,7 @@ export function RecurrenceControls({
   };
 
   return (
-    <div className={`recur ${inline ? 'inline' : ''}`}>
+    <div className={`recur ${inline ? 'inline' : ''}`} data-tour="repeat">
       <label htmlFor={`${idPrefix}-recur`}>{label}</label>
       <div className="recur-row">
         <select

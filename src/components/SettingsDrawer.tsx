@@ -13,7 +13,7 @@ import { Modal } from './EditModal';
 import { setPlanAlerts, setSwitchAlerts } from './FocusTimer';
 import type { Settings } from '../types';
 
-type Cat = 'appearance' | 'layout' | 'pets' | 'alerts' | 'matrix' | 'sync' | 'data' | 'keys';
+export type Cat = 'appearance' | 'layout' | 'pets' | 'alerts' | 'matrix' | 'sync' | 'data' | 'keys';
 const CATS: { id: Cat; label: string }[] = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'layout', label: 'Layout' },
@@ -56,7 +56,8 @@ function Choice<K extends 'nav' | 'windowStyle' | 'density'>(props: {
   );
 }
 
-export function SettingsDrawer({ onClose }: { onClose: () => void }) {
+/** `page`: the one to show instead of the last one you had open (the tour). */
+export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: Cat }) {
   const settings = useStore((s) => s.settings);
   const today = useStore((s) => s.today);
   const assignments = useStore((s) => s.assignments);
@@ -67,11 +68,12 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [restore, setRestore] = useState<{ msg: string; data?: ReturnType<typeof migrate> } | null>(null);
   const [pasteCode, setPasteCode] = useState('');
   const [copied, setCopied] = useState(false);
-  const [cat, setCatState] = useState<Cat>(() => (lastCat === 'sync' && !syncConfigured() ? 'appearance' : lastCat));
+  const [picked, setCatState] = useState<Cat>(() => (lastCat === 'sync' && !syncConfigured() ? 'appearance' : lastCat));
   const setCat = (c: Cat) => {
     lastCat = c;
     setCatState(c);
   };
+  const cat = page ?? picked;
   const cats = CATS.filter((c) => c.id !== 'sync' || syncConfigured());
   const file = useRef<HTMLInputElement>(null);
 
@@ -131,7 +133,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             </button>
           ))}
         </nav>
-        <div className="settings-pane" role="tabpanel" aria-label={cats.find((c) => c.id === cat)?.label}>
+        <div className="settings-pane" data-tour="settings-pane" role="tabpanel" aria-label={cats.find((c) => c.id === cat)?.label}>
           {cat === 'appearance' && (
             <>
             {THEME_GROUPS.map((g) => (
@@ -246,7 +248,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 <p className="dim small">
                   Each one also has a special move that only you can set off: look for the ✦ below. If one thing suits several pets, the rarest moment gets the stage.
                 </p>
-                <label className="toggle">
+                <label className="toggle" data-tour="pets-dots">
                   <input type="checkbox" checked={!!settings.petDots} onChange={(e) => actions.setSettings({ petDots: e.target.checked })} /> Let pets play with the dots on the Matrix
                 </label>
                 <p className="dim small">
@@ -279,7 +281,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                   <p className="dim small">They have to be close enough to notice. Anyone not listed just carries on.</p>
                 </details>
               </fieldset>
-              <fieldset>
+              <fieldset data-tour="pets-who">
                 <legend>Who comes out</legend>
                 <div className="choice-grid">
                   {PETS.map((p) => {

@@ -864,6 +864,16 @@ button.home-stat:hover, button.home-stat:focus-visible { border-color: var(--sky
 }
 .tour-card h2 { margin: 0; font-size: 16px; letter-spacing: 0.04em; }
 .tour-card p { margin: 0; }
+.tour-parts { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin: -4px 0 2px -6px; }
+.tour-parts button { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--dim); font-size: 12px; padding: 3px 5px; cursor: pointer; }
+.tour-parts button:hover { color: var(--white); }
+.tour-parts button.on { color: var(--sky); border-bottom-color: var(--sky); font-weight: 700; }
+.tour-count { margin-left: auto; white-space: nowrap; }
+.tour-pets { display: flex; justify-content: space-around; padding: 10px 0 4px; border-bottom: 1px solid var(--cerulean); }
+.tour-pets svg { display: block; width: 48px; height: 36px; }
+/* With Settings open, leave room under it for the card. */
+.app:has(.tour) .scrim { place-items: start center; }
+.app:has(.tour) .modal.settings-modal { height: max(min(560px, calc(100vh - 350px)), 220px); }
 .tour-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .tour-nav { margin-left: auto; display: flex; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .tour-spot, .tour-card { transition: none; } }

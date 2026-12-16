@@ -29,7 +29,7 @@ export function FeedbackView() {
         <h1>Feature requests</h1>
       </div>
       {syncConfigured() ? (
-        <div className="feedback-card">
+        <div className="feedback-card" data-tour="feedback">
           <p className="dim">Got an idea or found a bug? Send it straight to the developer.</p>
           <textarea
             className="text-area"

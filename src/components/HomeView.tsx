@@ -74,7 +74,7 @@ export function HomeView({
         </div>
       </div>
 
-      <div className="home-stats">
+      <div className="home-stats" data-tour="stats">
         <button className={`home-stat ${overdue ? 'alert' : ''}`} onClick={() => onGo('matrix')}>
           <b>{overdue}</b>
           <span>overdue</span>

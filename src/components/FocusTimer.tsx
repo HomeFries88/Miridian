@@ -317,7 +317,7 @@ export function FocusTimer() {
 
   if (!view) return null;
   return (
-    <div className={`focus-card no-print focus-${view.state}`} aria-live="polite">
+    <div className={`focus-card no-print focus-${view.state}`} data-tour="timer" aria-live="polite">
       <ClockFace view={view} />
       <div className="focus-side">
         {popoutSupported() && (
