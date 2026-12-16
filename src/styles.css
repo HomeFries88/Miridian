@@ -497,11 +497,12 @@ select {
 .keys dd { margin: 0; color: var(--dim); }
 /* Layout choices: picture buttons */
 .choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
-.choice-card { display: grid; gap: 3px; justify-items: start; padding: 8px; background: transparent; border: 1px solid var(--cerulean); cursor: pointer; text-align: left; }
+.choice-card { display: grid; gap: 3px; justify-items: start; align-content: start; padding: 8px; background: transparent; border: 1px solid var(--cerulean); cursor: pointer; text-align: left; }
 .choice-card:hover { border-color: var(--sky); }
 .choice-card.on { border-color: var(--sky); box-shadow: inset 0 0 0 1px var(--sky); }
 .choice-name { font-size: 12px; font-weight: 700; }
 .choice-hint { font-size: 11px; color: var(--dim); }
+.pet-show { margin-top: 2px; color: var(--sky); }
 .choice-pic { width: 100%; height: 54px; margin-bottom: 4px; background: var(--ink); border: 1px solid var(--space-2); padding: 5px; display: flex; }
 .choice-pic i { display: block; }
 .lp { flex: 1; display: flex; gap: 4px; }
@@ -973,6 +974,21 @@ html[data-scanlines='off'] .app::after { display: none; }
 .pet-twin svg { display: block; width: 100%; height: 100%; }
 .duckling { position: absolute; left: 0; bottom: 0; pointer-events: none; }
 .duckling svg { display: block; width: 100%; height: 100%; }
+/* messages sit above the pets, so they don't cover the one performing */
+body:has(.pets .pet) .toast { bottom: 92px; }
+/* special moves: the pets' props, and things out on the ground */
+.pet-prop { position: absolute; left: 0; bottom: 0; pointer-events: none; transform-origin: 50% 50%; }
+.pet-prop.behind { z-index: -1; }
+.pet-prop svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pet-prop.charred { animation: pet-char 0.85s ease-in forwards; }
+@keyframes pet-char { 0% { filter: none; } 35% { filter: brightness(0.5) sepia(1) saturate(4) hue-rotate(-20deg); } 70% { filter: brightness(0.1); opacity: 1; } 100% { filter: brightness(0); opacity: 0; } }
+.pet-tongue { position: absolute; left: 0; bottom: 0; height: 4px; margin-bottom: -2px; background: #ff7a8a; border-radius: 2px; box-shadow: 0 0 0 1px #7a2230; transform-origin: 0 50%; pointer-events: none; }
+.pet-tongue::after { content: ''; position: absolute; right: -4px; top: -3px; width: 9px; height: 10px; background: #ff7a8a; border-radius: 3px; box-shadow: 0 0 0 1px #7a2230; }
+.pet-rainbow { position: absolute; left: 0; bottom: 0; width: 6px; height: 24px; pointer-events: none; animation: pet-rainbow 2.3s ease-in forwards;
+  background: linear-gradient(#ff6b7d 0 17%, #ffa94d 17% 34%, #ffe066 34% 50%, #7be08a 50% 67%, #6cb8ff 67% 84%, #b69bff 84%); }
+@keyframes pet-rainbow { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
+.pet-steam { position: absolute; bottom: 16px; width: 8px; height: 8px; border-radius: 50%; background: var(--white); opacity: 0; pointer-events: none; animation: pet-steam 2.5s ease-out forwards; }
+@keyframes pet-steam { 0% { transform: translate(0, 0) scale(0.5); opacity: 0; } 25% { opacity: 0.4; } 60% { transform: translate(5px, -26px) scale(1.3); opacity: 0.25; } 100% { transform: translate(-3px, -48px) scale(1.8); opacity: 0; } }
 .pet-poof { position: absolute; left: 0; bottom: 0; pointer-events: none; }
 .pet-poof svg { display: block; width: 100%; height: 100%; }
 .choice-pic.pet-pic { justify-content: center; padding: 3px; }

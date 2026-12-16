@@ -1,7 +1,11 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { getState, useStore } from '../store';
+import { actions, getState, useStore } from '../store';
 import { hhmmToMin, nowMinutes } from '../lib/dates';
 import { segDone } from '../lib/scheduler';
+import { FIRST_TAILS, dueNow, onMoment, pebbles, studyLeft, tailsFor } from '../lib/moments';
+import { ACTS, WORDS, drawing, type Frame, type PropAt, type Stage } from '../lib/petActs';
+import type { PropName } from '../lib/petProps';
+import { popoutOpen } from '../lib/popout';
 import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, breathSvg, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseKey, runFrame, runHeight, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
@@ -23,7 +27,9 @@ import type { AppState } from '../store';
  *    fades in and out and spooks whoever it meets, the unicorn's horn glows, the cerberus pup's
  *    heads bark in turn (or it splits into three wolves for a few seconds), the raccoon finds snacks, the panda munches bamboo and rolls, the
  *    axolotl blows bubbles, and two ducklings follow the duck;
- *  - they gather into a pile to nap through your plan's breaks, celebrate when you check off
+ *  - each has a special move, set off by one thing you do in Miridian (see moments and petActs): the
+ *    dog fetches when you finish an assignment, the frog eats what you delete, and so on;
+ *  - they gather into a pile to nap through your plan's breaks (in a hot spring, if the capybara's out), celebrate when you check off
  *    work, say hi when you click them, and pop into each window you switch to in a poof.
  * One animation loop moves them, writing straight to the DOM (no React render per frame).
  */
@@ -56,6 +62,7 @@ type Mode =
   | 'swoop' // dragon: a low pass, spraying fire on the ground
   | 'munch' // raccoon, panda: sitting with a snack
   | 'roll' // panda: a slow roll
+  | 'act' // its special move (see petActs)
   | 'rebirth'; // phoenix: lands, burns to ash, and rises again
 interface Pet {
   kind: PetKind;
@@ -101,7 +108,7 @@ interface Pet {
   ashAt: number; // phoenix: when it touched down to be reborn (0: not yet)
   burst: number; // …and how many bursts of flame there have been
   /** Cerberus, split into three wolves: when, until when, and the other two. */
-  split: { at: number; end: number; merging: boolean; twins: { el: HTMLElement; side: 1 | -1; x: number; dist: number; dir: 1 | -1; frame: string }[] } | null;
+  split: { at: number; end: number; merging: boolean; howl: boolean; twins: { el: HTMLElement; side: 1 | -1; x: number; dist: number; dir: 1 | -1; frame: string }[] } | null;
   /** Dragon: off the ground (or its window)? And how high the thing it last stood on is. */
   aloft: boolean;
   stood: number;
@@ -111,7 +118,16 @@ interface Pet {
   swoop: { x0: number; x1: number; y0: number; top: number; burnt: number; pulledUp: boolean } | null;
   fusedAt: number; // cerberus: when the three last became one again
   barks: number; // cerberus: how many heads have barked
-  kids: { el: HTMLElement; x: number; dist: number; dir: 1 | -1; frame: string }[]; // the duck's ducklings
+  kids: { el: HTMLElement; x: number; dist: number; dir: 1 | -1; frame: string; born: number }[]; // the duck's ducklings
+  /** Its moment has come: start its special move as soon as it's free (until this time, ms). */
+  cue: { n: number; until: number } | null;
+  /** The special move it's in the middle of. */
+  act: { at: number; n: number; mem: Record<string, number>; props: Map<string, { el: HTMLElement; name: PropName }> } | null;
+  starredAt: number; // last time it got the stage (so they take turns)
+  prey: { el: HTMLElement; x: number } | null; // dragon: the assignment it's about to burn up
+  brood: number; // duck: extra ducklings in tow…
+  broodUntil: number; // …until this time
+  fresh: boolean; // phoenix: reborn for something overdue you finished
   hover: number; // disguised as a flier: how far off the ground it flutters
   frame?: string;
   el?: HTMLDivElement | null;
@@ -166,12 +182,30 @@ function swoopAcross(t: number): number {
 /** Panda: one turn of its roll (s). */
 const TURN = 1.4;
 /** When each creature next shows off its habit (ms). */
-const nextShow = (kind: PetKind) => (kind === 'phoenix' ? rand(40_000, 80_000) : rand(15_000, 30_000));
+const nextShow = (kind: PetKind) =>
+  // The biggest shows are rare on their own, so they mean something when you set them off.
+  kind === 'phoenix' ? rand(240_000, 420_000) : kind === 'dragon' || kind === 'cerberus' ? rand(40_000, 80_000) : rand(15_000, 30_000);
 /** Cerberus, split up: how long the other two take to run out, and to run back in (s). */
 const RUN = 0.8;
 const PASTELS = ['#ff9ecb', '#b69bff', '#8ed4ff', '#ffd166'];
 const DUCKLINGS = 2;
 const RUNNING: Mode[] = ['zoom', 'chase', 'flee'];
+/** Special moves that go on and off in the background, so they don't hold up anyone else's. */
+const LONG: PetKind[] = ['panda', 'owl'];
+/** Fliers that leave their window to do their special move. */
+const fliesIn: PetKind[] = ['owl', 'bird', 'ghost'];
+/** The last day the little bird sang its morning song (this browser). Pass a day to set it. */
+const BIRD_KEY = 'eisen.birdDay';
+let birdSang = '';
+function birdDay(set?: string): string {
+  if (set) birdSang = set;
+  try {
+    if (set) localStorage.setItem(BIRD_KEY, set);
+    return localStorage.getItem(BIRD_KEY) ?? birdSang;
+  } catch {
+    return birdSang; // storage blocked
+  }
+}
 
 // ── The clock ──
 const isNight = (h: number) => h >= 19 || h < 6;
@@ -196,6 +230,41 @@ function onBreak(): boolean {
   if (!s.plan || s.plan.date !== s.today) return false;
   const now = nowMinutes();
   return s.plan.blocks.some((b) => b.kind === 'break' && hhmmToMin(b.start) <= now && now < hhmmToMin(b.end));
+}
+
+/** A prop at (x, height y), its bottom middle there. Makes the element if it isn't there yet. */
+function place(wrap: HTMLElement | null, had: { el: HTMLElement; name: PropName } | undefined, name: PropName, x: number, y: number, at: PropAt = {}) {
+  if (!wrap) return had;
+  const d = drawing(name);
+  const prop = had ?? { el: document.createElement('div'), name: '' as PropName };
+  if (!had) wrap.appendChild(prop.el);
+  if (prop.name !== name) {
+    prop.name = name;
+    prop.el.className = 'pet-prop';
+    prop.el.innerHTML = d.svg;
+    prop.el.style.width = `${d.w * SCALE}px`;
+    prop.el.style.height = `${d.h * SCALE}px`;
+  }
+  prop.el.classList.toggle('behind', !!at.behind);
+  prop.el.style.opacity = `${at.opacity ?? 1}`;
+  prop.el.style.transform = `translate(${Math.round(x - (d.w * SCALE) / 2)}px, ${-Math.round(y)}px) rotate(${(at.rot ?? 0).toFixed(1)}deg) scale(${(at.sx ?? 1).toFixed(2)}, ${(at.sy ?? 1).toFixed(2)})`;
+  return prop;
+}
+/** Sweep up after a special move. */
+function endAct(p: Pet) {
+  for (const { el } of p.act?.props.values() ?? []) el.remove();
+  p.act = null;
+  p.prey?.el.remove();
+  p.prey = null;
+}
+/** The dragon's fire reached it: it flares up and is gone. */
+function char(wrap: HTMLElement | null, p: Pet) {
+  const q = p.prey;
+  if (!q) return;
+  p.prey = null;
+  q.el.classList.add('charred');
+  burn(wrap, q.x);
+  setTimeout(() => q.el.remove(), 900);
 }
 
 /** A puff of pixel cloud at (x, height y). */
@@ -246,7 +315,7 @@ function gust(wrap: HTMLElement | null, x: number, y: number, strong: boolean) {
 
 /** What a runner's feet kick up behind them at (x, height y) as they push off. */
 const KICKS: Record<Gait['kicks'], string[]> = { dust: [''], foxfire: ['#7fd6ff', '#c9f1ff'], embers: ['#ff6a2b', '#ffa63d'], sparkles: PASTELS, bubbles: ['#a5e6ff'] };
-function kick(wrap: HTMLElement | null, x: number, y: number, dir: 1 | -1, what: Gait['kicks']) {
+function kick(wrap: HTMLElement | null, x: number, y: number, dir: 1 | -1, what: Gait['kicks'], color?: string) {
   if (!wrap) return;
   for (let i = 0; i < (what === 'dust' ? 3 : 4); i++) {
     const el = document.createElement('div');
@@ -255,13 +324,23 @@ function kick(wrap: HTMLElement | null, x: number, y: number, dir: 1 | -1, what:
     el.style.left = `${Math.round(x + rand(-4, 4))}px`;
     el.style.bottom = `${Math.round(y + rand(0, 4))}px`;
     el.style.width = el.style.height = `${size}px`;
-    el.style.color = pick(KICKS[what]);
+    el.style.color = color ?? pick(KICKS[what]);
     if (what === 'bubbles') el.style.borderRadius = '50%';
     el.style.setProperty('--reach', `${-dir * Math.round(rand(8, 26))}px`);
     el.style.setProperty('--rise', `${-Math.round(rand(3, what === 'bubbles' ? 30 : 14))}px`);
     wrap.appendChild(el);
     setTimeout(() => el.remove(), 900);
   }
+}
+
+/** A wisp of steam off the hot spring at x. */
+function steam(wrap: HTMLElement | null, x: number) {
+  if (!wrap) return;
+  const el = document.createElement('div');
+  el.className = 'pet-steam';
+  el.style.left = `${Math.round(x)}px`;
+  wrap.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
 }
 
 /** A patch of ground set alight at x: it flares up, burns a while, and dies down. */
@@ -362,6 +441,10 @@ export function Pets({ page }: { page: string }) {
   const lastDone = useRef(done);
   const lastPage = useRef(page);
   const mountedAt = useRef(performance.now());
+  /** Things that stay out on the ground: the penguin's nest, the panda's bamboo, the hot spring. */
+  const ground = useRef(new Map<string, { el: HTMLElement; name: PropName }>());
+  /** Pebbles in the nest, and tails on the kitsune, as shown so far (they catch up in their special moves). */
+  const shown = useRef<{ nest: number; tails: number }>({ nest: -1, tails: 0 });
 
   const kinds = on ? (kindsKey.split(',') as PetKind[]).filter((k) => PETS.some((p) => p.id === k)) : [];
 
@@ -369,6 +452,7 @@ export function Pets({ page }: { page: string }) {
   // New ones arrive in a poof.
   if (pets.current.map((p) => p.kind).join(',') !== kinds.join(',')) {
     const old = new Map(pets.current.map((p) => [p.kind, p]));
+    for (const p of pets.current) if (!kinds.includes(p.kind)) endAct(p);
     const now = performance.now();
     pets.current = kinds.map((kind, i) => {
       const keep = old.get(kind);
@@ -408,7 +492,7 @@ export function Pets({ page }: { page: string }) {
         shift: null,
         fireAt: 0,
         flames: [],
-        powerAt: now + rand(7000, 14_000),
+        powerAt: now + (kind === 'phoenix' ? nextShow(kind) : rand(7000, 14_000)),
         ashAt: 0,
         burst: 0,
         split: null,
@@ -420,6 +504,13 @@ export function Pets({ page }: { page: string }) {
         fusedAt: 0,
         barks: 0,
         kids: [],
+        cue: null,
+        act: null,
+        starredAt: 0,
+        prey: null,
+        brood: 0,
+        broodUntil: 0,
+        fresh: false,
         hover: 0,
         bubbleUntil: 0,
       } satisfies Pet;
@@ -468,6 +559,11 @@ export function Pets({ page }: { page: string }) {
       return f;
     });
   };
+  /** Kitsune: it has `n` more tails (remembered, so they're never lost). */
+  const growTail = (n: number) => {
+    shown.current.tails = Math.min(shown.current.tails + n, 9);
+    actions.setPetTails(shown.current.tails);
+  };
   const endPowers = (p: Pet) => {
     for (const f of p.flames) f.remove();
     p.flames = [];
@@ -481,6 +577,7 @@ export function Pets({ page }: { page: string }) {
     p.breath = null;
     p.neck = 0;
     p.swoop = null;
+    endAct(p);
   };
 
   // Switched windows → the pets vanish along with the old window (before it's even painted),
@@ -489,14 +586,35 @@ export function Pets({ page }: { page: string }) {
     if (lastPage.current === page) return;
     lastPage.current = page;
     const now = performance.now();
-    wrap.current?.querySelectorAll('.pet-burn, .pets > .pet-breath').forEach((el) => el.remove());
+    wrap.current?.querySelectorAll('.pet-burn, .pet-rainbow, .pets > .pet-breath').forEach((el) => el.remove());
     pets.current.forEach((p, i) => {
       if (p.hidden) return;
       p.hidden = true;
+      endAct(p);
       if (p.el) p.el.style.opacity = '0';
       p.arriveAt = now + 80 + i * 110;
     });
   }, [page]);
+
+  // You did something that's one pet's moment: the rarest one that's out gets the stage.
+  useEffect(
+    () =>
+      onMoment((stars) => {
+        const out = pets.current;
+        if (!out.length || performance.now() - mountedAt.current < 1500 || onBreak()) return;
+        for (const group of stars) {
+          const able = group
+            .flatMap((m) => out.filter((p) => p.kind === m.pet).map((p) => ({ p, n: m.n ?? 1 })))
+            .sort((a, b) => a.p.starredAt - b.p.starredAt);
+          if (!able.length) continue;
+          const now = performance.now();
+          able[0].p.starredAt = now;
+          able[0].p.cue = { n: able[0].n, until: now + 12_000 };
+          return;
+        }
+      }),
+    [],
+  );
 
   // Checked something off → everyone celebrates. (Not on first load or a sign-in's data swap.)
   useEffect(() => {
@@ -504,7 +622,7 @@ export function Pets({ page }: { page: string }) {
     lastDone.current = done;
     if (gained <= 0 || gained > 3 || performance.now() - mountedAt.current < 3000) return;
     for (const p of pets.current) {
-      if (p.hidden) continue;
+      if (p.hidden || p.cue || p.act || p.swoop || p.split) continue; // (busy with its own moment)
       if (p.napOnBreak) {
         say(p, 'zz… nice', 1800);
         continue; // on a break: a sleepy thumbs-up, then back to the nap
@@ -532,6 +650,14 @@ export function Pets({ page }: { page: string }) {
     let ledges: Ledge[] = [];
     let ceiling = 0;
     let modal = false;
+    let study: { id: string; left: number } | null = null; // the study block running now
+    let wasStudy = '';
+    const world = ground.current;
+    /** Show something on the ground (or, with no name, take it away). */
+    const set = (id: string, name: PropName | null, x = 0, y = 0, at?: PropAt) => {
+      if (name) world.set(id, place(wrap.current, world.get(id), name, x, y, at)!);
+      else world.get(id)?.el.remove(), world.delete(id);
+    };
 
     const step = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.1);
@@ -554,17 +680,64 @@ export function Pets({ page }: { page: string }) {
               .map((el) => ledgeOf(el, ceiling))
               .filter((l): l is Ledge => !!l && l.left >= bounds.left - 4 && l.right <= hi + 4 && l.right > l.left);
         if (!breakNow) pile = null;
+        const st = getState();
+        const d = new Date();
+        study = studyLeft(st, d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds());
+        const is = (k: PetKind) => all.find((p) => p.kind === k);
+        // The penguin's nest: a pebble for every study block done today.
+        const peng = is('penguin');
+        const want = pebbles(st);
+        if (shown.current.nest < 0 || !peng || (!peng.cue && !peng.act) || want < shown.current.nest) shown.current.nest = want;
+        // The kitsune has earned another tail.
+        const kit = is('kitsune');
+        const has = st.settings.petTails ?? 0;
+        if (has > shown.current.tails) shown.current.tails = has;
+        const earned = tailsFor(st.assignments);
+        if (!shown.current.tails) shown.current.tails = Math.max(has, earned, FIRST_TAILS);
+        if (kit && earned > shown.current.tails && !kit.cue && !kit.act && !all.some((p) => p.act && !LONG.includes(p.kind)) && now - mountedAt.current > 3000) kit.cue = { n: earned - shown.current.tails, until: now + 12_000 };
+        // The first look at Miridian today: the little bird sings what's due.
+        const bird = is('bird');
+        if (bird && !bird.hidden && !bird.cue && !bird.act && now - mountedAt.current > 3500 && !breakNow && birdDay() !== st.today) {
+          const due = dueNow(st);
+          bird.cue = { n: due.today + due.late * 1000, until: now + 12_000 };
+        }
+        // A study block is running: the panda keeps coming back to its bamboo.
+        const panda = is('panda');
+        if (panda && study && study.id !== wasStudy) panda.cue = { n: 1, until: now + 20_000 };
+        if (panda && !study && wasStudy && !panda.hidden) say(panda, 'all gone!', 1500);
+        wasStudy = study?.id ?? '';
+        // The pop-out timer is open: the owl reads along.
+        const owl = is('owl');
+        if (owl && popoutOpen() && !owl.cue && !owl.act && !breakNow) owl.cue = { n: 1, until: now + 3000 };
       }
       const maxX = Math.max(bounds.right - W, bounds.left);
       const clampX = (x: number) => Math.min(Math.max(x, bounds.left), maxX);
       const seen = all.filter((p) => !p.hidden && !p.arriveAt);
+      const nestX = bounds.left + (maxX + W - bounds.left) * 0.12 + 50;
+      const bambooX = bounds.left + (maxX + W - bounds.left) * 0.86;
+      const hasPenguin = all.some((p) => p.kind === 'penguin');
+      set('nest', hasPenguin && shown.current.nest > 0 ? `nest${Math.min(shown.current.nest, 14)}` : null, nestX, 0);
+      const joints = study && all.some((p) => p.kind === 'panda') ? Math.max(Math.ceil(study.left * 8), 1) : 0;
+      set('bamboo', joints ? `bamboo${joints}` : null, bambooX, 0);
+      // Break time with the capybara: a hot spring, with a yuzu on its head.
+      const capy = breakNow ? seen.find((p) => p.kind === 'capybara' && p.napOnBreak && !p.ledge && p.mode === 'sleep') : undefined;
+      if (capy && !world.has('poolfront')) poof(wrap.current, capy.x, 0);
+      const mid = capy ? capy.x + W / 2 : 0;
+      set('poolback', capy ? 'poolback' : null, mid, -4, { behind: true });
+      set('poolfront', capy ? 'poolfront' : null, mid, -6);
+      // (unless the little bird has taken that spot)
+      const taken = capy && seen.some((p) => p.mode === 'perch' && p.target === capy);
+      set('yuzu', capy && !taken ? 'yuzu' : null, capy ? capy.x + (capy.dir === 1 ? 46 : W - 46) : 0, 27 + (capy && !still ? Math.sin(now / 700) : 0));
+      if (capy && !still && Math.random() < dt * 2.2) steam(wrap.current, mid + rand(-70, 70));
       const night = isNight(hour);
 
       /** Break time: everyone heads for one spot (the capybara, if it's out) to nap in a pile. */
       const makePile = () => {
         const ground = seen.filter((p) => p.info.move !== 'fly').sort((a, b) => a.x - b.x);
         const host = ground.find((p) => p.kind === 'capybara') ?? ground[Math.floor(ground.length / 2)] ?? null;
-        const x = host ? host.x : (bounds.left + maxX) / 2;
+        // (The capybara's hot spring needs room around it, so that one settles in from the edge.)
+        const room = host?.kind === 'capybara' ? Math.min(70, (maxX - bounds.left) / 2) : 0;
+        const x = host ? Math.min(Math.max(host.x, bounds.left + room), maxX - room) : (bounds.left + maxX) / 2;
         const spots = new Map<Pet, number>();
         let k = 1;
         for (const p of seen) {
@@ -601,6 +774,122 @@ export function Pets({ page }: { page: string }) {
         p.goalLedge = l.el;
         p.goal = goal;
         return true;
+      };
+
+      /** The dragon: climbs, dives and sprays the ground (if there's room). */
+      const swoop = (p: Pet): boolean => {
+        // Whichever way it has the most room.
+        const way = maxX - p.x > p.x - bounds.left ? 1 : -1;
+        const room = (way === 1 ? maxX - p.x : p.x - bounds.left) - BREATH_W * SCALE * 0.7;
+        if (room <= 240) return false;
+        const y0 = p.y;
+        p.ledge = null;
+        p.dir = way;
+        p.alt = rand(38, 58);
+        p.swoop = { x0: p.x, x1: p.x + way * Math.min(room, 620), y0, top: Math.max(y0 + 16, Math.min(window.innerHeight * 0.28, 190)), burnt: NaN, pulledUp: false };
+        start(p, 'swoop', SWOOP * 1000);
+        return true;
+      };
+      /** …or breathes fire where it is, facing whichever way there's room. */
+      const breathe = (p: Pet) => {
+        const reach = BREATH_W * SCALE;
+        start(p, 'cast', (INHALE + FIRE) * 1000);
+        if (p.x + W + reach > bounds.right) p.dir = -1;
+        else if (p.x - reach < bounds.left) p.dir = 1;
+      };
+      /** Off it goes: its special move. */
+      const beginAct = (p: Pet, others: Pet[]) => {
+        const n = p.cue!.n;
+        p.cue = null;
+        if (p.kind === 'bird') birdDay(getState().today);
+        if (still) {
+          // Less motion: the same moment, in words.
+          if (p.kind === 'penguin') shown.current.nest = pebbles(getState());
+          if (p.kind === 'kitsune') growTail(n);
+          if (!LONG.includes(p.kind)) start(p, 'happy', 2000);
+          const due = dueNow(getState()).today;
+          const words = p.kind === 'bird' ? (due ? `♪ ${due} due today ♪` : '♪ nothing due today ♪') : WORDS[p.kind];
+          if (words) say(p, words, 2400);
+          return;
+        }
+        if (p.target) p.target = undefined;
+        for (const q of others) if (q.target === p && ['chase', 'flee', 'visit', 'perch'].includes(q.mode)) start(q, 'walk', rand(2000, 4000));
+        p.powerAt = Math.max(p.powerAt, now + 12_000);
+        if (p.kind === 'dragon') {
+          // Burns it up: in a swoop if there's room, or from where it is.
+          const swooped = swoop(p);
+          if (!swooped) breathe(p);
+          const x = p.swoop ? p.swoop.x0 + (p.swoop.x1 - p.swoop.x0) * 0.6 + W / 2 + p.dir * 70 : p.x + W / 2 + p.dir * 78;
+          const prop = place(wrap.current, undefined, 'page', x, swooped ? 0 : Math.max(p.y - 4, 0));
+          if (prop) p.prey = { el: prop.el, x };
+          poof(wrap.current, x - W / 2, swooped ? 0 : Math.max(p.y - 4, 0));
+        } else if (p.kind === 'phoenix') {
+          p.ashAt = p.burst = 0;
+          p.fresh = true;
+          start(p, 'rebirth', 1e9);
+          say(p, 'a fresh start…', 1500);
+        } else if (p.kind === 'duck') {
+          // More ducklings fall in behind for a while.
+          p.brood = Math.min(Math.max(n, 1), 5);
+          p.broodUntil = now + 40_000;
+          p.dir = maxX - p.x > p.x - bounds.left ? 1 : -1;
+          start(p, 'walk', 11_000); // leads the parade
+          say(p, 'quack quack!', 1800);
+        } else if (ACTS[p.kind]) {
+          p.act = { at: now, n, mem: {}, props: new Map() };
+          if (fliesIn.includes(p.kind)) p.ledge = null;
+          start(p, 'act', 1e9);
+        }
+      };
+      /** Everything a special move can do (see Stage). */
+      const stageFor = (p: Pet, dt: number): Stage => {
+        const a = p.act!;
+        return {
+          p, dt, now, lo: bounds.left, hi: maxX, n: a.n, mem: a.mem, t: Math.max((now - a.at) / 1000, 0),
+          prop: (id, name, x, y, at) => {
+            const made = place(wrap.current, a.props.get(id), name, x, y, at);
+            if (made) a.props.set(id, made);
+          },
+          drop: (id) => {
+            a.props.get(id)?.el.remove();
+            a.props.delete(id);
+          },
+          say: (text, ms) => say(p, text, ms),
+          float: (cls, text, color) => float(p, cls, text, color),
+          poof: (x, y) => poof(wrap.current, x, y),
+          kick: (x, y, color) => kick(wrap.current, x, y, p.dir, 'dust', color),
+          tongue: (x, y, x1, y1) => {
+            let t = a.props.get('tongue');
+            if (!t) {
+              t = { el: document.createElement('div'), name: 'page' };
+              t.el.className = 'pet-tongue';
+              wrap.current?.appendChild(t.el);
+              a.props.set('tongue', t);
+            }
+            const len = Math.hypot(x1 - x, y1 - y);
+            t.el.style.width = `${len.toFixed(1)}px`;
+            t.el.style.opacity = len > 2 ? '1' : '0';
+            t.el.style.transform = `translate(${x.toFixed(1)}px, ${(-y).toFixed(1)}px) rotate(${((-Math.atan2(y1 - y, x1 - x) * 180) / Math.PI).toFixed(1)}deg)`;
+          },
+          rainbow: (x, y) => {
+            const el = document.createElement('div');
+            el.className = 'pet-rainbow';
+            el.style.transform = `translate(${Math.round(x - 4)}px, ${-Math.round(y)}px)`;
+            wrap.current?.appendChild(el);
+            setTimeout(() => el.remove(), 2400);
+          },
+          foxFire: () => foxFire(p),
+          split: (ms) => {
+            p.split = { at: now + SWAP, end: now + ms, merging: false, howl: true, twins: [] };
+            poof(wrap.current, p.x, p.base + p.y, true);
+          },
+          whole: () => !p.split,
+          carryOn: () => (p.kind === 'owl' ? popoutOpen() : !!study),
+          nestX: p.kind === 'panda' ? bambooX : nestX,
+          addPebble: () => void (shown.current.nest = Math.min(shown.current.nest + 1, pebbles(getState()))),
+          tails: () => shown.current.tails,
+          growTail: () => growTail(1),
+        };
       };
 
       for (const p of all) {
@@ -652,9 +941,11 @@ export function Pets({ page }: { page: string }) {
 
         // ── The plan's breaks: gather into a pile and nap; wake up when it's over ──
         if (breakNow && !p.napOnBreak && p.ledge && !fly && !['leap', 'happy', 'greet'].includes(p.mode)) {
+          endAct(p);
           descend(p); // down from the window first, then off to the pile
         } else if (breakNow && !p.napOnBreak && !['greet', 'happy', 'spawn', 'gather', 'leap'].includes(p.mode)) {
           p.ledge = null;
+          endAct(p);
           pile ??= makePile();
           if (p.kind === 'bird' && pile.host && !pile.host.hidden) {
             start(p, 'perch', 3_600_000, pile.host); // the bird naps on the host's head
@@ -667,6 +958,16 @@ export function Pets({ page }: { page: string }) {
           p.napOnBreak = false;
           start(p, fly ? 'walk' : 'play', 1100);
           say(p, '!', 900);
+        }
+
+        if (p.act && p.mode !== 'act') endAct(p); // (interrupted: tidy up)
+        // ── Its special move: starts once it's down on the ground with nothing else going on ──
+        if (p.cue && !p.act) {
+          if (modal) p.cue.until = Math.max(p.cue.until, now + 4000); // (waits for a dialog to close)
+          const busy = modal || breakNow || p.napOnBreak || !!p.split || !!p.shift || p.mode === 'spawn' || p.mode === 'leap' || p.mode === 'rebirth' || p.mode === 'swoop' || !!p.breath;
+          if (now > p.cue.until) p.cue = null;
+          else if (!busy && p.ledge && !fly) descend(p);
+          else if (!busy) beginAct(p, others);
         }
 
         // Lost the friend it was with (switched away, or taken out of the line-up)?
@@ -726,7 +1027,8 @@ export function Pets({ page }: { page: string }) {
           if (p.kind === 'phoenix') {
             p.ashAt = p.burst = 0;
             start(p, 'rebirth', 1e9);
-          } else if (p.kind === 'raccoon' || (p.kind === 'panda' && (p.ledge || Math.random() < 0.6))) {
+          } else if (p.kind === 'panda' && study) p.cue = { n: 1, until: now + 8000 }; // back to its bamboo
+          else if (p.kind === 'raccoon' || (p.kind === 'panda' && (p.ledge || Math.random() < 0.6))) {
             start(p, 'munch', rand(4500, 7500));
             say(p, p.kind === 'panda' ? 'bamboo!' : pick(['a cookie!', 'ooh, snack']), 1300);
           } else if (p.kind === 'panda') start(p, 'roll', TURN * 2000);
@@ -734,28 +1036,12 @@ export function Pets({ page }: { page: string }) {
             start(p, 'cast', 2600);
             say(p, p.kind === 'unicorn' ? '✨' : 'blub blub', 1300);
           } else if (p.kind === 'dragon') {
-            const reach = BREATH_W * SCALE;
-            // Swoops whichever way it has the most room; now and then it just breathes fire where it is.
-            const way = maxX - p.x > p.x - bounds.left ? 1 : -1;
-            const room = (way === 1 ? maxX - p.x : p.x - bounds.left) - reach * 0.7;
-            if (room > 240 && Math.random() < 0.8) {
-              const y0 = p.y;
-              p.ledge = null;
-              p.dir = way;
-              p.alt = rand(38, 58);
-              p.swoop = { x0: p.x, x1: p.x + way * Math.min(room, 620), y0, top: Math.max(y0 + 16, Math.min(window.innerHeight * 0.28, 190)), burnt: NaN, pulledUp: false };
-              start(p, 'swoop', SWOOP * 1000);
-            } else {
-              start(p, 'cast', (INHALE + FIRE) * 1000);
-              // Faces whichever way there's room for the fire.
-              if (p.x + W + reach > bounds.right) p.dir = -1;
-              else if (p.x - reach < bounds.left) p.dir = 1;
-            }
-          } else if (p.kind === 'cerberus' && p.el && Math.random() < 0.6) {
+            if (Math.random() >= 0.2 || !swoop(p)) breathe(p); // mostly just breathes fire where it is
+          } else if (p.kind === 'cerberus' && p.el && Math.random() < 0.2) {
             // A burst of flame, and it's three wolves.
             const at = now + SWAP;
             const end = at + rand(4000, 6500);
-            p.split = { at, end, merging: false, twins: [] };
+            p.split = { at, end, merging: false, howl: false, twins: [] };
             poof(wrap.current, p.x, p.base + p.y, true);
             start(p, 'walk', end - now + 600);
             p.socialAt = Math.max(p.socialAt, end + 2000); // busy running about
@@ -804,7 +1090,8 @@ export function Pets({ page }: { page: string }) {
           else if (at >= RISE) {
             p.ledge = null;
             start(p, 'happy', 1800); // up with a loop-the-loop
-            say(p, 'reborn!', 1400);
+            say(p, p.fresh ? 'fresh start!' : 'reborn!', 1400);
+            p.fresh = false;
           }
         }
         /** What it looks like (and how that gets around): itself, unless it's a kitsune in disguise. */
@@ -991,7 +1278,7 @@ export function Pets({ page }: { page: string }) {
           if (p.x <= lo) (p.x = lo), (p.dir = 1);
           if (p.x >= hi) (p.x = hi), (p.dir = -1);
         } else if (gait === 'hop') p.phase = 0.7;
-        if (p.mode !== 'leap') p.x = Math.min(Math.max(p.x, lo), hi);
+        if (p.mode !== 'leap' && p.mode !== 'act') p.x = Math.min(Math.max(p.x, lo), hi);
 
         const stride = run ? (p.dist / run.stride) % 1 : 0;
 
@@ -1004,7 +1291,23 @@ export function Pets({ page }: { page: string }) {
         const bouncy = p.mode === 'happy' || p.mode === 'play' || p.mode === 'greet';
         /** Height of whatever a flier would land on here: its window, the one it's heading for, or the ground. */
         const floor = on ? on.y : p.mode === 'land' && target ? target.y : 0;
-        if (p.mode === 'leap' && p.leap) {
+        /** Its special move says where it is and how to draw it, until it's finished. */
+        let shot: Frame | null = null;
+        if (p.mode === 'act') {
+          shot = p.act && ACTS[p.kind]!(stageFor(p, dt));
+          if (shot) {
+            (sx = shot.sx ?? 1), (sy = shot.sy ?? 1), (rot = shot.rot ?? 0), (bob = shot.bob ?? 0);
+            p.x = clampX(p.x);
+          } else {
+            endAct(p);
+            if (!fly) p.y = 0;
+            start(p, fly && !info.lands ? 'walk' : 'idle', rand(1500, 3500));
+            if (p.kind === 'panda') p.powerAt = now + rand(22_000, 40_000);
+          }
+        }
+        if (shot) {
+          // (all done above)
+        } else if (p.mode === 'leap' && p.leap) {
           // Jumping up onto a window (or down): an arc, following the window if the page scrolls.
           const lp = p.leap;
           if (lp.to) {
@@ -1141,7 +1444,7 @@ export function Pets({ page }: { page: string }) {
         }
         if (flutter) p.hover += ((moving || ((look === 'dragon' || look === 'ghost') && p.mode !== 'sleep') ? 14 : 0) - p.hover) * Math.min(dt * 6, 1);
         // After dark the kitsune drifts a little above the ground.
-        const glowing = look === 'kitsune' && night && p.mode !== 'sleep';
+        const glowing = look === 'kitsune' && night && p.mode !== 'sleep' && !shot;
         const lift = p.hover + (glowing && !still ? 4 + Math.sin((now + p.seed) / 420) * 2 : 0);
 
         // ── Fox fire: the flames light one by one, circle it, then fly off ──
@@ -1212,7 +1515,8 @@ export function Pets({ page }: { page: string }) {
         };
         const fire = extra();
         let pose: Pose;
-        if (fly) {
+        if (shot) pose = shot.pose;
+        else if (fly) {
           const flap = p.mode === 'zoom' || p.mode === 'happy' ? 75 : p.mode === 'walk' ? 115 : 165;
           const ash = p.mode === 'rebirth' && p.ashAt ? (now - p.ashAt) / 1000 : 0;
           if (ash >= ASH) pose = { pose: 'ash', step: (ash >= PEEK ? 2 : 0) + (Math.floor(now / 260) % 2) };
@@ -1243,6 +1547,7 @@ export function Pets({ page }: { page: string }) {
             pose = { pose: 'walk', step: Math.floor((now + p.seed) / 115) % 4, tail, eyes, ear, mouth: happyFace, fire };
           else pose = { pose: 'sit', tail, eyes, ear, mouth: happyFace };
         } else if (p.mode === 'leap') pose = { pose: 'jump', tail, eyes, mouth: true, fire };
+        else if (p.mode === 'sleep' && look === 'capybara' && p.napOnBreak) pose = { pose: 'sit', tail, eyes: 'blink' }; // soaking, not sleeping
         else if (p.mode === 'sleep') pose = { pose: 'sleep', fire };
         else if (p.mode === 'roll') pose = { pose: 'roll' };
         else if (p.mode === 'munch') pose = { pose: 'sit', tail, eyes, ear, mouth: Math.floor((now + p.seed) / 230) % 2 === 0, fire: true };
@@ -1259,6 +1564,7 @@ export function Pets({ page }: { page: string }) {
           pose = { pose: 'walk', step: s, tail, eyes, mouth: RUNNING.includes(p.mode), fire };
         } else if (bouncy && p.y > 3) pose = { pose: 'jump', tail, eyes, mouth: true, fire };
         else pose = { pose: 'sit', tail, eyes, mouth: happyFace, ear, fire };
+        if (look === 'kitsune' && p.kind === 'kitsune' && shown.current.tails > 3) pose.tails = shown.current.tails;
         if (three) pose.solo = 1; // just the one with the sword
         if (look === 'cerberus') {
           const size = three ? WOLF : p.fusedAt ? fuseScale((now - p.fusedAt) / 1000) : FUSED;
@@ -1274,7 +1580,7 @@ export function Pets({ page }: { page: string }) {
             p.sprite.innerHTML = petSvg(look, pose);
             p.frame = key;
           }
-          p.sprite.style.transformOrigin = p.mode === 'roll' ? '50% 69%' : fly && !perched && p.y - floor > 3 ? '50% 50%' : '50% 100%';
+          p.sprite.style.transformOrigin = shot?.origin ? shot.origin : p.mode === 'roll' ? '50% 69%' : fly && !perched && p.y - floor > 3 ? '50% 50%' : '50% 100%';
           p.sprite.style.transform = `scale(${(p.dir * sx).toFixed(3)}, ${sy.toFixed(3)})${rot ? ` rotate(${rot.toFixed(1)}deg)` : ''}`;
         }
         if (p.el) {
@@ -1293,7 +1599,7 @@ export function Pets({ page }: { page: string }) {
           if (look === 'axolotl' && (p.mode === 'cast' ? every(5) : every(0.12))) float(p, 'pet-bub', '○');
         }
         // The ghost fades in and out.
-        if (p.sprite) p.sprite.style.opacity = look === 'ghost' && !still && p.mode !== 'cast' ? (0.62 + 0.33 * Math.sin((now + p.seed) / 1900)).toFixed(2) : '';
+        if (p.sprite) p.sprite.style.opacity = look === 'ghost' && !still && p.mode !== 'cast' && !shot ? (0.62 + 0.33 * Math.sin((now + p.seed) / 1900)).toFixed(2) : '';
 
         // ── Dragon fire: pours out of its mouth, angled down a little when it's in the air ──
         if (p.kind === 'dragon' && p.el) {
@@ -1321,6 +1627,7 @@ export function Pets({ page }: { page: string }) {
             const [mx, my] = swooping ? glideMouth(AT_GROUND) : DRAGON_MOUTH[p.aloft ? 'fly' : 'sit'];
             const size = swooping ? STRETCH : 1;
             const x = p.dir === 1 ? mx * SCALE : W - mx * SCALE;
+            if (p.prey && !swooping && blow > 0.5) char(wrap.current, p);
             if (p.swoop && swooping && blow > 0.25) {
               // Where the fire hits the ground, it catches.
               const hit = p.x + x + p.dir * BREATH_W * SCALE * STRETCH * 0.9 * Math.cos(Math.atan(AT_GROUND));
@@ -1329,6 +1636,7 @@ export function Pets({ page }: { page: string }) {
               if (n > 0) {
                 for (let i = 1; i <= n; i++) burn(wrap.current, from + p.dir * 17 * i);
                 p.swoop.burnt = from + p.dir * 17 * n;
+                if (p.prey && (p.swoop.burnt - p.prey.x) * p.dir > -8) char(wrap.current, p);
                 // Anyone standing there hops out of the way.
                 for (const q of others)
                   if (q.info.move !== 'fly' && !q.ledge && (q.mode === 'idle' || q.mode === 'walk') && Math.abs(q.x + W / 2 - hit) < W * 0.6) {
@@ -1341,6 +1649,7 @@ export function Pets({ page }: { page: string }) {
           }
         }
 
+        if (p.prey && p.mode !== 'swoop' && p.mode !== 'cast') endAct(p); // (interrupted)
         // ── Split in three: the other two wolves run out either side, bound about, and run back ──
         if (three && p.split && p.el) {
           const sp = p.split;
@@ -1359,7 +1668,7 @@ export function Pets({ page }: { page: string }) {
           const out = ease(Math.min(Math.max(gone / RUN, 0), 1)) * ease(Math.min(Math.max(left / RUN, 0), 1));
           const up = Math.round(p.base + p.y + bob + lift);
           for (const w of sp.twins) {
-            const roam = Math.sin(gone * 1.9 + (w.side === 1 ? 1.3 : 0)) * W * 0.5;
+            const roam = sp.howl ? 0 : Math.sin(gone * 1.9 + (w.side === 1 ? 1.3 : 0)) * W * 0.5;
             const x = clampX(p.x + w.side * out * (W * 1.25 + roam));
             const dx = x - w.x;
             w.x = x;
@@ -1368,41 +1677,47 @@ export function Pets({ page }: { page: string }) {
             if (speed > 12) w.dir = dx > 0 ? 1 : -1;
             const dash = GAITS.cerberus!;
             const u = (w.dist / dash.stride + (w.side === 1 ? 0.4 : 0)) % 1;
+            const howl = sp.howl && speed <= 12 && !!pose.mouth;
+            if (sp.howl && speed <= 12) w.dir = p.dir; // sat either side, all facing the same way
             const bound = speed > 12 ? runHeight(dash, u) * 0.8 : 0;
             const twin: Pose =
               p.mode === 'sleep'
                 ? { pose: 'sleep', solo: 2 }
                 : speed > 12
                   ? { pose: 'run', step: Math.floor(u * RUN_FRAMES), eyes: 'happy', mouth: true, solo: 2 }
-                  : { pose: 'sit', tail, eyes, mouth: happyFace, solo: 2 };
+                  : { pose: 'sit', tail, eyes: sp.howl ? 'happy' : eyes, mouth: sp.howl ? howl : happyFace, solo: 2 };
             const key = poseKey(twin);
             if (key !== w.frame) {
               w.el.innerHTML = petSvg('cerberus', twin);
               w.frame = key;
             }
             w.el.style.transformOrigin = '50% 100%';
-            w.el.style.transform = `translate(${Math.round(w.x - Math.round(p.x))}px, ${up - Math.round(bound)}px) scale(${w.dir * WOLF}, ${WOLF})`;
+            w.el.style.transform = `translate(${Math.round(w.x - Math.round(p.x))}px, ${up - Math.round(bound)}px) scale(${w.dir * WOLF}, ${WOLF}) rotate(${howl ? -13 : 0}deg)`;
           }
         }
 
         // ── The ducklings: each one waddles after whoever is in front of it ──
         if (p.kind === 'duck' && p.el) {
-          while (p.kids.length < DUCKLINGS) {
+          while (p.kids.length < DUCKLINGS + (now < p.broodUntil ? p.brood : 0)) {
             const el = document.createElement('div');
             el.className = 'duckling';
             el.style.width = `${DUCKLING_W * SCALE}px`;
             el.style.height = `${DUCKLING_H * SCALE}px`;
             p.el.appendChild(el);
-            p.kids.push({ el, x: p.x + W / 2, dist: 0, dir: 1, frame: '' });
+const extra = p.kids.length - DUCKLINGS;
+            // (The visitors hurry in from the edge of the screen behind it, one after another.)
+            const from = p.dir === 1 ? bounds.left - 16 : bounds.right + 16;
+            p.kids.push({ el, x: extra < 0 ? p.x + W / 2 : from, dist: 0, dir: 1, frame: '', born: extra < 0 ? 0 : now + extra * 350 });
           }
+          while (p.kids.length > DUCKLINGS && now > p.broodUntil + 400) p.kids.pop()!.el.remove(); // the visitors head home
           const up = Math.round(p.base + p.y + bob + lift); // the duck's own height, so they stay on the ground
           p.kids.forEach((c, i) => {
             const ahead = i ? p.kids[i - 1].x : p.x + W / 2;
             const gap = i ? DUCKLING_W * SCALE * 0.85 : W * 0.56;
             const dx = ahead - c.x;
-            const far = Math.abs(dx) - gap;
+            const far = now < c.born ? 0 : Math.abs(dx) - gap;
             if (far > 0) {
-              const v = Math.min(far * 5, info.speed * Math.max(mult, 1) * 1.6);
+              const v = Math.min(far * 5, c.born && far > 24 ? 190 : info.speed * Math.max(mult, 1) * 1.6);
               c.dir = dx > 0 ? 1 : -1;
               c.x += c.dir * v * dt;
               c.dist += v * dt;
@@ -1416,7 +1731,7 @@ export function Pets({ page }: { page: string }) {
               c.el.innerHTML = ducklingSvg(+st, nap === 'true', wink === 'true');
               c.frame = frame;
             }
-            const k = p.mode === 'spawn' && !still ? popScale(p.t - 0.14 * (i + 1)) : 1;
+            const k = p.mode === 'spawn' && !still ? popScale(p.t - 0.14 * (i + 1)) : !c.born ? 1 : now > p.broodUntil ? Math.max(1 - (now - p.broodUntil) / 400, 0) : popScale((now - c.born) / 1000);
             c.el.style.transformOrigin = '50% 100%';
             c.el.style.transform = `translate(${Math.round(c.x - Math.round(p.x) - (DUCKLING_W * SCALE) / 2)}px, ${up - Math.round(h)}px) scale(${(c.dir * k).toFixed(2)}, ${k.toFixed(2)})`;
           });
@@ -1433,7 +1748,11 @@ export function Pets({ page }: { page: string }) {
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      for (const { el } of world.values()) el.remove();
+      world.clear();
+    };
   }, [kinds.join(',')]);
 
   if (!kinds.length) return null;
@@ -1452,7 +1771,7 @@ export function Pets({ page }: { page: string }) {
                 say(p, 'zz… 5 more min', 1600);
                 return;
               }
-              if (p.mode === 'perch' || p.mode === 'leap' || p.mode === 'rebirth' || p.mode === 'swoop') {
+              if (p.mode === 'perch' || p.mode === 'leap' || p.mode === 'rebirth' || p.mode === 'swoop' || p.mode === 'act') {
                 say(p, sound); // carries on with what it's doing
                 float(p, 'pet-heart', '♥');
                 return;

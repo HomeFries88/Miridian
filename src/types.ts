@@ -48,6 +48,8 @@ export interface Settings {
   petsOn?: boolean;
   /** Pets: which ones come out (defaults to the cat). */
   pets?: import('./lib/petArt').PetKind[];
+  /** Pets: how many tails the kitsune has grown (never goes down). */
+  petTails?: number;
 }
 
 export interface PlanSegment {

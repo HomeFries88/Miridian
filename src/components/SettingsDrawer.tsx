@@ -5,6 +5,7 @@ import { parseCode, toCode, toJSON } from '../lib/export';
 import { syncConfigured } from '../lib/sync';
 import { SyncSettings } from './SyncSettings';
 import { THEMES } from '../lib/themes';
+import { FIRST_TAILS, tailsFor, toNextTail } from '../lib/moments';
 import { PETS, petSvg, type PetKind } from '../lib/petArt';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { Modal } from './EditModal';
@@ -58,6 +59,8 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const today = useStore((s) => s.today);
   const assignments = useStore((s) => s.assignments);
   const hasSamples = useStore((s) => s.assignments.some((a) => a.id.startsWith('sample-')));
+  const tails = Math.max(settings.petTails ?? FIRST_TAILS, tailsFor(assignments));
+  const next = toNextTail(assignments, tails);
   const [confirmClear, setConfirmClear] = useState(false);
   const [restore, setRestore] = useState<{ msg: string; data?: ReturnType<typeof migrate> } | null>(null);
   const [pasteCode, setPasteCode] = useState('');
@@ -236,6 +239,9 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 <p className="dim small">
                   Little creatures that live along the bottom of the screen. They say hi when they meet, play tag, sit by their friends and keep to the clock: night owls come out after dark. They pile up to nap through your plan's breaks, celebrate when you check off work, and say hi when you click them.
                 </p>
+                <p className="dim small">
+                  Each one also has a special move that only you can set off: look for the ✦ below. If one thing suits several pets, the rarest moment gets the stage.
+                </p>
               </fieldset>
               <fieldset>
                 <legend>Who comes out</legend>
@@ -256,9 +262,13 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                           actions.setSettings(on ? { pets } : { pets, petsOn: true });
                         }}
                       >
-                        <span className="choice-pic pet-pic" aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, { pose: p.move === 'fly' && !p.lands ? 'walk' : 'sit' }) }} />
+                        <span className="choice-pic pet-pic" aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, { pose: p.move === 'fly' && !p.lands ? 'walk' : 'sit', tails: p.id === 'kitsune' ? tails : undefined }) }} />
                         <span className="choice-name">{p.name}</span>
                         <span className="choice-hint">{p.hint}</span>
+                        <span className="choice-hint pet-show">
+                          ✦ {p.show}
+                          {p.id === 'kitsune' && ` (${tails} so far${next ? `; next in ${next} point${next === 1 ? '' : 's'}` : ''})`}
+                        </span>
                       </button>
                     );
                   })}

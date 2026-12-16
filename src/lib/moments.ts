@@ -1,0 +1,100 @@
+/**
+ * Pet moments: each pet has one thing you can do in Miridian that belongs to it, and shows off its
+ * special move when you do it (the moves themselves are in petActs). The store says what just
+ * happened; this works out whose moment it is.
+ */
+import type { Assignment, AssignmentType, DailyPlan } from '../types';
+import type { PetKind } from './petArt';
+import { hhmmToMin } from './dates';
+import { segDone } from './scheduler';
+import { score } from './scoring';
+
+/** Whose moment it is, and how many things it's about (when that matters). */
+export interface Moment {
+  pet: PetKind;
+  n?: number;
+}
+/** Rarest first. The first group with a pet that's out gets the stage; within a group they take turns. */
+export type Stars = Moment[][];
+
+const subs = new Set<(stars: Stars) => void>();
+export const onMoment = (fn: (stars: Stars) => void) => {
+  subs.add(fn);
+  return () => void subs.delete(fn);
+};
+export const emitMoment = (stars: Stars) => {
+  if (stars.length) subs.forEach((fn) => fn(stars));
+};
+
+interface Snapshot {
+  assignments: Assignment[];
+  plan?: DailyPlan;
+  today: string;
+  settings: { dailyStudyMinutes: number };
+}
+
+/** Parts of today's plan not checked off yet. */
+const openParts = (s: Snapshot) =>
+  s.plan?.date === s.today ? s.plan.blocks.filter((b) => b.kind === 'study').reduce((n, b) => n + b.segments.filter((x) => !segDone(b, x)).length, 0) : 0;
+/** Was that the last thing planned for today? */
+const planDone = (before: Snapshot, after: Snapshot) => openParts(before) > 0 && openParts(after) === 0;
+
+/** An assignment was just checked off. */
+export function finishStars(before: Snapshot, after: Snapshot, id: string, nowMs: number): Stars {
+  const a = before.assignments.find((x) => x.id === id);
+  if (!a || a.completed || a.type === 'event') return [];
+  const s = score(a, before.today, before.settings.dailyStudyMinutes, nowMs);
+  const stars: Stars = [];
+  if (planDone(before, after)) stars.push([{ pet: 'unicorn' }]);
+  if (a.type === 'exam') stars.push([{ pet: 'cerberus' }]);
+  if (s.overdue) stars.push([{ pet: 'phoenix' }]);
+  if (a.type === 'project') stars.push([{ pet: 'redpanda' }]);
+  if (s.quadrant === 'do') stars.push([{ pet: 'dragon' }]);
+  const common: Moment[] = [];
+  if (s.quadrant === 'quick') common.push({ pet: 'bunny' });
+  if (a.type === 'daily' || a.type === 'task') common.push({ pet: 'dog' });
+  if (common.length) stars.push(common);
+  return stars;
+}
+
+/** Something in a plan block was just checked off. */
+export function blockStars(before: Snapshot, after: Snapshot, blockId: string): Stars {
+  const was = before.plan?.blocks.find((b) => b.id === blockId);
+  const is = after.plan?.blocks.find((b) => b.id === blockId);
+  if (!was || !is || was.done || !is.done) return [];
+  return [...(planDone(before, after) ? [[{ pet: 'unicorn' as const }]] : []), [{ pet: 'penguin' }]];
+}
+
+/** How many study blocks are checked off today: the pebbles in the penguin's nest. */
+export const pebbles = (s: Snapshot) => (s.plan?.date === s.today ? s.plan.blocks.filter((b) => b.kind === 'study' && b.segments.length > 0 && b.segments.every((x) => segDone(b, x))).length : 0);
+
+/** The study block running right now (and not checked off yet): how much of it is left (1–0). */
+export function studyLeft(s: Snapshot, secNow: number): { id: string; left: number } | null {
+  if (s.plan?.date !== s.today) return null;
+  for (const b of s.plan.blocks) {
+    const from = hhmmToMin(b.start) * 60;
+    const to = hhmmToMin(b.end) * 60;
+    if (b.kind === 'study' && !b.done && from <= secNow && secNow < to) return { id: b.start, left: (to - secNow) / (to - from) };
+  }
+  return null;
+}
+
+/** What's still open and due today (or late), for the little bird's morning song. */
+export const dueNow = (s: Snapshot) => {
+  const open = s.assignments.filter((a) => !a.completed && a.type !== 'event');
+  return { today: open.filter((a) => a.dueDate === s.today).length, late: open.filter((a) => a.dueDate < s.today).length };
+};
+
+// ── The kitsune's tails ──
+export const FIRST_TAILS = 3;
+/** Finished work earns points… */
+const POINTS: Record<AssignmentType, number> = { task: 1, daily: 1, quiz: 2, project: 4, exam: 5, event: 0 };
+/** …and at each of these totals it grows another tail, up to nine. */
+export const TAIL_AT = [10, 25, 50, 90, 140, 200];
+export const tailPoints = (assignments: Assignment[]) => assignments.reduce((n, a) => n + (a.completed && !a.id.startsWith('sample-') ? POINTS[a.type] : 0), 0);
+export const tailsFor = (assignments: Assignment[]) => {
+  const pts = tailPoints(assignments);
+  return FIRST_TAILS + TAIL_AT.filter((x) => pts >= x).length;
+};
+/** Points still to go until the next tail (0 once it has all nine). */
+export const toNextTail = (assignments: Assignment[], tails: number) => Math.max((TAIL_AT[tails - FIRST_TAILS] ?? 0) - tailPoints(assignments), 0);

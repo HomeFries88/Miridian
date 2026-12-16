@@ -4,6 +4,7 @@ import { score } from '../src/lib/scoring';
 import { generatePlan, rebuildPlan, segDone, splitEven } from '../src/lib/scheduler';
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
+import { blockStars, finishStars, pebbles, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
 const today = '2026-11-25';
@@ -486,4 +487,42 @@ console.log('scheduler: example plan and overload (230) match');
   assert.ok(wk.every((a) => ![0, 6].includes(new Date(`${a.dueDate}T12:00`).getDay())));
   assert.equal(topUpSeries([{ ...first, repeat: undefined }], [], today, NOW).length, 0);
   console.log('recurrence: forever series top up ahead, skip deleted/missed dates, and stop when told');
+}
+
+// ── Pet moments: whose special move does this set off? ──
+{
+  const settings = { dailyStudyMinutes: DEFAULT_SETTINGS.dailyStudyMinutes };
+  const NOW = new Date(`${today}T10:00`).getTime();
+  const finish = (a: Assignment, plan?: PersistedState['plan'], planAfter = plan) => {
+    const before = { assignments: [a], plan, today, settings };
+    const after = { ...before, assignments: [{ ...a, completed: true }], plan: planAfter };
+    return finishStars(before, after, a.id, NOW).map((g) => g.map((m) => m.pet).join('+'));
+  };
+  assert.deepEqual(finish(mk('bio', 'exam', 240, -1)), ['cerberus', 'phoenix', 'dragon']); // rarest first
+  assert.equal(finish(mk('fair', 'project', 600, 12))[0], 'redpanda');
+  assert.deepEqual(finish(mk('spanish', 'daily', 20, 0)), ['bunny+dog']); // they take turns
+  assert.deepEqual(finish({ ...mk('bio', 'exam', 240, 1), completed: true }), []); // un-checking isn't a moment
+  assert.deepEqual(finish(mk('lab', 'event', 60, 0)), []);
+
+  const block = (id: string, start: string, end: string, done: boolean) => ({ id, kind: 'study', start, end, done, segments: [{ assignmentId: id, label: id, minutes: 60, done }] });
+  const planOf = (...done: boolean[]) => ({ date: today, locked: true, blocks: done.map((d, i) => block(`b${i}`, `${10 + i}:00`, `${11 + i}:00`, d)) }) as unknown as NonNullable<PersistedState['plan']>;
+  const snap = (...done: boolean[]) => ({ assignments: [], plan: planOf(...done), today, settings });
+  const pets = (a: ReturnType<typeof snap>, b: ReturnType<typeof snap>, id: string) => blockStars(a, b, id).map((g) => g[0].pet);
+  assert.deepEqual(pets(snap(false, false), snap(true, false), 'b0'), ['penguin']);
+  assert.deepEqual(pets(snap(true, false), snap(true, true), 'b1'), ['unicorn', 'penguin']); // that was the last of it
+  assert.deepEqual(pets(snap(true, false), snap(false, false), 'b0'), []);
+  assert.equal(finish(mk('b1', 'exam', 60, 0), planOf(true, false), planOf(true, true))[0], 'unicorn');
+  assert.equal(pebbles(snap(true, false, true)), 2);
+  assert.equal(studyLeft(snap(false), 10.25 * 3600)?.left, 0.75);
+  assert.equal(studyLeft(snap(true), 10.25 * 3600), null);
+
+  const done = (type: AssignmentType, n: number, pre = '') => Array.from({ length: n }, (_, i) => ({ ...mk(`${pre}${type}${i}`, type, 30, 0), completed: true }));
+  assert.equal(tailsFor([]), 3);
+  assert.equal(tailsFor(done('daily', 9)), 3);
+  assert.equal(tailsFor(done('daily', 10)), 4);
+  assert.equal(tailsFor(done('exam', 40)), 9); // 200 points: all nine
+  assert.equal(tailPoints([...done('project', 2), ...done('exam', 3, 'sample-')]), 8); // examples don't count
+  assert.equal(toNextTail(done('exam', 1), 3), 5);
+  assert.equal(toNextTail(done('exam', 60), 9), 0);
+  console.log('moments: the rarest one gets the stage; pebbles and tails add up');
 }

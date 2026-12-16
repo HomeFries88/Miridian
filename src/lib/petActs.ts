@@ -1,0 +1,526 @@
+/**
+ * The pets' special moves: what each one does in the moment that's its own (see moments.ts).
+ * A move is a function called once a frame with how long it's been going (`c.t`, in seconds). It moves
+ * the pet and its props about and says how to draw the pet, or returns null when it's finished.
+ * Three use the engine's own big moves instead (dragon's swoop, phoenix's rebirth, duck's ducklings),
+ * and the capybara's hot spring is part of the breaks: see Pets.tsx.
+ */
+import { ART_H, ART_W, GAITS, runFrame, runHeight, type PetInfo, type PetKind, type Pose } from './petArt';
+import { drawing, type PropName } from './petProps';
+
+export const SCALE = 2;
+const W = ART_W * SCALE;
+const H = ART_H * SCALE;
+
+/** The parts of a pet a move can touch. */
+export interface Actor {
+  kind: PetKind;
+  info: PetInfo;
+  x: number;
+  y: number;
+  base: number;
+  dir: 1 | -1;
+  dist: number;
+  seed: number;
+}
+export interface PropAt {
+  rot?: number;
+  sx?: number;
+  sy?: number;
+  opacity?: number;
+  /** Behind the pets instead of in front. */
+  behind?: boolean;
+}
+export interface Stage {
+  p: Actor;
+  t: number;
+  dt: number;
+  now: number;
+  /** Where it may go (its sprite's left edge). */
+  lo: number;
+  hi: number;
+  /** How many things this is about. */
+  n: number;
+  /** Notes the move keeps for itself between frames. */
+  mem: Record<string, number>;
+  /** Show a prop with its bottom middle at (x, height y); made the first time it's asked for. */
+  prop(id: string, name: PropName, x: number, y: number, at?: PropAt): void;
+  drop(id: string): void;
+  say(text: string, ms?: number): void;
+  float(cls: 'pet-heart' | 'pet-spark' | 'pet-bub', text: string, color?: string): void;
+  poof(x: number, y: number): void;
+  /** Bits flying off at (x, height y): snow, crumbs. */
+  kick(x: number, y: number, color: string): void;
+  /** Frog: its tongue, from (x, y) reaching to (x1, y1). */
+  tongue(x: number, y: number, x1: number, y1: number): void;
+  /** Unicorn: a strip of rainbow at (x, height y). */
+  rainbow(x: number, y: number): void;
+  /** Kitsune: light its ring of fox fire. */
+  foxFire(): void;
+  /** Cerberus: split into three, until `ms` from now; are they back together? */
+  split(ms: number): void;
+  whole(): boolean;
+  /** Owl: is the pop-out timer still open? Panda: is there still a study block going? */
+  carryOn(): boolean;
+  /** Penguin: the nest is at this x; add the pebble. Kitsune: how many tails it has, and one more. */
+  nestX: number;
+  addPebble(): void;
+  tails(): number;
+  growTail(): void;
+}
+export interface Frame {
+  pose: Pose;
+  sx?: number;
+  sy?: number;
+  rot?: number;
+  origin?: string;
+  bob?: number;
+}
+
+const clamp = (x: number, a: number, b: number) => Math.min(Math.max(x, a), b);
+const ease = (u: number) => {
+  const v = clamp(u, 0, 1);
+  return v * v * (3 - 2 * v);
+};
+const arc = (u: number) => Math.sin(Math.PI * clamp(u, 0, 1));
+/** True once, the first time it's asked after `when`. */
+const once = (c: Stage, key: string, when: boolean) => when && !c.mem[key] && !!(c.mem[key] = 1);
+/** Where pixel (cx, cy) of its picture is on screen: x, and height. */
+const at = (p: Actor, cx: number, cy: number): [number, number] => [p.dir === 1 ? p.x + cx * SCALE : p.x + W - cx * SCALE, p.base + p.y + H - cy * SCALE];
+/** Turn to face whichever way has more room, if there isn't `need` px ahead. */
+const faceRoom = (c: Stage, need: number) => {
+  const ahead = c.p.dir === 1 ? c.hi - c.p.x : c.p.x - c.lo;
+  if (ahead < need) c.p.dir = c.hi - c.p.x > c.p.x - c.lo ? 1 : -1;
+};
+/** Run (or, for those that don't, waddle) toward x = goal. Null once it's there. */
+function go(c: Stage, goal: number, speed: number, extra: Partial<Pose> = {}): Frame | null {
+  const { p } = c;
+  const to = clamp(goal, c.lo, c.hi);
+  const dx = to - p.x;
+  if (Math.abs(dx) < 2) {
+    p.x = to;
+    p.y = 0;
+    return null;
+  }
+  p.dir = dx > 0 ? 1 : -1;
+  const d = Math.min(Math.abs(dx), speed * c.dt);
+  p.x += p.dir * d;
+  p.dist += d;
+  const gait = GAITS[p.kind];
+  if (gait && p.info.move !== 'waddle' && speed > 100) {
+    const u = (p.dist / gait.stride) % 1;
+    p.y = runHeight(gait, u);
+    return { pose: { pose: 'run', step: runFrame(gait, u), eyes: 'happy', mouth: true, ...extra } };
+  }
+  const s = Math.floor(p.dist / 6) % 4;
+  return { pose: { pose: 'walk', step: s, eyes: 'open', ...extra }, bob: s % 2 ? SCALE : 0, rot: p.info.move === 'waddle' ? (s === 1 ? 7 : s === 3 ? -7 : 0) : 0 };
+}
+const wag = (c: Stage, ms = 130) => [0, 1, 2, 1][Math.floor(c.now / ms) % 4];
+/** A happy little hop on the spot. */
+const hop = (c: Stage, t: number, high = 12): Frame => {
+  const h = Math.abs(Math.sin(t * 6));
+  c.p.y = h * high;
+  return { pose: { pose: c.p.y > 3 ? 'jump' : 'sit', tail: wag(c), eyes: 'happy', mouth: true }, sx: h < 0.15 ? 1.12 : 0.96, sy: h < 0.15 ? 0.88 : 1.05 };
+};
+const ORDINAL = ['', '', '', 'a third', 'a fourth', 'a fifth', 'a sixth', 'a seventh', 'an eighth', 'a ninth'];
+
+type Act = (c: Stage) => Frame | null;
+export const ACTS: Partial<Record<PetKind, Act>> = {
+  /** A daily assignment or to-do done: fetches a ball and brings it back. */
+  dog(c) {
+    const { p, t, mem: m } = c;
+    if (once(c, 'go', true)) {
+      faceRoom(c, 300);
+      m.home = p.x;
+      m.to = clamp(p.x + p.dir * 300, c.lo, c.hi);
+      m.way = p.dir;
+      c.say('ball!', 900);
+    }
+    const FLY = 0.95;
+    const ballX = m.to + (m.way === 1 ? W - 8 : 8);
+    if (!m.got) {
+      // The ball sails off, bouncing, and the dog tears after it.
+      const u = Math.min(t / FLY, 1);
+      const x0 = m.home + W / 2;
+      c.prop('ball', 'ball', x0 + (ballX - x0) * u, u < 0.6 ? 30 + arc(u / 0.6) * 70 - 30 * ease(u / 0.6) : arc((u - 0.6) / 0.4) * 22, { rot: m.way * t * 700 * (u < 1 ? 1 : 0) });
+      if (t < 0.4) return hop(c, t);
+      const f = go(c, m.to, 330);
+      if (f) return f;
+      m.got = t;
+    }
+    const [bx, by] = at(p, 30, 14);
+    if (!m.back) {
+      c.prop('ball', 'ball', bx, by - 8);
+      const f = go(c, m.home, 260, { mouth: false });
+      if (f) return f;
+      m.back = t;
+      p.dir = m.way as 1 | -1;
+    }
+    const since = t - m.back;
+    if (once(c, 'proud', true)) c.say(['good dog!', 'fetched it!', 'again?'][Math.floor(p.seed) % 3], 1500), c.float('pet-heart', '♥');
+    c.prop('ball', 'ball', at(p, 29, 20)[0], Math.max(24 - since * 120, 0)); // dropped at its feet
+    return since > 1.6 ? null : { pose: { pose: 'sit', tail: wag(c, 70), eyes: 'happy', mouth: true } };
+  },
+
+  /** A quick win: binkies, the leap-and-twist of a very happy rabbit. */
+  bunny(c) {
+    const { p, t, mem: m } = c;
+    if (once(c, 'go', true)) faceRoom(c, 210), c.say('quick win!', 1300);
+    const EACH = 0.82;
+    const i = Math.floor(t / EACH);
+    if (i >= 3) {
+      p.y = 0;
+      return t > 3 * EACH + 0.9 ? null : { pose: { pose: 'sit', eyes: 'happy', mouth: true, ear: t % 0.4 < 0.2 } };
+    }
+    const u = (t / EACH) % 1;
+    if (u < 0.22) {
+      p.y = 0;
+      return { pose: { pose: 'sit', eyes: 'happy' }, sx: 1.14, sy: 0.82 };
+    }
+    const v = (u - 0.22) / 0.78;
+    if (m.hop !== i + 1) (m.hop = i + 1), c.float('pet-spark', '✦'), c.kick(p.x + W / 2, p.base + 2, '');
+    p.y = arc(v) * (40 + i * 8);
+    p.x = clamp(p.x + p.dir * 95 * c.dt, c.lo, c.hi);
+    // Head one way, heels the other, then back again.
+    const twist = Math.sin(v * Math.PI * 2);
+    return { pose: { pose: 'jump', eyes: 'happy', mouth: true }, rot: (i % 2 ? -1 : 1) * twist * 42, sx: v > 0.35 && v < 0.65 ? -1 : 1, origin: '50% 62%' };
+  },
+
+  /** A project done: up on its hind legs, arms in the air. */
+  redpanda(c) {
+    const { p, t } = c;
+    p.y = 0;
+    if (t < 0.25) return { pose: { pose: 'sit', eyes: 'open' }, sx: 1.1, sy: 0.85 };
+    if (once(c, 'up', true)) c.say('TA-DAAA!', 1800);
+    if (Math.random() < c.dt * 7) c.float('pet-spark', '✦', ['#ffd166', '#ff9ecb', '#8ed4ff', '#b6f09c'][Math.floor(Math.random() * 4)]);
+    if (t > 3.4) return null;
+    const grow = t < 0.5 ? 0.85 + ease((t - 0.25) / 0.25) * 0.3 : 1.06;
+    return { pose: { pose: 'stand', step: Math.floor(t * 5) % 2, eyes: 'happy', mouth: true }, sy: grow * (1 + Math.sin(t * 10) * 0.02), rot: Math.sin(t * 5) * 5 };
+  },
+
+  /** An exam done: splits into three wolves that sit and howl together. */
+  cerberus(c) {
+    const { p, mem: m } = c;
+    // Steps in from the edge first, so there's room for all three.
+    if (once(c, 'go', true)) m.to = clamp(p.x, Math.min(c.lo + 96, c.hi), Math.max(c.hi - 96, c.lo));
+    if (!m.there) {
+      const f = go(c, m.to, 170);
+      if (f) return f;
+      m.there = c.t + 0.001;
+    }
+    p.y = 0;
+    const t = c.t - m.there;
+    if (once(c, 'split', true)) c.split(4600);
+    if (t > 0.3 && c.whole()) return null;
+    const howling = t > 1.1 && t < 3.7;
+    if (once(c, 'howl', howling)) c.say('AWOOOOO!', 2400);
+    if (howling && Math.random() < c.dt * 5) c.float('pet-spark', '♪', '#ffa63d');
+    return { pose: { pose: 'sit', tail: wag(c), eyes: 'happy', mouth: howling }, rot: howling ? -13 - Math.sin(t * 9) * 2 : 0 };
+  },
+
+  /** Everything planned for today done: gallops across, trailing a rainbow. */
+  unicorn(c) {
+    const { p, t, mem: m } = c;
+    if (once(c, 'go', true)) {
+      // From one side to the other, starting with the shorter run-up.
+      m.way = c.hi - p.x > p.x - c.lo ? 1 : -1;
+      m.to = clamp(p.x + m.way * 820, c.lo, c.hi);
+      m.laid = p.x;
+      c.say('all done today!', 1600);
+    }
+    if (t < 0.5) {
+      p.dir = m.way as 1 | -1;
+      p.y = 0;
+      return { pose: { pose: 'sit', eyes: 'happy', mouth: true, fire: true }, rot: -18 * arc(t / 0.5), origin: '30% 92%' }; // rears up
+    }
+    if (!m.there) {
+      const f = go(c, m.to, 330, { fire: true });
+      if (f) {
+        const tail = p.x + W / 2 - p.dir * 14;
+        while (Math.abs(tail - m.laid) >= 6 && Math.sign(tail - m.laid) === p.dir) {
+          m.laid += p.dir * 6;
+          c.rainbow(m.laid, p.base + 12 + Math.sin(m.laid / 34) * 3);
+        }
+        return f;
+      }
+      m.there = t;
+      p.dir = -m.way as 1 | -1;
+      c.say('✨', 1300);
+    }
+    if (Math.random() < c.dt * 8) c.float('pet-spark', '✦', ['#ff9ecb', '#b69bff', '#8ed4ff', '#ffd166'][Math.floor(Math.random() * 4)]);
+    return t - m.there > 1.6 ? null : { pose: { pose: 'sit', tail: wag(c), eyes: 'happy', mouth: true, fire: true }, rot: -16 * arc((t - m.there) / 0.8), origin: '30% 92%' };
+  },
+
+  /** Enough finished work: fox fire circles it and a new tail unfurls. */
+  kitsune(c) {
+    const { p, t, mem: m } = c;
+    p.y = 0;
+    if (once(c, 'go', true)) m.more = Math.max(c.n, 1), c.foxFire();
+    const each = m.more > 2 ? 0.45 : 0.8;
+    const i = Math.floor((t - 1.3) / each);
+    if (t > 1.3 && (m.grown ?? 0) < m.more && i >= (m.grown ?? 0)) {
+      m.grown = (m.grown ?? 0) + 1;
+      m.at = t;
+      c.growTail();
+      for (let j = 0; j < 4; j++) c.float('pet-spark', '✦', j % 2 ? '#7fd6ff' : '#ffd166');
+      if (m.grown === m.more) c.say(c.tails() >= 9 ? 'nine tails!!' : `${ORDINAL[c.tails()]} tail!`, 2200);
+    }
+    const pop = m.at ? Math.max(1 - (t - m.at) / 0.35, 0) : 0;
+    return t > 1.3 + m.more * each + 2 ? null : { pose: { pose: 'sit', tail: wag(c, 200), eyes: t < 1.3 ? 'blink' : 'happy', mouth: t > 1.3 }, sx: 1 + pop * 0.16, sy: 1 + pop * 0.12 };
+  },
+
+  /** A study block done: carries a pebble over and adds it to its nest. */
+  penguin(c) {
+    const { p, t, mem: m } = c;
+    const hold = () => c.prop('pebble', 'pebble', ...(([x, y]): [number, number] => [x + p.dir * 2, y - 8])(at(p, 23, 11)));
+    if (once(c, 'go', true)) {
+      m.side = p.x + W / 2 < c.nestX ? -1 : 1;
+      if (Math.abs(p.x + W / 2 - c.nestX) < 90) m.side = -m.side; // already beside it: comes round from the other side
+      m.to = clamp(c.nestX - W / 2 + m.side * 56, c.lo, c.hi);
+      m.speed = Math.max(Math.abs(m.to - p.x) / 3.4, 46);
+      c.say('a pebble!', 1300);
+    }
+    p.y = 0;
+    if (t < 0.6) {
+      c.prop('pebble', 'pebble', at(p, 24, 22)[0], 0);
+      return { pose: { pose: 'sit', eyes: 'open' }, rot: 26 * arc(t / 0.6), origin: '50% 92%' }; // bends down for it
+    }
+    if (!m.there) {
+      hold();
+      const f = go(c, m.to, m.speed);
+      if (f) return f;
+      m.there = t;
+    }
+    p.dir = -m.side as 1 | -1;
+    const since = t - m.there;
+    if (since < 0.35) hold();
+    if (once(c, 'put', since >= 0.35)) c.drop('pebble'), c.addPebble(), c.say('♥', 1500), c.float('pet-heart', '♥');
+    if (since < 0.7) return { pose: { pose: 'sit', eyes: 'happy' }, rot: 24 * arc(since / 0.7), origin: '50% 92%' };
+    return since > 2.2 ? null : hop(c, since - 0.7, 9);
+  },
+
+  /** While a study block runs: back to its bamboo for another munch. (The stalk gets shorter as the time goes.) */
+  panda(c) {
+    const { p, t, mem: m } = c;
+    if (once(c, 'go', true)) {
+      m.side = p.x + W / 2 < c.nestX ? -1 : 1;
+      m.to = clamp(c.nestX - W / 2 + m.side * 40, c.lo, c.hi);
+      m.for = 7 + Math.random() * 4;
+    }
+    if (!m.there) {
+      const f = go(c, m.to, 62);
+      if (f) return f;
+      m.there = t;
+    }
+    p.y = 0;
+    p.dir = -m.side as 1 | -1;
+    if (!c.carryOn() || t - m.there > m.for) return null;
+    if (Math.random() < c.dt * 0.45) c.say(['*munch*', '*crunch*', 'you got this', '*nom*'][Math.floor(Math.random() * 4)], 1100);
+    const chew = Math.floor((c.now + p.seed) / 230) % 2 === 0;
+    if (chew && Math.random() < c.dt * 3) c.kick(...at(p, 22, 13), '#8fdc63');
+    return { pose: { pose: 'sit', tail: 0, eyes: (c.now + p.seed) % 3600 < 140 ? 'blink' : 'open', mouth: chew, fire: true } };
+  },
+
+  /** The pop-out timer is open: glasses on, reading beside you until it closes. */
+  owl(c) {
+    const { p, t, mem: m } = c;
+    if (p.y > 1) {
+      p.y = Math.max(p.y - Math.max(p.y * 2.4, 26) * c.dt, 0); // glides down first
+      return { pose: { pose: 'walk', step: Math.floor(c.now / 110) % 4, eyes: 'open' } };
+    }
+    p.y = 0;
+    m.down ??= t;
+    if (!c.carryOn()) {
+      m.shut ??= t;
+      if (once(c, 'bye', true)) c.say('good work!', 1500);
+      return t - m.shut > 1.5 ? null : { pose: { pose: 'sit', eyes: 'happy', mouth: true } };
+    }
+    if (once(c, 'hi', true)) c.say('let’s study', 1600);
+    else if (Math.random() < c.dt * 0.02) c.say(['hmm…', 'hoo, interesting', '…'][Math.floor(Math.random() * 3)], 1500);
+    const turning = (c.now + p.seed) % 5200 < 260;
+    return { pose: { pose: 'sit', step: turning ? 1 : 0, eyes: (c.now + p.seed) % 4100 < 140 ? 'blink' : 'open', fire: true }, sy: 1 + Math.sin(c.now / 420) * 0.015 };
+  },
+
+  /** Something new to do: it drops into the snow, and the fox dives in after it. */
+  fox(c) {
+    const { p, t, mem: m } = c;
+    if (once(c, 'go', true)) {
+      faceRoom(c, 150);
+      m.from = p.x;
+      m.to = clamp(p.x + p.dir * 96, c.lo, c.hi);
+      m.mid = m.to + W / 2 + p.dir * 12;
+      c.poof(m.mid - W / 2, 0);
+    }
+    const FALL = 1.1, WIGGLE = 1.6, LAND = 2.25, OUT = 3.3, BACK = 3.75;
+    if (t > 0.1) c.prop('snow', 'snow', m.mid, 0, { opacity: t > BACK + 1 ? Math.max(1 - (t - BACK - 1) / 0.4, 0) : 1 });
+    if (t < FALL) c.prop('page', 'page', m.mid + Math.sin(t * 6) * 12, 108 - 92 * ease(t / FALL) - 16 * (t / FALL), { rot: Math.sin(t * 6 + 1) * 20, behind: t > FALL * 0.75 });
+    else if (t < OUT) c.drop('page');
+    if (t < FALL) {
+      p.y = 0;
+      if (once(c, 'see', t > 0.35)) c.say('!', 800);
+      return { pose: { pose: 'sit', tail: wag(c), eyes: 'open', ear: t > 0.35 } };
+    }
+    if (t < WIGGLE) return { pose: { pose: 'walk', step: Math.floor(t * 14) % 2 ? 1 : 3, tail: wag(c, 60), eyes: 'open' }, sy: 0.82, sx: 1.06 }; // crouches, wiggling
+    if (t < LAND) {
+      // Up and over, nose first.
+      const u = (t - WIGGLE) / (LAND - WIGGLE);
+      p.x = m.from + (m.to - m.from) * u;
+      p.y = arc(u) * 74 - 4 * u;
+      return { pose: { pose: 'jump', tail: 0, eyes: 'open' }, rot: -32 + 112 * ease(u * 1.1), origin: '55% 60%' };
+    }
+    if (t < OUT) {
+      // Head down in the snow, tail and back legs waving.
+      if (once(c, 'splash', true)) for (let i = 0; i < 3; i++) c.kick(m.mid, 16, '#f4f8ff');
+      if (Math.random() < c.dt * 6) c.kick(m.mid, 14, '#f4f8ff');
+      p.x = m.to;
+      p.y = -4;
+      return { pose: { pose: 'jump', tail: wag(c, 70), eyes: 'blink' }, rot: 82 + Math.sin(t * 22) * 5, origin: '55% 60%' };
+    }
+    if (t < BACK) {
+      const u = (t - OUT) / (BACK - OUT);
+      if (once(c, 'out', true)) for (let i = 0; i < 3; i++) c.kick(m.mid, 18, '#f4f8ff');
+      p.x = m.to + (m.from - m.to) * 0.75 * u;
+      p.y = arc(u) * 34;
+      c.prop('page', 'page', at(p, 27, 14)[0], at(p, 27, 14)[1] - 8, { rot: 10 });
+      return { pose: { pose: 'jump', tail: 1, eyes: 'happy', mouth: true }, rot: -10 };
+    }
+    p.y = 0;
+    if (once(c, 'got', true)) c.say('got it!', 1500);
+    const gone = clamp((t - BACK - 1) / 0.4, 0, 1);
+    c.prop('page', 'page', at(p, 25, 14)[0], at(p, 25, 14)[1] - 6, { rot: 8, opacity: 1 - gone });
+    return gone >= 1 ? null : { pose: { pose: 'sit', tail: wag(c, 80), eyes: 'happy' } };
+  },
+
+  /** Things brought in from email or a calendar: rummages through a box of them. */
+  raccoon(c) {
+    const { p, t, mem: m } = c;
+    if (once(c, 'go', true)) {
+      faceRoom(c, 130);
+      m.x = p.x + W / 2 + p.dir * 44;
+      m.items = clamp(c.n, 1, 5);
+      c.poof(m.x - W / 2, 0);
+      c.say('ooh, a delivery!', 1300);
+    }
+    p.y = 0;
+    const START = 1, EACH = 0.5;
+    const end = START + m.items * EACH + 0.5;
+    if (t > 0.1) c.prop('box', 'box', m.x, 0, { rot: t > START && t < end - 0.4 ? Math.sin(t * 34) * 2.5 : 0, opacity: 1 - clamp((t - end - 1.4) / 0.4, 0, 1) });
+    for (let i = 0; i < m.items; i++) {
+      const u = (t - START - i * EACH) / 0.55;
+      if (u <= 0) continue;
+      // Tossed over its shoulder onto a pile.
+      const x1 = p.x + W / 2 - p.dir * (46 + (i % 2) * 8);
+      const v = Math.min(u, 1);
+      if (once(c, `item${i}`, true)) c.kick(m.x, 20, '#cf9a5b');
+      c.prop(`page${i}`, 'page', m.x + (x1 - m.x) * v, 12 * (1 - v) + arc(v) * 64 + i * 3 * v, { rot: v < 1 ? -p.dir * v * 360 : (i % 2 ? 1 : -1) * 8 + 90, opacity: 1 - clamp((t - end - 1.4) / 0.4, 0, 1) });
+    }
+    if (t < START - 0.3) return { pose: { pose: 'sit', tail: wag(c), eyes: 'open', ear: true } };
+    if (t < end - 0.4) return { pose: { pose: 'walk', step: Math.floor(t * 9) % 2 ? 1 : 3, tail: wag(c, 70), eyes: 'blink' }, rot: 17 + Math.sin(t * 20) * 4, origin: '35% 92%' }; // head down in the box
+    if (once(c, 'count', true)) c.say(`${c.n} new thing${c.n === 1 ? '' : 's'}!`, 1700);
+    return t > end + 1.8 ? null : { pose: { pose: 'sit', tail: wag(c), eyes: 'happy', mouth: true } };
+  },
+
+  /** A due date moved: slowly, deliberately, pushes a calendar page off a ledge. */
+  cat(c) {
+    const { p, t, mem: m } = c;
+    if (once(c, 'go', true)) faceRoom(c, 130), (m.x = p.x + W / 2 + p.dir * 40), c.poof(m.x - W / 2, 0);
+    p.y = 0;
+    const NUDGES = [1, 1.7, 2.4];
+    const DROP = 2.5;
+    const END = 4.4;
+    const fade = 1 - clamp((t - END + 0.4) / 0.4, 0, 1);
+    if (t > 0.1) c.prop('crate', 'crate', m.x, 0, { opacity: fade });
+    const pushed = NUDGES.reduce((n, a) => n + ease((t - a) / 0.18) * 5, 0);
+    const u = clamp((t - DROP) / 0.45, 0, 1);
+    const bounce = t > DROP + 0.45 ? arc((t - DROP - 0.45) / 0.25) * 6 : 0;
+    if (t > 0.1) c.prop('cal', 'calendar', m.x - p.dir * 3 + p.dir * (pushed + u * 16), 18 * (1 - u * u) + bounce, { rot: p.dir * (u * 90), opacity: fade });
+    if (once(c, 'thud', u >= 1)) c.say('…oops.', 1500), c.kick(m.x + p.dir * 28, 2, '');
+    const reach = NUDGES.some((a) => t > a - 0.14 && t < a + 0.3);
+    // It looks right at you the whole time.
+    return t > END ? null : { pose: { pose: 'sit', tail: wag(c, 320), eyes: u >= 1 ? 'happy' : t % 1.9 < 0.12 ? 'blink' : 'open', fire: reach } };
+  },
+
+  /** Something deleted: snapped out of the air. */
+  frog(c) {
+    const { p, t, mem: m } = c;
+    if (once(c, 'go', true)) faceRoom(c, 150), (m.items = clamp(c.n, 1, 3));
+    p.y = 0;
+    const EACH = 1.15;
+    const i = Math.floor(t / EACH);
+    if (i >= m.items) {
+      const since = t - m.items * EACH;
+      c.drop('page');
+      c.tongue(0, 0, 0, 0);
+      if (once(c, 'yum', true)) c.say(m.items > 1 ? '*burp*' : '*gulp*', 1300);
+      const full = 1 + 0.16 * (1 - ease(since / 1.1));
+      return since > 1.4 ? null : { pose: { pose: 'sit', eyes: 'happy' }, sx: full, sy: 0.96 };
+    }
+    const u = t - i * EACH;
+    const [mx, my] = at(p, 23, 18);
+    const tx = mx + p.dir * (62 + Math.sin(i * 2) * 8);
+    const ty = 50 + i * 4 + Math.sin(t * 7) * 4;
+    const OUT = 0.62, IN = 0.72, HOME = 0.9;
+    const reach = u < OUT ? 0 : u < IN ? (u - OUT) / (IN - OUT) : u < HOME ? 1 - (u - IN) / (HOME - IN) : 0;
+    const [ex, ey] = [mx + (tx - mx) * reach, my + (ty + 10 - my) * reach];
+    c.tongue(mx, my, ex, ey);
+    if (u < IN) c.prop('page', 'page', tx + (u < 0.4 ? p.dir * 60 * (1 - ease(u / 0.4)) : 0), ty + (u < 0.4 ? 26 * (1 - ease(u / 0.4)) : 0), { rot: Math.sin(t * 8) * 14, opacity: clamp(u / 0.15, 0, 1) });
+    else if (u < HOME) c.prop('page', 'page', ex, ey - 8, { sx: 0.3 + reach * 0.7, sy: 0.3 + reach * 0.7, rot: p.dir * 40 * (1 - reach) });
+    else c.drop('page');
+    return { pose: { pose: 'sit', eyes: u >= HOME ? 'blink' : 'open', mouth: reach > 0 }, sx: u >= HOME ? 1.14 : 1, sy: u >= HOME ? 0.92 : 1 };
+  },
+
+  /** A delete undone: raises it from the dead. */
+  ghost(c) {
+    const { p, t } = c;
+    if (once(c, 'go', true)) faceRoom(c, 70), c.say('riiise…', 1600);
+    p.y += (38 - p.y) * Math.min(c.dt * 4, 1);
+    const up = ease((t - 0.7) / 1.5);
+    const away = ease((t - 2.9) / 0.6);
+    const x = p.x + W / 2 + p.dir * 42;
+    if (t > 0.6) c.prop('page', 'page', x, -22 + up * 46 + away * 46 + Math.sin(t * 4) * 2, { opacity: up < 1 ? 0.2 + 0.5 * up + 0.15 * Math.sin(t * 30) : 1 - away, sx: up < 1 ? 1 + Math.sin(t * 24) * 0.08 : 1 });
+    if (t > 0.6 && t < 2.2 && Math.random() < c.dt * 7) c.kick(x, 4, '#cbd5ee');
+    if (once(c, 'alive', t > 2.2)) c.say('it lives!', 1500), c.float('pet-spark', '✦'), c.float('pet-spark', '✦');
+    return t > 3.9 ? null : { pose: { pose: 'walk', step: Math.floor(t * 8) % 4, eyes: t > 2.2 ? 'happy' : 'open', mouth: true }, rot: t < 2.2 ? -8 * arc((t - 0.5) / 1.7) : 0, bob: Math.sin(t * 4) * 3 };
+  },
+
+  /** A fresh plan: drops its tail and grows a new one (axolotls really can). */
+  axolotl(c) {
+    const { p, t } = c;
+    p.y = 0;
+    if (once(c, 'go', true)) c.say('new plan…', 1100);
+    const OFF = 0.7, GROW = 1.3, DONE = 2.9;
+    if (once(c, 'off', t > OFF)) for (let i = 0; i < 5; i++) c.kick(...at(p, 6, 18), '#ffb1c8'), c.float('pet-bub', '○');
+    if (t > GROW && t < DONE && Math.random() < c.dt * 6) c.float('pet-bub', '○');
+    if (once(c, 'new', t > DONE)) c.say('…new tail!', 1600), c.float('pet-spark', '✦'), c.float('pet-heart', '♥');
+    const grow = t < OFF ? 1 : t < GROW ? 0 : clamp((t - GROW) / (DONE - GROW), 0, 1);
+    const strain = t > GROW && t < DONE ? Math.sin(t * 26) * 0.025 : 0;
+    if (t > DONE) return t > DONE + 1.6 ? null : { pose: { pose: 'sit', tail: wag(c, 70), eyes: 'happy', mouth: true }, sx: 1 + 0.1 * Math.max(1 - (t - DONE) / 0.3, 0) };
+    return { pose: { pose: 'sit', tail: wag(c), eyes: t > GROW ? 'blink' : 'open', grow: Math.round(grow * 8) / 8 }, sx: 1 + strain, sy: 1 - strain };
+  },
+
+  /** First look at Miridian today: sings what's due. */
+  bird(c) {
+    const { p, t, mem: m } = c;
+    if (p.y > 1) {
+      p.y = Math.max(p.y - Math.max(p.y * 2.6, 24) * c.dt, 0);
+      return { pose: { pose: 'walk', step: Math.floor(c.now / 70) % 4, eyes: 'open' } };
+    }
+    p.y = 0;
+    m.down ??= t;
+    const u = t - m.down;
+    const [today, late] = [c.n % 1000, Math.floor(c.n / 1000)];
+    if (once(c, 'sing', u > 0.3)) c.say('♪ tweet tweet ♪', 1500);
+    if (once(c, 'due', u > 1.9)) c.say(today ? `♪ ${today} due today ♪` : '♪ nothing due today ♪', 2600);
+    if (late && once(c, 'late', u > 4.6)) c.say(`…and ${late} overdue`, 2200);
+    if (Math.random() < c.dt * 3) c.float('pet-spark', '♪', ['#4aa3df', '#f6d55c', '#ff9ecb'][Math.floor(Math.random() * 3)]);
+    const open = Math.floor(u * 5) % 2 === 0;
+    return u > (late ? 6.8 : 4.8) ? null : { pose: { pose: 'sit', tail: wag(c), eyes: open ? 'happy' : 'open', mouth: open }, sy: open ? 1.07 : 0.98, rot: open ? -7 : 0 };
+  },
+};
+
+/** For anyone who prefers less motion: the same moment, in words. */
+export const WORDS: Partial<Record<PetKind, string>> = {
+  dog: 'good dog!', bunny: 'quick win!', redpanda: 'TA-DAAA!', dragon: 'RAWR! done!', cerberus: 'AWOOOO!', phoenix: 'a fresh start!', unicorn: 'all done today!', kitsune: 'a new tail!', penguin: 'a pebble!',
+  fox: 'got it!', raccoon: 'new things!', duck: 'quack! (x4)', cat: '…oops.', frog: '*gulp*', ghost: 'it lives!', axolotl: 'new tail!', bird: '♪ tweet ♪',
+};
+export { drawing };

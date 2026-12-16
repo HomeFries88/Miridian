@@ -1,3 +1,4 @@
+import { blockStars, emitMoment, finishStars } from './lib/moments';
 import { useSyncExternalStore } from 'react';
 import type { Assignment, AssignmentType, DailyPlan, PersistedState, PlanBlock, PlanSegment, Settings, Tombstone } from './types';
 import { DEFAULT_SETTINGS } from './types';
@@ -258,6 +259,7 @@ function commitImported(cands: ImportCand[], sourceLabel: string, noun: string):
     return 0;
   }
   set(syncPlan({ ...state, assignments: [...state.assignments, ...toAdd] }));
+  emitMoment([[{ pet: 'raccoon', n: toAdd.length }]]);
   actions.toast(`Imported ${toAdd.length} ${noun}${toAdd.length > 1 ? 's' : ''} from ${sourceLabel}`);
   return toAdd.length;
 }
@@ -282,6 +284,7 @@ export const actions = {
   add(input: { title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number }) {
     const a: Assignment = { id: uid(), ...input, minutesLogged: 0, completed: false, createdAt: new Date().toISOString() };
     set(syncPlan({ ...state, assignments: [...state.assignments, a] }));
+    emitMoment([[{ pet: 'fox' }]]);
   },
   /** Add several assignments at once (e.g. the occurrences of a recurring entry). */
   addMany(inputs: Array<{ title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number; recurrenceId?: string; repeat?: RecurFreq }>) {
@@ -289,6 +292,9 @@ export const actions = {
     const now = new Date().toISOString();
     const toAdd: Assignment[] = inputs.map((i) => ({ id: uid(), ...i, repeat: asRepeat(i.repeat), minutesLogged: 0, completed: false, createdAt: now }));
     set(syncPlan({ ...state, assignments: [...state.assignments, ...toAdd] }));
+    // A repeating one is the duck's (a series without an end counts as a few).
+    const repeats = toAdd.some((a) => a.recurrenceId);
+    emitMoment([...(repeats ? [[{ pet: 'duck' as const, n: toAdd.some((a) => a.repeat) ? 4 : toAdd.length }]] : []), [{ pet: 'fox' }]]);
   },
   /** Delete every occurrence sharing a recurrenceId (with undo). */
   removeSeries(recurrenceId: string) {
@@ -296,8 +302,10 @@ export const actions = {
     if (!members.length) return;
     const assignments = state.assignments.filter((a) => a.recurrenceId !== recurrenceId);
     set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
+    emitMoment([[{ pet: 'frog', n: members.length }]]);
     actions.toast(`Deleted ${members.length} occurrences`, () => {
       set(syncPlan({ ...state, assignments: [...state.assignments, ...members], toast: undefined }, !!state.plan?.locked));
+      emitMoment([[{ pet: 'ghost', n: members.length }]]);
     }, 6000);
   },
   /** End a forever series after occurrence `id`: no new ones, and the open ones after it go (with undo). */
@@ -316,13 +324,17 @@ export const actions = {
       });
     const gone = before.length - assignments.length;
     set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
+    if (gone) emitMoment([[{ pet: 'frog', n: gone }]]);
     actions.toast(`“${at.title}” won’t repeat after ${parseLocal(at.dueDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${gone ? ` (${gone} later removed)` : ''}`, () => {
       set(syncPlan({ ...state, assignments: before, toast: undefined }, !!state.plan?.locked));
+      if (gone) emitMoment([[{ pet: 'ghost', n: gone }]]);
     }, 6000);
   },
   update(id: string, patch: Partial<Assignment>) {
+    const was = state.assignments.find((a) => a.id === id);
     const assignments = state.assignments.map((a) => (a.id === id ? { ...a, ...patch } : a));
     set(syncPlan({ ...state, assignments }));
+    if (was && patch.dueDate && patch.dueDate !== was.dueDate) emitMoment([[{ pet: 'cat' }]]);
   },
   remove(id: string) {
     const idx = state.assignments.findIndex((a) => a.id === id);
@@ -330,19 +342,24 @@ export const actions = {
     const removed = state.assignments[idx];
     const assignments = state.assignments.filter((a) => a.id !== id);
     set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
+    emitMoment([[{ pet: 'frog' }]]);
     actions.toast(`Deleted “${removed.title}”`, () => {
       const list = [...state.assignments];
       list.splice(Math.min(idx, list.length), 0, removed);
       set(syncPlan({ ...state, assignments: list, toast: undefined }, !!state.plan?.locked));
+      emitMoment([[{ pet: 'ghost' }]]);
     }, 6000);
   },
   toggleComplete(id: string) {
+    const before = state;
     const assignments = state.assignments.map((a) =>
       a.id === id ? { ...a, completed: !a.completed, completedAt: !a.completed ? new Date().toISOString() : undefined } : a,
     );
     set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
+    emitMoment(finishStars(before, state, id, Date.now()));
   },
   toggleBlock(blockId: string) {
+    const before = state;
     const plan = state.plan;
     if (!plan) return;
     const block = plan.blocks.find((b) => b.id === blockId);
@@ -355,9 +372,11 @@ export const actions = {
     const blocks = plan.blocks.map((b) => (b.id === blockId ? { ...b, done: !b.done, segments: b.segments.map((x) => ({ ...x, done: !b.done })) } : b));
     const locked = blocks.some(anyDone);
     set({ ...state, assignments, plan: { ...plan, blocks, locked } });
+    emitMoment(blockStars(before, state, blockId));
   },
   /** Check off (or un-check) one task inside a plan block; the block is done once all of them are. */
   toggleSegment(blockId: string, index: number) {
+    const before = state;
     const plan = state.plan;
     const block = plan?.blocks.find((b) => b.id === blockId);
     if (!plan || !block || block.kind !== 'study' || !block.segments[index]) return;
@@ -369,6 +388,7 @@ export const actions = {
     const next: PlanBlock = { ...block, segments, done: segments.every((x) => x.done) };
     const blocks = plan.blocks.map((b) => (b.id === blockId ? next : b));
     set({ ...state, assignments, plan: { ...plan, blocks, locked: blocks.some(anyDone) } });
+    emitMoment(blockStars(before, state, blockId));
   },
   /**
    * Change what a plan block works on: part `index` of the block becomes `assignmentId`
@@ -467,6 +487,7 @@ export const actions = {
       ),
     };
     set(syncPlan({ ...state, plan }, true));
+    emitMoment([[{ pet: 'axolotl' }]]);
     actions.toast('Plan regenerated');
   },
   setSettings(patch: Partial<Settings>) {
@@ -475,6 +496,10 @@ export const actions = {
     const st = patch.studyStartTime;
     const since = st && st !== state.settings.studyStartTime && hhmmToMin(st) < nowMinutes() ? hhmmToMin(st) : undefined;
     set(syncPlan({ ...state, settings: { ...state.settings, ...patch } }, !!state.plan?.locked, since));
+  },
+  /** The kitsune grew a tail: remember it. (Not through setSettings, which would rebuild today's plan.) */
+  setPetTails(petTails: number) {
+    set({ ...state, settings: { ...state.settings, petTails } });
   },
   /** "Add to budget": raise today's budget by just the overload time that fits before the end time. */
   addOverloadToBudget() {

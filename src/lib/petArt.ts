@@ -29,8 +29,8 @@ export type PetKind =
 
 export interface Pose {
   /** run: flat out (see GAITS). slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from.
-   *  glide: the dragon, swooping. */
-  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide';
+   *  glide: the dragon, swooping. stand: the red panda, up on its hind legs with its arms in the air. */
+  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide' | 'stand';
   /** Run: which of the 6 frames of the stride. Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
   step?: number;
   /** Tail position, 0–2. */
@@ -43,7 +43,7 @@ export interface Pose {
   /**
    * Each creature's own extra. Dragon: a puff of fire. Kitsune: its spirit flames. Frog: tongue out.
    * Phoenix: embers. Unicorn: horn glowing. Raccoon / panda: a cookie / bamboo in its paws.
-   * Cerberus: its right head blinks (asleep: keeps watch).
+   * Cerberus: its right head blinks (asleep: keeps watch). Cat: a paw reaching out. Owl: glasses on, reading.
    */
   fire?: boolean;
   /** Cerberus, split into three one-headed wolves: 1 carries the sword, 2 doesn't. */
@@ -51,6 +51,10 @@ export interface Pose {
   /** Dragon, gliding: how far its neck is stretched out (0–1), and how steeply it points down (pixels down per pixel across). */
   neck?: number;
   down?: number;
+  /** Kitsune: how many tails it has grown (3–9). */
+  tails?: number;
+  /** Axolotl: how much of its tail has grown back (0–1; left out: all of it). */
+  grow?: number;
 }
 
 export const ART_W = 32;
@@ -399,7 +403,8 @@ function cat(s: Pose): Pix {
     p.pts([[11, 15], [12, 14], [11, 17], [12, 16]], d); // stripes on the haunch
     p.ell(18.5, 13.5, 3.6, 5.4, o); // chest, upright
     p.rect(19, 16, 2, 7, d).rect(19, 22, 3, 1, d); // far front leg
-    p.rect(17, 16, 2, 7, o).rect(17, 22, 3, 1, w); // near front leg + paw
+    if (s.fire) p.thick([[18, 14], [20, 15], [22, 15], [24, 14]], o).rect(25, 13, 3, 3, w); // a paw reaching out to push
+    else p.rect(17, 16, 2, 7, o).rect(17, 22, 3, 1, w); // near front leg + paw
     p.rect(12, 21, 4, 2, o).rect(14, 22, 2, 1, w); // back foot on the ground
     p.ell(20.4, 12.6, 1.3, 2.4, w); // cream chest
     catHead(p, 13, 3, s, pal);
@@ -625,18 +630,41 @@ function fox(s: Pose): Pix {
  * One plump tail along a path: thin at the base, fullest in the middle, tapering to a red
  * tip. The three tails are told apart by shade.
  */
-function spiritTail(p: Pix, list: [number, number][], c: string, tip: string) {
-  const r = [1.3, 1.9, 2.3, 2.2, 1.8];
-  list.forEach(([x, y], i) => p.ell(x + 0.5, y + 0.5, r[i] ?? 1.6, r[i] ?? 1.6, c));
+function spiritTail(p: Pix, list: [number, number][], c: string, tip: string, size = 1) {
+  const r = [1.3, 1.9, 2.3, 2.2, 1.8].map((q) => q * size);
+  list.forEach(([x, y], i) => p.ell(x + 0.5, y + 0.5, r[i] ?? 1.6 * size, r[i] ?? 1.6 * size, c));
   const [tx, ty] = list[list.length - 1];
   const [px, py] = list[list.length - 2];
   p.ell(tx + 0.5 + (tx - px) * 0.25, ty + 0.5 + (ty - py) * 0.25, 1.5, 1.5, tip);
 }
+/**
+ * Once it has grown more than three: a great fan of tails from `root`, from nearly upright round to
+ * level behind it. The darker ones are drawn first, so each stands out against its neighbours.
+ */
+const LAYER = (i: number) => (i % 2 ? 0 : i % 4 ? 1 : 2);
+function tailFan(p: Pix, n: number, root: [number, number], from: number, to: number, reach: number, sway: number, shades: string[], tip: string) {
+  const size = n > 6 ? 0.76 : 0.86;
+  for (const layer of [0, 1, 2])
+    for (let i = 0; i < n; i++) {
+      if (LAYER(i) !== layer) continue;
+      const a = ((from + ((to - from) * i) / (n - 1)) * Math.PI) / 180;
+      const far = reach * (layer === 0 ? 1.06 : 1);
+      const path = Array.from({ length: 6 }, (_, j): [number, number] => {
+        const u = j / 5;
+        const bend = a + (u - 0.4) * 0.28 + sway * 0.07 * u * (i % 2 ? 1 : -1); // each one curls a little, and sways
+        return [root[0] + Math.cos(bend) * far * u, root[1] - Math.sin(bend) * far * u];
+      });
+      spiritTail(p, path, shades[layer], tip, size);
+    }
+}
 function kitsune(s: Pose): Pix {
-  const pal: Palette = { o: '#f3ebe0', w: '#ffffff', D: '#d8434a', e: '#3a1020' };
+  const tails = s.tails ?? 3;
+  const gold = tails >= 9; // the oldest and wisest turn gold
+  const pal: Palette = { o: gold ? '#fbe6ae' : '#f3ebe0', w: '#ffffff', D: '#d8434a', e: '#3a1020' };
   const { o, w, D } = pal;
-  const sh = '#d3c3b1', back = '#c2ae99', mid = '#ddd0c1', k = '#5e2a34';
-  let p = new Pix();
+  const [sh, back, mid, k] = gold ? ['#e0b45e', '#c99a45', '#ecca7e', '#6b3a1e'] : ['#d3c3b1', '#c2ae99', '#ddd0c1', '#5e2a34'];
+  const shades = [back, mid, o];
+  let p = tails > 3 ? new Pix(10) : new Pix();
   const sway = [0, 1, -1][s.tail ?? 0];
   const head = (x: number, y: number, asleep = false) => {
     foxHead(p, x, y, s, pal, asleep);
@@ -648,10 +676,13 @@ function kitsune(s: Pose): Pix {
     p.px(x + 11, y + 5, '#a8485a'); // a soft rose nose
   };
   if (s.pose === 'sit') {
-    // Three tails fanned up behind: back-most darkest.
-    spiritTail(p, [[10, 17], [9, 15], [8.4, 12.8], [8.4 + sway, 10.4], [9 + sway, 8]], back, D);
-    spiritTail(p, [[10, 18], [8, 17], [6.2, 16], [4.6, 14.6 + sway], [3.6, 12.6 + sway]], mid, D);
-    spiritTail(p, [[10.4, 20], [8.4, 20], [6.4, 20], [4.4, 19.6], [2.8, 18.6 + sway]], o, D);
+    if (tails > 3) tailFan(p, tails, [11.4, 18.4], 96, 182, 14.5, sway, shades, D);
+    else {
+      // Three tails fanned up behind: back-most darkest.
+      spiritTail(p, [[10, 17], [9, 15], [8.4, 12.8], [8.4 + sway, 10.4], [9 + sway, 8]], back, D);
+      spiritTail(p, [[10, 18], [8, 17], [6.2, 16], [4.6, 14.6 + sway], [3.6, 12.6 + sway]], mid, D);
+      spiritTail(p, [[10.4, 20], [8.4, 20], [6.4, 20], [4.4, 19.6], [2.8, 18.6 + sway]], o, D);
+    }
     p.ell(14, 17.6, 4.6, 4.6, o); // haunch
     p.ell(12.6, 19.6, 2.2, 1.8, sh); // shading on the haunch
     p.ell(18.4, 13.6, 3.2, 5.4, o); // chest
@@ -678,9 +709,15 @@ function kitsune(s: Pose): Pix {
     p = new Pix(12);
     const g = running(p, s, SUPPLE, { hip: [9.6, 14.2], sh: [18, 13.8], r: [2.7, 2.5, 2.6], legs: [8.5, 8], reach: 1.05, flex: 0.8, rock: 0.7, coat: o, near: o, far: sh, paw: sh, farPaw: sh });
     const [tx, ty] = [g.hip[0] - 2.6, g.hip[1] - 1];
-    spiritTail(p, stream([tx, ty - 0.6], 6, 2.5, 0.95, 2.4, st + 1, 0.75), back, D);
-    spiritTail(p, stream([tx, ty + 0.6], 6, 2.5, -0.55, 2.4, st + 3, 0.75), mid, D);
-    spiritTail(p, stream([tx, ty], 6, 2.8, 0.2, 2.4, st, 0.75), o, D);
+    if (tails > 3) {
+      for (const layer of [0, 1, 2])
+        for (let i = 0; i < tails; i++)
+          if (LAYER(i) === layer) spiritTail(p, stream([tx, ty], 6, 2.6, 1.5 - (2.1 * i) / (tails - 1), 2, st + i * 1.7, 0.75), shades[layer], D, 0.82);
+    } else {
+      spiritTail(p, stream([tx, ty - 0.6], 6, 2.5, 0.95, 2.4, st + 1, 0.75), back, D);
+      spiritTail(p, stream([tx, ty + 0.6], 6, 2.5, -0.55, 2.4, st + 3, 0.75), mid, D);
+      spiritTail(p, stream([tx, ty], 6, 2.8, 0.2, 2.4, st, 0.75), o, D);
+    }
     g.legs('far');
     g.body();
     p.ell(g.sh[0], g.sh[1] + 1.6, 2.4, 1.1, w); // white chest
@@ -691,10 +728,13 @@ function kitsune(s: Pose): Pix {
     feetAlight(p, g.feet, st, WISP[0], WISP[1]);
     return p;
   }
-  // Walking: a fan of three plump tails behind (up, out, down), back-most darkest.
-  spiritTail(p, [[8.4, 11], [7.2, 9], [6.4, 7], [6 + sway, 4.8], [6.2 + sway, 2.8]], back, D);
-  spiritTail(p, [[8, 12.4], [6.4, 11.6], [4.8, 10.8], [3.4, 10 + sway * 0.6], [2.4, 9.2 + sway]], mid, D);
-  spiritTail(p, [[8, 13.6], [6.4, 14.4], [4.8, 15.2], [3.6, 16.2 + sway * 0.6], [2.8, 17.4 + sway]], o, D);
+  // Walking: a fan of plump tails behind (with three: up, out, down), back-most darkest.
+  if (tails > 3) tailFan(p, tails, [9.4, 13], 98, 208, 12.6, sway, shades, D);
+  else {
+    spiritTail(p, [[8.4, 11], [7.2, 9], [6.4, 7], [6 + sway, 4.8], [6.2 + sway, 2.8]], back, D);
+    spiritTail(p, [[8, 12.4], [6.4, 11.6], [4.8, 10.8], [3.4, 10 + sway * 0.6], [2.4, 9.2 + sway]], mid, D);
+    spiritTail(p, [[8, 13.6], [6.4, 14.4], [4.8, 15.2], [3.6, 16.2 + sway * 0.6], [2.8, 17.4 + sway]], o, D);
+  }
   const b: Build = { back: 9, front: 18, top: 15, near: o, far: sh, paw: sh, farPaw: sh };
   legs(p, s, b, 'far');
   p.ell(14.4, 13.4, 7.2, 3.2, o); // body
@@ -733,6 +773,17 @@ function redpanda(s: Pose): Pix {
     else eye(p, [x + 7, y + 4], s.eyes, pal.e);
     if (s.mouth) p.pts([[x + 9, y + 6], [x + 10, y + 6]], MOUTH);
   };
+  if (s.pose === 'stand') {
+    // Up on its hind legs, arms in the air, as tall as it can make itself.
+    const up = (s.step ?? 0) % 2;
+    p.fluffy([[11, 20], [9, 21], [7, 21], [5, 21 - up], [3, 20 - up]], [o, ring]);
+    p.thick([[12, 11], [10, 9], [8, 7 - up], [7 - up, 5 - up], [7 - up, 3 - up]], far); // far arm
+    p.ell(15, 15.4, 4, 5.4, o).ell(15.8, 15.8, 2.4, 4.4, D); // body and dark belly
+    p.rect(12, 20, 3, 3, D).rect(17, 20, 3, 3, D).px(20, 22, D); // hind feet
+    head(10, 3);
+    p.thick([[18, 11], [20, 10], [22, 8 - up], [23 + up, 6 - up], [23 + up, 4 - up]], D); // near arm
+    return p.outline(k);
+  }
   if (s.pose === 'sit') {
     const tails: XY[][] = [
       [[11, 20], [9, 20], [7, 20], [5, 19], [4, 17], [4, 15]],
@@ -1098,6 +1149,14 @@ function owl(s: Pose): Pix {
   p.ell(16, 10.6, 5, 4, o); // head
   face(asleep, 6);
   p.pts([[14, 22], [15, 22], [17, 22], [18, 22]], bk); // feet
+  if (!s.fire) return p.outline(k);
+  // Reading: round glasses, and a book held open in front of it (now and then it turns a page).
+  for (const x of [12, 16]) p.rect(x, 8, 4, 1, k).rect(x, 11, 4, 1, k).rect(x, 9, 1, 2, k).rect(x + 3, 9, 1, 2, k);
+  p.px(11, 9, k).px(20, 9, k);
+  const cover = '#b5483a', paper = '#fbf6e6', ink = '#b9ae94';
+  p.rect(9, 17, 15, 6, cover).rect(10, 16, 6, 6, paper).rect(17, 16, 6, 6, paper).rect(16, 17, 1, 6, cover);
+  for (const y of [17, 19]) p.rect(11, y, 4, 1, ink).rect(18, y, 4, 1, ink);
+  if ((s.step ?? 0) % 2) p.thick([[17, 15], [16, 14]], paper).rect(16, 16, 2, 5, paper); // the page coming over
   return p.outline(k);
 }
 
@@ -1769,9 +1828,17 @@ function axolotl(s: Pose): Pix {
   const sway = s.pose === 'walk' ? [0, 1, 0, -1][(s.step ?? 0) % 4] : [0, 1, -1][t];
   const lift = s.pose === 'jump' ? -1 : 0;
   // A long finned tail, waving.
-  p.ell(8.4, 18.2 + lift, 4.2, 2.6, b);
-  p.ell(4.4, 17.8 + lift + sway * 0.7, 3.2, 1.4, b);
-  p.thick([[10, 18 + lift], [8, 18 + lift], [6, 18 + lift], [4, 17 + lift + sway], [3, 17 + lift + sway]], o);
+  const grown = s.grow ?? 1;
+  if (grown >= 1) {
+    p.ell(8.4, 18.2 + lift, 4.2, 2.6, b);
+    p.ell(4.4, 17.8 + lift + sway * 0.7, 3.2, 1.4, b);
+    p.thick([[10, 18 + lift], [8, 18 + lift], [6, 18 + lift], [4, 17 + lift + sway], [3, 17 + lift + sway]], o);
+  } else if (grown > 0) {
+    // Growing back: a stub, getting longer and finer.
+    const n = Math.max(Math.round(grown * 8), 1);
+    p.ell(10 - n / 2, 18.2 + lift, n / 2 + 1, 1.2 + grown * 1.4, b);
+    for (let i = 0; i < n; i += 2) p.rect(10 - i, 18 + lift, 2, 2, o);
+  }
   // Stubby legs, out to the sides.
   const st = s.pose === 'walk' ? (s.step ?? 0) % 4 : -1;
   const foot = (x: number, dx: number, c: string) => p.rect(x, 20, 2, 2, c).rect(x + dx, 22 + lift, 3, 1, c);
@@ -1907,6 +1974,8 @@ export interface PetInfo {
   /** What it says when you click it. */
   sound: string;
   hint: string;
+  /** What you do to set off its special move, and what it does (see moments.ts). */
+  show: string;
   /** Pixels per second when walking (or flying). */
   speed: number;
   /** How it gets around. */
@@ -1920,26 +1989,26 @@ export interface PetInfo {
 }
 
 export const PETS: PetInfo[] = [
-  { id: 'cat', name: 'Cat', sound: 'meow', hint: 'Strolls, sits, curls up to nap', speed: 28, move: 'walk', awake: 'any', climbs: true },
-  { id: 'dog', name: 'Dog', sound: 'woof!', hint: 'Trots and wags its tail', speed: 40, move: 'walk', awake: 'day' },
-  { id: 'fox', name: 'Fox', sound: 'yip!', hint: 'Quick, with a big bushy tail', speed: 46, move: 'walk', awake: 'any', climbs: true },
-  { id: 'redpanda', name: 'Red Panda', sound: 'squeak!', hint: 'Ambles about with its ringed tail', speed: 30, move: 'walk', awake: 'any', climbs: true },
-  { id: 'raccoon', name: 'Raccoon', sound: 'chrrr!', hint: 'Night explorer, always finds a snack', speed: 34, move: 'walk', awake: 'night', climbs: true },
-  { id: 'panda', name: 'Panda', sound: '*munch*', hint: 'Munches bamboo, then a slow roll', speed: 18, move: 'walk', awake: 'any' },
-  { id: 'capybara', name: 'Capybara', sound: '…chill', hint: 'Very calm. Everyone likes to sit by it', speed: 18, move: 'walk', awake: 'any' },
-  { id: 'bunny', name: 'Bunny', sound: '*thump*', hint: 'Hops in little bursts', speed: 44, move: 'hop', awake: 'day', climbs: true },
-  { id: 'frog', name: 'Frog', sound: 'ribbit', hint: 'Big leaps; snaps at flies', speed: 54, move: 'hop', awake: 'any', climbs: true },
-  { id: 'duck', name: 'Duck', sound: 'quack!', hint: 'Two ducklings follow it everywhere', speed: 22, move: 'waddle', awake: 'day' },
-  { id: 'penguin', name: 'Penguin', sound: 'squawk!', hint: 'Waddles, belly-slides when excited', speed: 22, move: 'waddle', awake: 'day' },
-  { id: 'axolotl', name: 'Axolotl', sound: 'blub!', hint: 'Wiggles, smiles, blows bubbles', speed: 16, move: 'walk', awake: 'any' },
-  { id: 'bird', name: 'Little Bird', sound: 'tweet!', hint: 'Flutters about, perches on friends', speed: 50, move: 'fly', awake: 'day', lands: true },
-  { id: 'owl', name: 'Owl', sound: 'hoo hoo', hint: 'Sleeps by day, flies at night', speed: 34, move: 'fly', awake: 'night', lands: true },
-  { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Swoops down breathing fire; whips up wind', speed: 36, move: 'fly', awake: 'any', lands: true },
-  { id: 'phoenix', name: 'Phoenix', sound: 'kreee!', hint: 'Trails embers; reborn from ash', speed: 40, move: 'fly', awake: 'any', lands: true },
-  { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'Fox fire and disguises. Glows at night', speed: 40, move: 'walk', awake: 'night', climbs: true },
-  { id: 'unicorn', name: 'Unicorn', sound: 'neigh~', hint: 'Leaves sparkles; its horn glows', speed: 42, move: 'walk', awake: 'day' },
-  { id: 'ghost', name: 'Ghost', sound: 'boo!', hint: 'Fades in and out, spooks friends', speed: 24, move: 'fly', awake: 'night' },
-  { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'A fiery sword; splits into three wolves', speed: 38, move: 'walk', awake: 'any' },
+  { id: 'cat', name: 'Cat', sound: 'meow', hint: 'Strolls, sits, curls up to nap', show: 'Move a due date and it slowly pushes the old one off a ledge', speed: 28, move: 'walk', awake: 'any', climbs: true },
+  { id: 'dog', name: 'Dog', sound: 'woof!', hint: 'Trots and wags its tail', show: 'Finish a daily assignment or a to-do and it fetches a ball', speed: 40, move: 'walk', awake: 'day' },
+  { id: 'fox', name: 'Fox', sound: 'yip!', hint: 'Quick, with a big bushy tail', show: 'Add an assignment and it dives in headfirst after it', speed: 46, move: 'walk', awake: 'any', climbs: true },
+  { id: 'redpanda', name: 'Red Panda', sound: 'squeak!', hint: 'Ambles about with its ringed tail', show: 'Finish a project and it stands up tall, arms in the air', speed: 30, move: 'walk', awake: 'any', climbs: true },
+  { id: 'raccoon', name: 'Raccoon', sound: 'chrrr!', hint: 'Night explorer, always finds a snack', show: 'Import from email or a calendar and it rummages through the box', speed: 34, move: 'walk', awake: 'night', climbs: true },
+  { id: 'panda', name: 'Panda', sound: '*munch*', hint: 'Munches bamboo, then a slow roll', show: 'While a study block runs, its bamboo shrinks with your time left', speed: 18, move: 'walk', awake: 'any' },
+  { id: 'capybara', name: 'Capybara', sound: '…chill', hint: 'Very calm. Everyone likes to sit by it', show: 'When a break starts, it opens a hot spring for everyone', speed: 18, move: 'walk', awake: 'any' },
+  { id: 'bunny', name: 'Bunny', sound: '*thump*', hint: 'Hops in little bursts', show: 'Finish something in Quick Wins for a happy twisting leap', speed: 44, move: 'hop', awake: 'day', climbs: true },
+  { id: 'frog', name: 'Frog', sound: 'ribbit', hint: 'Big leaps; snaps at flies', show: 'Delete something and it snaps it up with its tongue', speed: 54, move: 'hop', awake: 'any', climbs: true },
+  { id: 'duck', name: 'Duck', sound: 'quack!', hint: 'Two ducklings follow it everywhere', show: 'Add a repeating assignment and more ducklings join the line', speed: 22, move: 'waddle', awake: 'day' },
+  { id: 'penguin', name: 'Penguin', sound: 'squawk!', hint: 'Waddles, belly-slides when excited', show: 'Each study block you finish adds a pebble to today’s nest', speed: 22, move: 'waddle', awake: 'day' },
+  { id: 'axolotl', name: 'Axolotl', sound: 'blub!', hint: 'Wiggles, smiles, blows bubbles', show: 'Regenerate your plan and it regrows its tail', speed: 16, move: 'walk', awake: 'any' },
+  { id: 'bird', name: 'Little Bird', sound: 'tweet!', hint: 'Flutters about, perches on friends', show: 'Open Miridian for the first time each day and it sings what’s due', speed: 50, move: 'fly', awake: 'day', lands: true },
+  { id: 'owl', name: 'Owl', sound: 'hoo hoo', hint: 'Sleeps by day, flies at night', show: 'Pop out the timer and it reads beside you until you’re done', speed: 34, move: 'fly', awake: 'night', lands: true },
+  { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Swoops down breathing fire; whips up wind', show: 'Finish something in Do Now and it burns it up', speed: 36, move: 'fly', awake: 'any', lands: true },
+  { id: 'phoenix', name: 'Phoenix', sound: 'kreee!', hint: 'Trails embers; reborn from ash', show: 'Finish something overdue and it’s reborn: a fresh start', speed: 40, move: 'fly', awake: 'any', lands: true },
+  { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'Fox fire and disguises. Glows at night', show: 'Finished work earns it more tails, all the way up to nine', speed: 40, move: 'walk', awake: 'night', climbs: true },
+  { id: 'unicorn', name: 'Unicorn', sound: 'neigh~', hint: 'Leaves sparkles; its horn glows', show: 'Finish everything planned for today and it trails a rainbow', speed: 42, move: 'walk', awake: 'day' },
+  { id: 'ghost', name: 'Ghost', sound: 'boo!', hint: 'Fades in and out, spooks friends', show: 'Undo a delete and it brings it back from the dead', speed: 24, move: 'fly', awake: 'night' },
+  { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'A fiery sword; splits into three wolves', show: 'Finish an exam and it splits into three to howl', speed: 38, move: 'walk', awake: 'any' },
 ];
 
 /** How each creature runs: its 6-frame stride, and what its feet kick up. (Fliers don't run; the penguin toboggans.) */
@@ -2001,7 +2070,7 @@ export function headTop(kind: PetKind, pose: Pose['pose'], scale: number): { x: 
 }
 
 const cache = new Map<string, string>();
-const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?? 'open'}|${s.ear ? 1 : 0}|${s.mouth ? 1 : 0}|${s.fire ? 1 : 0}|${s.solo ?? 0}|${s.neck ?? 0}|${s.down ?? 0}`;
+const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?? 'open'}|${s.ear ? 1 : 0}|${s.mouth ? 1 : 0}|${s.fire ? 1 : 0}|${s.solo ?? 0}|${s.neck ?? 0}|${s.down ?? 0}|${s.tails ?? 0}|${s.grow ?? 1}`;
 /** The SVG for one pose of one pet (drawn once, then cached). */
 export function petSvg(kind: PetKind, pose: Pose): string {
   const key = `${kind}:${poseKey(pose)}`;
