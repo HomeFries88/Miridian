@@ -82,6 +82,7 @@ const MATRIX_DEFAULTS: Partial<Settings> = {
   matrixImportantAt: undefined,
   matrixClimb: undefined,
   matrixLabels: undefined,
+  matrixEventNames: undefined,
   matrixDots: undefined,
   matrixSameSize: undefined,
   matrixColor: undefined,
@@ -465,9 +466,10 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
                 <label className="toggle">
                   <input type="checkbox" checked={settings.matrixGrid !== false} onChange={(e) => actions.setSettings({ matrixGrid: e.target.checked })} /> Show grid lines
                 </label>
+                <p className="dim small">With that off, the chart's outline and the dashed lines between the quadrants stay.</p>
               </fieldset>
               <fieldset>
-                <legend>Titles by the dots</legend>
+                <legend>Titles</legend>
                 <Choice
                   name="matrixLabels"
                   value={settings.matrixLabels ?? 'off'}
@@ -478,6 +480,10 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
                   ]}
                   preview={(id) => <MatrixPic titles={{ off: 0, top: 2, all: 4 }[id]} />}
                 />
+                <label className="toggle">
+                  <input type="checkbox" checked={settings.matrixEventNames !== false} onChange={(e) => actions.setSettings({ matrixEventNames: e.target.checked })} /> Show event names
+                </label>
+                <p className="dim small">On their bands and by their dots. With that off, point at an event to see what it is.</p>
               </fieldset>
               <fieldset>
                 <legend>Dots</legend>

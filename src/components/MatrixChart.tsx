@@ -365,6 +365,7 @@ export function MatrixChart({
       : {};
 
   const grid = settings.matrixGrid !== false;
+  const eventNames = settings.matrixEventNames !== false;
   const names = settings.matrixNames !== false && !narrow;
   const [cx, cy] = [clamp(qx, M.l, W - M.r), clamp(sy(lines.at), M.t, H - M.b)]; // where the quadrants meet
   const pieR = (c: Cluster) => Math.min(Math.max(Math.max(...c.items.map((it) => radius(it.a))) + 2, 10 * dotScale), 14 * dotScale);
@@ -373,22 +374,27 @@ export function MatrixChart({
   const titles = (() => {
     if (labels === 'off') return [];
     const within = { x0: M.l + 2, y0: M.t - 8, x1: W - M.r - 2, y1: H - M.b - 2 };
+    const named = (n: Node) => !n.a.completed && (eventNames || n.a.type !== 'event');
+    const spot = (items: Node[], x: number, y: number, r: number) => {
+      const of = items.find(named); // the one to name it after
+      return { id: (of ?? items[0]).a.id, x, y, r, P: (of ?? items[0]).s.P, named: !!of, title: of?.a.title ?? '', more: items.length - 1 };
+    };
     const spots = [
-      ...singles.map((n) => ({ id: n.a.id, x: n.x, y: n.y, r: radius(n.a), P: n.s.P, done: n.a.completed, title: n.a.title, more: 0 })),
-      ...pies.map((c) => ({ id: c.items[0].a.id, x: c.x, y: c.y, r: pieR(c), P: c.items[0].s.P, done: c.items.every((n) => n.a.completed), title: c.items[0].a.title, more: c.items.length - 1 })),
+      ...singles.map((n) => spot([n], n.x, n.y, radius(n.a))),
+      ...pies.map((c) => spot(c.items, c.x, c.y, pieR(c))),
     ].filter((n) => n.x >= M.l - 1 && n.x <= W - M.r + 1 && n.y >= M.t - 1 && n.y <= H - M.b + 1);
     const cut = (n: { title: string; more: number }, most: number) => (n.title.length > most ? `${n.title.slice(0, most - 1).trimEnd()}…` : n.title) + (n.more ? ` +${n.more}` : '');
     const list = spots
-      .filter((n) => !n.done)
+      .filter((n) => n.named)
       .sort((a, b) => b.P - a.P)
       .slice(0, labels === 'top' ? TOP_LABELS : undefined)
       .map((n) => ({ ...n, texts: (narrow ? [14, 9] : [24, 14]).map((most) => cut(n, most)) }));
     const corner = (x0: number, y0: number, w: number) => ({ x0, y0, x1: x0 + w, y1: y0 + 18 });
     const taken = [
       { x0: W - 46, y0: 0, x1: W, y1: 130 }, // the zoom buttons
-      ...(names ? [corner(M.l, M.t, 70), corner(W - M.r - 80, M.t, 80), corner(M.l, H - M.b - 20, 110), corner(W - M.r - 60, H - M.b - 20, 60)] : []),
+      ...(names ? [corner(M.l, M.t + 6, 70), corner(W - M.r - 80, M.t + 6, 80), corner(M.l, H - M.b - 20, 110), corner(W - M.r - 60, H - M.b - 20, 60)] : []),
     ];
-    const bars = eventBars.map((e) => ({ x0: (e.xL + e.xR) / 2 - 7, y0: M.t + 7, x1: (e.xL + e.xR) / 2 + 7, y1: M.t + 8 + e.a.title.length * 6.5 }));
+    const bars = (eventNames ? eventBars : []).map((e) => ({ x0: (e.xL + e.xR) / 2 - 7, y0: M.t + 7, x1: (e.xL + e.xR) / 2 + 7, y1: M.t + 8 + e.a.title.length * 6.5 }));
     return placeLabels(list, spots, taken, bars, within);
   })();
 
@@ -493,6 +499,7 @@ export function MatrixChart({
           {grid && xTicks.map((t) => (
             <line key={`xg${t.d}`} x1={sx(t.d)} x2={sx(t.d)} y1={M.t} y2={H - M.b} className="grid" />
           ))}
+          {!grid && <rect x={M.l} y={M.t} width={iw} height={ih} className="edge" />}
           {inX(lines.days) && <line x1={qx} x2={qx} y1={M.t} y2={H - M.b} className="qline" />}
           {inY(lines.at) && <line x1={M.l} x2={W - M.r} y1={qy} y2={qy} className="qline" />}
 
@@ -517,9 +524,11 @@ export function MatrixChart({
                 onBlur={() => { if (!touch) { setHover(null); actions.hover(null); } }}
               >
                 <rect x={bx} y={M.t} width={bw} height={ih} className="evt-bar-fill" />
-                <text x={mid} y={M.t + 8} transform={`rotate(90 ${mid} ${M.t + 8})`} className="evt-bar-label">
-                  {e.a.title}
-                </text>
+                {eventNames && (
+                  <text x={mid} y={M.t + 8} transform={`rotate(90 ${mid} ${M.t + 8})`} className="evt-bar-label">
+                    {e.a.title}
+                  </text>
+                )}
               </g>
             );
           })}

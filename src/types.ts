@@ -47,6 +47,8 @@ export interface Settings {
   matrixColor?: 'theme' | 'type';
   /** Matrix: tint the quadrants (off unless set true). */
   matrixShade?: boolean;
+  /** Matrix: the events' names on their bands and dots (on unless set false). */
+  matrixEventNames?: boolean;
   /** Matrix: grid lines, the quadrants' names, and the scroll wheel zooming (on unless set false). */
   matrixGrid?: boolean;
   matrixNames?: boolean;

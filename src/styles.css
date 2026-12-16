@@ -434,6 +434,7 @@ html[data-mode='light'] select {
 .grid { stroke: color-mix(in srgb, var(--cerulean) 30%, transparent); stroke-width: 1; }
 .tick { fill: rgb(var(--fg) / 0.88); font-size: 11px; font-family: inherit; }
 .axis { fill: rgb(var(--fg) / 0.9); font-size: 11px; letter-spacing: 0.14em; font-family: inherit; }
+.edge { fill: none; stroke: color-mix(in srgb, var(--cerulean) 55%, transparent); stroke-width: 1; pointer-events: none; }
 .qline { stroke: var(--cerulean); stroke-width: 1.5; stroke-dasharray: 6 5; }
 .qlabel text { fill: rgb(var(--fg) / 0.78); font-size: 11px; letter-spacing: 0.16em; font-family: inherit; }
 .node { cursor: pointer; outline: none; }
