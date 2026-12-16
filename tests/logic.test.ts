@@ -9,7 +9,7 @@ import { THEMES, THEME_GROUPS } from '../src/lib/themes';
 import { blockStars, exportStars, finishStars, partStars, pebbles, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
 import { applyStep, makeStep } from '../src/lib/history';
 import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
-import { PETS } from '../src/lib/petArt';
+import { PETS, poseHeight } from '../src/lib/petArt';
 import { jump } from '../src/lib/petJumps';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
@@ -624,6 +624,16 @@ console.log('scheduler: example plan and overload (230) match');
         assert.ok(Math.abs(y - trip.y1) < 1 && Math.abs(x - trip.x1) < 1, `${name}: ends at ${x},${y}`);
       }
   console.log('pets: every way up and down is smooth and ends in the right place');
+}
+
+// ── Pets: lying down to sleep (it sinks to halfway, changes picture, and settles; the stretch is limited to 0.62–1.5) ──
+{
+  for (const { id } of PETS) {
+    const [sit, nap] = [poseHeight(id, { pose: 'sit' }), poseHeight(id, { pose: 'sleep' })];
+    const half = Math.sqrt(sit * nap);
+    assert.ok(sit > 0 && nap > 0 && half / sit >= 0.62 && half / nap <= 1.5 && half / sit <= 1.5 && half / nap >= 0.62, `${id}: ${sit} to ${nap} is too far to go without a jump`);
+  }
+  console.log('pets: all of them can lie down without a jump');
 }
 
 // --- themes: dark ones run dark → light, light ones the other way, and all of them can be read ---

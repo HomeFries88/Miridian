@@ -2958,6 +2958,18 @@ export function petSvg(kind: PetKind, pose: Pose): string {
   return svg;
 }
 export { poseKey };
+const heights = new Map<string, number>();
+/** How tall it stands in this pose (in pixels of the picture, from the ground to the top of its head). */
+export function poseHeight(kind: PetKind, pose: Pose): number {
+  const key = `${kind}:${poseKey(pose)}`;
+  let tall = heights.get(key);
+  if (tall === undefined) {
+    let top = ART_H - 1;
+    for (const m of petSvg(kind, pose).matchAll(/M-?\d+ (-?\d+)h/g)) top = Math.min(top, +m[1]);
+    heights.set(key, (tall = ART_H - top));
+  }
+  return tall;
+}
 
 // ── Poof: a little pixel cloud for when a pet pops in or out ──
 const POOF_FRAMES = 5;
