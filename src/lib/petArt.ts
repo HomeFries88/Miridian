@@ -1069,70 +1069,109 @@ function ghost(s: Pose): Pix {
   return p.outline(k);
 }
 
-// ── Cerberus pup: one body, three heads that blink and pant at different times ──
+// ── Cerberus pup: a shaggy three-headed wolf with ember eyes and a chained greatsword on its
+//    back (it catches fire when the pup is excited) ──
 const CERB_HEAD = [
-  '..oooo...',
-  '.Doooooo.',
-  'DDooooooo',
-  'DDoottttt',
-  'DD.ttttt.',
+  '..o...o...',
+  '.oho.oho..',
+  '.oooooooo.',
+  'oDooooooon',
+  '.oDoollll.',
+  'o.D.lll...',
 ];
 function cerberus(s: Pose): Pix {
-  const pal: Palette = { o: '#9c86b5', D: '#5f4b78', t: '#f5d3ad' };
-  const { o, D, t } = pal;
-  const red = '#e2504f', stud = '#fff0c9', e = '#1c1426', k = '#33264a';
+  const pal: Palette = { o: '#7d665c', D: '#4c3c39', h: '#c2987d', l: '#d2b5a0', n: '#140d0d' };
+  const { o, D, h } = pal;
+  const ember = '#ffa63d', hot = '#ff6a2b', steel = '#d5dae2', dull = '#8d96a5', gold = '#d9a441', link = '#c4b08a', mid = '#997f72', k = '#1d1415';
   const p = new Pix();
   const tail = s.tail ?? 0;
+  const lit = !!s.mouth;
   /** Head n (0 and 1 are the far ones): rimmed in the outline color so the three stay apart. */
   const head = (n: number, x: number, y: number, eyes: Pose['eyes']) => {
-    const rim = { o: k, D: k, t: k };
+    const rim = Object.fromEntries(Object.keys(pal).map((c) => [c, k]));
     for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) p.stamp(x + dx, y + dy, CERB_HEAD, rim);
     p.stamp(x, y, CERB_HEAD, pal);
-    eye(p, [x + 5, y + 2], eyes, e);
-    p.px(x + 8, y + 2, e); // nose
-    if (s.mouth && tail === n) p.pts([[x + 6, y + 4], [x + 6, y + 5]], TONGUE); // they take turns panting
+    if (eyes === 'blink') p.pts([[x + 4, y + 3], [x + 5, y + 3]], k);
+    else if (eyes === 'happy') p.pts([[x + 4, y + 3], [x + 5, y + 2], [x + 6, y + 3]], ember);
+    else p.px(x + 5, y + 2, ember).px(x + 5, y + 3, hot); // glowing eyes
+    if (s.mouth && tail === n) p.pts([[x + 6, y + 5], [x + 6, y + 6]], TONGUE); // they take turns panting
   };
+  /** The greatsword slung across its back, from the hilt at (x, y) back to the point. */
+  const sword = (x: number, y: number) => {
+    for (let i = 0; i < 12; i++) {
+      const yy = y - Math.round(i * 0.36);
+      p.px(x - i, yy, i === 11 ? dull : steel);
+      if (i < 11) p.px(x - i, yy + 1, dull);
+      if (lit && i > 1) {
+        // Flames licking up off the blade.
+        const f = (i + tail) % 3;
+        p.px(x - i, yy - 1, f ? hot : ember);
+        if (f === 1) p.px(x - i, yy - 2, hot);
+      }
+    }
+    p.rect(x, y - 1, 1, 4, gold); // guard
+  };
+  /** A bushy wolf's tail: full in the middle, tapering to a dark point, with a ragged underside. */
+  const brush = (list: [number, number][]) => {
+    const size = [1.3, 1.8, 2.2, 1.9, 1.2];
+    list.forEach(([x, y], i) => p.ell(x + 0.5, y + 0.5, size[i], size[i], i === 4 ? D : o));
+    const [mx, my] = list[2];
+    p.pts([[Math.floor(mx), Math.floor(my) + 2], [Math.floor(list[3][0]), Math.floor(list[3][1]) + 2]], D);
+  };
+  /** Strands of shaggy fur: short slanted strokes. */
+  const fur = (list: XY[]) => list.forEach(([x, y]) => p.px(x, y, mid).px(x - 1, y + 1, mid));
   const calm = s.eyes ?? 'open';
   const left: Pose['eyes'] = calm === 'happy' ? 'happy' : s.ear ? 'blink' : 'open';
   const right: Pose['eyes'] = calm === 'happy' ? 'happy' : s.fire ? 'blink' : 'open';
+  const chain = (list: XY[]) => list.forEach(([x, y], i) => p.px(x, y, i % 2 ? dull : link));
   if (s.pose === 'sleep') {
-    p.thick([[7, 20], [5, 20], [3, 19]], o, '#ff9a4a', 1);
-    p.ell(13.4, 18.8, 7.6, 3.8, o).ell(13, 21.6, 5, 0.9, D);
-    p.rect(13, 21, 11, 2, o).rect(23, 21, 2, 2, t);
-    head(0, 10, 11, 'blink');
-    head(1, 22, 14, s.fire ? 'open' : 'blink'); // one always keeps half a watch
-    head(2, 15, 17, 'blink');
+    // The sword stands planted in the ground beside it.
+    p.rect(3, 13, 2, 10, steel).rect(4, 13, 1, 10, dull).rect(1, 12, 6, 1, gold).rect(3, 9, 2, 3, D).px(3, 8, gold).px(4, 8, gold);
+    p.ell(14, 18.8, 7.4, 3.8, o).ell(13.6, 21.6, 5, 0.9, D);
+    fur([[9, 16], [12, 17], [10, 19]]);
+    p.pts([[7, 15], [9, 14]], o); // ragged back
+    p.thick([[8, 20], [10, 21], [12, 21]], D); // tail tucked round
+    p.rect(14, 21, 10, 2, o).rect(23, 21, 2, 2, D);
+    head(0, 10, 10, 'blink');
+    head(1, 21, 13, s.fire ? 'open' : 'blink'); // one always keeps half a watch
+    head(2, 14, 16, 'blink');
+    chain([[7, 19], [8, 18], [9, 18], [10, 18], [11, 19], [12, 19]]);
     return p.outline(k);
   }
   if (s.pose === 'sit') {
-    const tails: XY[][] = [[[10, 20], [8, 19], [6, 18], [5, 16]], [[10, 20], [8, 20], [6, 19], [4, 18]], [[10, 20], [8, 19], [7, 17], [7, 15]]];
-    p.thick(tails[tail], o, '#ff9a4a', 1);
+    brush(([[[10, 20], [8, 20], [6, 19.6], [4, 18.6], [2.6, 17]], [[10, 20], [8, 20], [6, 20], [4, 19.6], [2, 18.8]], [[10, 20], [8, 19.6], [6.2, 18.8], [4.6, 17.4], [3.6, 15.6]]] as XY[][])[tail]);
+    sword(12, 13);
     p.ell(14, 17.8, 5, 4.6, o); // haunch
     p.ell(18.4, 14.6, 4, 5.4, o); // chest
-    p.rect(20, 16, 2, 7, D).rect(20, 22, 3, 1, t);
-    p.rect(17, 16, 2, 7, o).rect(17, 22, 3, 1, t);
-    p.rect(12, 21, 4, 2, o).rect(14, 22, 2, 1, t);
-    p.rect(11, 8, 3, 2, o).rect(11, 10, 4, 2, o).rect(12, 12, 4, 3, o).thick([[24, 9], [23, 10], [22, 12]], o); // necks to the outer heads
-    p.rect(14, 14, 8, 1, red).pts([[15, 14], [17, 14], [19, 14], [21, 14]], stud); // studded collar
-    head(0, 8, 3, left);
-    head(1, 20, 4, right);
-    head(2, 14, 8, calm);
+    p.rect(20, 16, 2, 7, D).rect(20, 22, 3, 1, D);
+    p.rect(17, 16, 2, 7, o).rect(17, 22, 3, 1, h);
+    p.rect(12, 21, 4, 2, o).rect(14, 22, 2, 1, h);
+    fur([[12, 16], [11, 19], [15, 18], [19, 18]]);
+    p.pts([[9, 14], [8, 16]], o); // ragged back
+    p.rect(11, 8, 4, 3, o).rect(12, 11, 4, 4, o).thick([[24, 10], [23, 11], [22, 12]], o); // necks to the outer heads
+    head(0, 7, 2, left);
+    head(1, 21, 4, right);
+    head(2, 13, 8, calm);
+    chain([[13, 15], [14, 16], [15, 16], [16, 16], [17, 16], [18, 16], [19, 16], [20, 15], [21, 15]]); // the sword's chain, round its chest
     return p.outline(k);
   }
-  const tails: XY[][] = [[[6, 12], [5, 11], [4, 9], [4, 8]], [[6, 12], [5, 11], [3, 10], [2, 9]], [[6, 12], [5, 10], [5, 9], [6, 7]]];
-  p.thick(tails[tail], o, '#ff9a4a', 1);
-  const b: Build = { back: 8, front: 18, top: 15, near: o, far: D, paw: t, farPaw: t };
+  brush(([[[7, 12.6], [5.6, 13.6], [4.4, 15], [3.4, 16.8], [2.8, 18.6]], [[7, 12.6], [5.4, 13.2], [3.8, 14.2], [2.6, 15.6], [1.6, 17.2]], [[7, 12.6], [5.2, 12.8], [3.8, 13.2], [2.6, 14], [1.6, 15.2]]] as XY[][])[tail]);
+  const b: Build = { back: 8, front: 18, top: 15, near: o, far: D, paw: h, farPaw: D };
   legs(p, s, b, 'far');
-  p.ell(14.2, 14, 8, 3.5, o); // body
+  p.ell(14.2, 14, 8, 3.4, o); // body
   p.ell(10, 14.6, 3.6, 2.7, o);
   p.ell(14.6, 17, 4, 0.8, D);
+  p.pts([[10, 18], [12, 18], [13, 18], [15, 18]], D); // ragged belly fur
+  p.pts([[8, 10], [10, 10], [7, 11]], o); // …and back
+  fur([[10, 13], [13, 13], [8, 15], [12, 15]]);
   legs(p, s, b, 'near');
   p.ell(19.6, 12.6, 3.4, 3.4, o); // chest
   p.rect(12, 8, 3, 4, o).thick([[25, 9], [24, 10], [23, 12]], o); // necks to the outer heads
-  p.pts([[15, 13], [16, 14], [17, 14], [18, 14], [19, 14], [20, 14], [21, 14], [22, 14]], red).pts([[17, 14], [19, 14], [21, 14]], stud); // studded collar
-  head(0, 9, 3, left);
-  head(1, 21, 4, right);
-  head(2, 15, 8, calm);
+  sword(13, 10);
+  head(0, 8, 2, left);
+  head(1, 22, 4, right);
+  head(2, 14, 8, calm);
+  chain([[13, 13], [14, 14], [15, 15], [16, 15], [17, 15], [18, 15], [19, 15], [20, 15], [21, 14], [22, 14]]); // the sword's chain, round its chest
   return p.outline(k);
 }
 
@@ -1416,7 +1455,7 @@ export const PETS: PetInfo[] = [
   { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'Fox fire and disguises. Glows at night', speed: 40, move: 'walk', awake: 'night', climbs: true },
   { id: 'unicorn', name: 'Unicorn', sound: 'neigh~', hint: 'Leaves sparkles; its horn glows', speed: 42, move: 'walk', awake: 'day' },
   { id: 'ghost', name: 'Ghost', sound: 'boo!', hint: 'Fades in and out, spooks friends', speed: 24, move: 'fly', awake: 'night' },
-  { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'Three heads, all good boys', speed: 38, move: 'walk', awake: 'any' },
+  { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'Three heads and a chained, fiery sword', speed: 38, move: 'walk', awake: 'any' },
 ];
 
 const tops = new Map<string, { x: number; y: number }>();

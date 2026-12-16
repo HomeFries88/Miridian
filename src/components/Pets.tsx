@@ -1003,6 +1003,7 @@ export function Pets({ page }: { page: string }) {
         }
         if (p.el) {
           p.el.classList.toggle('glow', glowing || !!p.fireAt);
+          p.el.classList.toggle('cinder', look === 'cerberus');
           p.el.classList.toggle('blaze', p.mode === 'rebirth' && !!p.ashAt && p.burst === 0);
         }
 
@@ -1011,6 +1012,7 @@ export function Pets({ page }: { page: string }) {
           const every = (n: number) => Math.random() < dt * n;
           if (look === 'unicorn' && (p.mode === 'cast' ? every(7) : moving && every(1.4))) float(p, 'pet-spark', '✦', pick(PASTELS));
           if (look === 'phoenix' && pose.pose !== 'sleep' && (p.mode === 'rebirth' ? every(6) : moving && every(3))) float(p, 'pet-ember', '▪', pick(['#ff8a3d', '#ffd166', '#e2504f']));
+          if (look === 'cerberus' && pose.pose !== 'sleep' && (pose.mouth ? every(5) : every(0.5))) float(p, 'pet-bub', '▪', pick(['#ff6a2b', '#ffa63d'])); // sparks
           if (look === 'axolotl' && (p.mode === 'cast' ? every(5) : every(0.12))) float(p, 'pet-bub', '○');
         }
         // The ghost fades in and out.
