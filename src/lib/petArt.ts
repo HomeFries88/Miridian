@@ -1077,10 +1077,14 @@ const CERB_HEAD = [
   '..o...o...',
   '.oho.oho..',
   '.oooooooo.',
-  'oDooooooon',
-  '.oDoollll.',
-  'o.D.lll...',
+  'Doooooooon',
+  'DDDoollll.',
+  '.DDDlll...',
 ];
+/** Where the two heads behind sit, from the front one: one peeks out either side. */
+const BEHIND: XY[] = [[-3, -4], [3, -3]];
+/** Fur shades for each head: the two behind, then the front one. */
+const SHADES: Palette[] = [{ o: '#63546c', h: '#9a7f9a', l: '#63546c' }, { o: '#5c4d64', h: '#917791', l: '#a895a6' }, {}];
 function cerberus(s: Pose): Pix {
   const pal: Palette = { o: '#776680', D: '#463a52', h: '#b99bb8', l: '#d3bfd0', n: '#140d16' };
   const { o, D, h } = pal;
@@ -1091,12 +1095,13 @@ function cerberus(s: Pose): Pix {
   /** Head n (0 and 1 are the far ones): rimmed in the outline color so the three stay apart. */
   const head = (n: number, x: number, y: number, eyes: Pose['eyes']) => {
     const rim = Object.fromEntries(Object.keys(pal).map((c) => [c, k]));
+    const shade = SHADES[n]; // the ones behind are in shadow, so the front one stands out
     for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) p.stamp(x + dx, y + dy, CERB_HEAD, rim);
-    p.stamp(x, y, CERB_HEAD, pal);
+    p.stamp(x, y, CERB_HEAD, { ...pal, ...shade });
     if (eyes === 'blink') p.pts([[x + 4, y + 3], [x + 5, y + 3]], k);
     else if (eyes === 'happy') p.pts([[x + 4, y + 3], [x + 5, y + 2], [x + 6, y + 3]], ember);
     else p.px(x + 5, y + 2, ember).px(x + 5, y + 3, hot); // glowing eyes
-    if (s.mouth && tail === n) p.pts([[x + 6, y + 5], [x + 6, y + 6]], TONGUE); // they take turns panting
+    if (s.mouth && n === 2 && tail) p.pts([[x + 6, y + 5], [x + 6, y + 6]], TONGUE); // the front one pants
   };
   /** The greatsword slung across its back, from the hilt at (x, y) back to the point. */
   const sword = (x: number, y: number, len: number) => {
@@ -1126,8 +1131,13 @@ function cerberus(s: Pose): Pix {
   const left: Pose['eyes'] = calm === 'happy' ? 'happy' : s.ear ? 'blink' : 'open';
   const right: Pose['eyes'] = calm === 'happy' ? 'happy' : s.fire ? 'blink' : 'open';
   const chain = (list: XY[]) => list.forEach(([x, y], i) => p.px(x, y, i % 2 ? dull : link));
-  // Three heads, all fanned out from the shoulders: one above, the middle one highest and
-  // further forward, one low in front. Split up, each wolf has just the one.
+  // Three heads at the front: one in front covering most of the other two, which are staggered
+  // behind it so their ears, brows and eyes show. Split up, each wolf has just the one.
+  const heads = (x: number, y: number, a: Pose['eyes'], b: Pose['eyes'], c: Pose['eyes']) => {
+    head(1, x + BEHIND[1][0], y + BEHIND[1][1], b);
+    head(0, x + BEHIND[0][0], y + BEHIND[0][1], a);
+    head(2, x, y, c);
+  };
   const solo = s.solo;
   const armed = solo !== 2;
   if (s.pose === 'sleep') {
@@ -1139,9 +1149,7 @@ function cerberus(s: Pose): Pix {
     p.rect(14, 21, 11, 2, o).rect(24, 21, 2, 2, D);
     if (solo) head(2, 17, 15, 'blink');
     else {
-      head(0, 14, 16, 'blink');
-      head(1, 22, 16, s.fire ? 'open' : 'blink'); // one always keeps half a watch
-      head(2, 18, 10, 'blink'); // the middle one, resting on the other two
+      heads(17, 16, 'blink', s.fire ? 'open' : 'blink', 'blink'); // one always keeps half a watch
     }
     return p.outline(k);
   }
@@ -1159,10 +1167,8 @@ function cerberus(s: Pose): Pix {
       p.ell(15.4, 10.4, 3, 3.4, o);
       head(2, 12, 4, calm);
     } else {
-      p.rect(12, 9, 4, 4, o).rect(15, 6, 4, 6, o).ell(18, 12.4, 2.4, 2.2, o); // three necks
-      head(0, 8, 4, left);
-      head(1, 19, 8, right);
-      head(2, 15, 1, calm);
+      p.ell(16, 11, 3.6, 3.2, o); // one thick, shaggy neck
+      heads(15, 7, left, right, calm);
     }
     if (armed) chain([[10, 14], [11, 15], [12, 16], [13, 16], [14, 16], [15, 16], [16, 16], [17, 16], [18, 15]]); // the sword's chain, round its chest
     return p.outline(k);
@@ -1183,10 +1189,8 @@ function cerberus(s: Pose): Pix {
     p.ell(17.4, 10.4, 2.8, 3.2, o);
     head(2, 16, 4, calm);
   } else {
-    p.rect(13, 8, 4, 4, o).rect(17, 6, 4, 6, o).ell(20, 11.6, 2.4, 2.2, o); // three necks
-    head(0, 10, 4, left);
-    head(1, 21, 8, right);
-    head(2, 17, 1, calm);
+    p.ell(17.6, 11, 3.6, 3.2, o); // one thick, shaggy neck
+    heads(17, 7, left, right, calm);
   }
   if (armed) chain([[11, 13], [12, 14], [13, 15], [14, 15], [15, 15], [16, 15], [17, 15], [18, 15], [19, 14]]); // the sword's chain, round its chest
   return p.outline(k);
