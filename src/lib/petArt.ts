@@ -28,8 +28,9 @@ export type PetKind =
   | 'panda';
 
 export interface Pose {
-  /** run: flat out (see GAITS). slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from. */
-  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash';
+  /** run: flat out (see GAITS). slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from.
+   *  glide: the dragon, breathing fire in the air. */
+  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide';
   /** Run: which of the 6 frames of the stride. Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
   step?: number;
   /** Tail position, 0–2. */
@@ -47,6 +48,9 @@ export interface Pose {
   fire?: boolean;
   /** Cerberus, split into three one-headed wolves: 1 carries the sword, 2 doesn't. */
   solo?: 1 | 2;
+  /** Dragon, gliding: how far its neck is stretched out (0–1), and how steeply it points down (pixels down per pixel across). */
+  neck?: number;
+  down?: number;
 }
 
 export const ART_W = 32;
@@ -60,12 +64,15 @@ type Palette = Record<string, string>;
 
 class Pix {
   g: Grid;
-  /** `pad`: extra columns to the left of the sprite, for things that trail out behind it. */
-  constructor(readonly pad = 0) {
-    this.g = Array.from({ length: ART_H }, () => Array<string | null>(ART_W + pad).fill(null));
+  /** `pad`: extra columns to the left of the sprite, for things that trail out behind it. `more`: the same, in front. */
+  constructor(
+    readonly pad = 0,
+    readonly more = 0,
+  ) {
+    this.g = Array.from({ length: ART_H }, () => Array<string | null>(ART_W + pad + more).fill(null));
   }
   px(x: number, y: number, c: string) {
-    if (x >= -this.pad && y >= 0 && x < ART_W && y < ART_H) this.g[y][x + this.pad] = c;
+    if (x >= -this.pad && y >= 0 && x < ART_W + this.more && y < ART_H) this.g[y][x + this.pad] = c;
     return this;
   }
   rect(x: number, y: number, w: number, h: number, c: string) {
@@ -75,7 +82,7 @@ class Pix {
   /** Filled ellipse: every pixel whose center falls inside. */
   ell(cx: number, cy: number, rx: number, ry: number, c: string) {
     for (let y = 0; y < ART_H; y++)
-      for (let x = -this.pad; x < ART_W; x++) {
+      for (let x = -this.pad; x < ART_W + this.more; x++) {
         const dx = (x + 0.5 - cx) / rx;
         const dy = (y + 0.5 - cy) / ry;
         if (dx * dx + dy * dy <= 1) this.px(x, y, c);
@@ -99,7 +106,7 @@ class Pix {
   /** Filled polygon: every pixel whose center falls inside. */
   poly(pts: [number, number][], c: string) {
     for (let y = 0; y < ART_H; y++)
-      for (let x = 0; x < ART_W; x++) {
+      for (let x = -this.pad; x < ART_W + this.more; x++) {
         let inside = false;
         for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
           const [xi, yi] = pts[i];
@@ -152,7 +159,7 @@ function toSvg(p: Pix, w = ART_W, h = ART_H): string {
   const paths = [...byColor]
     .map(([c, d]) => (c.startsWith('var(') ? `<path style="fill:${c}" d="${d.join('')}"/>` : `<path fill="${c}" d="${d.join('')}"/>`))
     .join('');
-  return `<svg viewBox="0 0 ${w} ${h}"${p.pad ? ' style="overflow:visible"' : ''} shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${paths}</svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}"${p.pad || p.more ? ' style="overflow:visible"' : ''} shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${paths}</svg>`;
 }
 
 const MOUTH = '#7a2230';
@@ -1105,7 +1112,12 @@ const DRAGON_HEAD = [
   '..Ggggggggg',
 ];
 /** Where its mouth is, in pixels from the top left of the sprite (for the fire). */
-export const DRAGON_MOUTH = { fly: [30, 7], sit: [28, 7] } as const;
+export const DRAGON_MOUTH = { sit: [28, 7] } as const;
+/** The same while it glides with its neck stretched out, pointing `down` (see Pose). */
+export const glideMouth = (down: number): [number, number] => [35, NECK_Y + (35 - NECK_X) * down];
+/** Where its outstretched neck leaves its chest. */
+const NECK_X = 17.5;
+const NECK_Y = 12;
 function dragonHead(p: Pix, x: number, y: number, s: Pose, pal: Palette, asleep = false) {
   p.stamp(x, y, DRAGON_HEAD, pal);
   if (s.ear) p.px(x, y, '').px(x + 1, y, pal.h); // a horn flicks
@@ -1138,11 +1150,16 @@ const BEATS: [Pt, Pt[]][] = [
   [[9.5, 6], [[0.5, 5], [0.5, 10], [5, 13]]],
   [[11, 19], [[3.5, 22.5], [1.5, 18.5], [4.5, 15]]],
 ];
+/** Wings spread to glide, riding the air: [near wrist, near tips, far wrist, far tips], rising a touch and settling. */
+const GLIDES: [Pt, Pt[], Pt, Pt[]][] = [
+  [[9.5, 6], [[-7.5, 5], [-7, 8.5], [-1, 11.5]], [21, 5], [[8, 2], [8.5, 5.5], [12, 9]]],
+  [[9.5, 7], [[-7.5, 7], [-6.5, 10], [0, 12.5]], [21, 6], [[8, 3.5], [8.5, 6.5], [12, 9.5]]],
+];
 function dragon(s: Pose): Pix {
   const pal: Palette = { g: '#35ab9a', G: '#1d7173', y: s.fire ? '#ffb02e' : '#e9c07a', e: '#0c1f22', h: '#f3e6c8' };
   const { g, G, y, h } = pal;
   const skin = '#c9774a', farSkin = '#8a4a30', farBone = '#164f54', k = '#0b2a2f';
-  const p = new Pix();
+  let p = new Pix();
   /** The fire building: light between the scales of its chest and up its throat. */
   const ember = (list: XY[]) => s.fire && p.pts(list, '#ff6a2b');
   const neck = (list: [number, number, number][]) => list.forEach(([x, yy, r]) => p.ell(x, yy, r, r, g));
@@ -1172,21 +1189,52 @@ function dragon(s: Pose): Pix {
     dragonHead(p, 17, 2, s, pal);
     return p.outline(k);
   }
-  const wing = (s.step ?? 0) % 4; // 0 up · 1 level · 2 down · 3 level
-  const [wrist, tips] = BEATS[wing === 3 ? 1 : wing];
+  // In the air. Breathing fire, it glides (step 4–5: wings spread and still) with its neck stretched out straight.
+  const glide = s.pose === 'glide';
+  const out = glide ? (s.neck ?? 1) : 0;
+  const down = (s.down ?? 0) * out;
+  if (glide) p = new Pix(8, 8);
+  const step = s.step ?? 0;
+  const spread = glide && step >= 4 ? GLIDES[step % 2] : null;
+  const wing = step % 4; // 0 up · 1 level · 2 down · 3 level
+  const [wrist, tips] = spread ?? BEATS[wing === 3 ? 1 : wing];
   const shift = ([x, yy]: Pt): Pt => [x + 4, yy + (wing === 2 ? -1 : 0.5)];
-  batWing(p, [18, 12], shift(wrist), tips.map(shift), [14, 13], farBone, farSkin); // far wing
+  if (spread) batWing(p, [18.5, 12], spread[2], spread[3], [13, 13], farBone, farSkin);
+  else batWing(p, [18, 12], shift(wrist), tips.map(shift), [14, 13], farBone, farSkin); // far wing
   // A long tail, tapering to a barb.
   p.ell(9.6, 14, 2, 1.6, g).ell(7.4, 14.8 + sway * 0.3, 1.6, 1.3, g).rect(4, 15 + sway, 2, 2, g).rect(2, 15 + sway, 2, 1, g);
   p.pts([[1, 14 + sway], [0, 13 + sway], [0, 15 + sway], [1, 15 + sway]], G);
   p.ell(13.4, 13.2, 4.8, 2.6, g); // slim body
   p.ell(16.8, 12.8, 2.8, 2.8, g); // deep chest
-  p.thick([[12, 15], [10, 17], [9, 18]], G).pts([[8, 20], [9, 20], [10, 20]], h); // legs trailing
-  neck([[19, 11, 1.9], [20.4, 9.4, 1.7], [21, 7.8, 1.6]]);
-  p.pts([[12, 15], [13, 15], [14, 15], [15, 15], [16, 15], [17, 15], [18, 14], [19, 13]], y).pts([[20, 12], [21, 11], [22, 10], [22, 9]], y); // plated belly and throat
-  ember([[15, 14], [17, 14], [18, 13], [20, 11], [21, 9]]);
-  p.pts([[8, 12], [11, 10], [18, 8], [17, 10]], h); // spines
-  dragonHead(p, 19, 2, s, pal);
+  if (glide) p.thick([[11, 15], [9, 16], [7, 16]], G).pts([[5, 16], [5, 17], [6, 18]], h); // legs tucked back
+  else p.thick([[12, 15], [10, 17], [9, 18]], G).pts([[8, 20], [9, 20], [10, 20]], h); // legs trailing
+  if (out) {
+    // From its usual curve to one straight line from chest to snout. Drawn level, then sloped to where it's aiming.
+    const to = (x0: number, x1: number) => x0 + (x1 - x0) * out;
+    const n = new Pix(8, 8);
+    const spots: [Pt, Pt, number][] = [[[19, 11], [19.5, 12], 1.9], [[20.4, 9.4], [22.5, 12], 1.7], [[21, 7.8], [25.5, 12], 1.6]];
+    const line = spots.map(([a, b, r]): [number, number, number] => [to(a[0], b[0]), to(a[1], b[1]), r]);
+    line.forEach(([x, yy, r], i) => {
+      const [nx, ny, nr] = line[i + 1] ?? [x, yy, r];
+      for (let u = 0; u < 1; u += 0.25) n.ell(x + (nx - x) * u, yy + (ny - yy) * u, r + (nr - r) * u, r + (nr - r) * u, g);
+    });
+    for (let x = 18; x < 27; x++) {
+      const low = [...Array(ART_H).keys()].reverse().find((yy) => n.g[yy][x + 8]);
+      if (low !== undefined) n.px(x, low, s.fire && x % 2 ? '#ff6a2b' : y); // plated throat, the fire showing through
+    }
+    if (out > 0.6) n.pts([[19, 9], [21, 9]], h); // spines
+    dragonHead(n, Math.round(to(19, 24)), Math.round(to(2, 8)), s, pal);
+    n.g.forEach((row, yy) => row.forEach((c, i) => c && p.px(i - 8, yy + Math.round(Math.max(i - 8 + 0.5 - NECK_X, 0) * down), c)));
+    p.pts([[12, 15], [13, 15], [14, 15], [15, 15], [16, 15], [17, 15], [18, 14]], y);
+    ember([[15, 14], [17, 14], [18, 13]]);
+    p.pts([[8, 12], [11, 10]], h);
+  } else {
+    neck([[19, 11, 1.9], [20.4, 9.4, 1.7], [21, 7.8, 1.6]]);
+    p.pts([[12, 15], [13, 15], [14, 15], [15, 15], [16, 15], [17, 15], [18, 14], [19, 13]], y).pts([[20, 12], [21, 11], [22, 10], [22, 9]], y); // plated belly and throat
+    ember([[15, 14], [17, 14], [18, 13], [20, 11], [21, 9]]);
+    p.pts([[8, 12], [11, 10], [18, 8], [17, 10]], h); // spines
+    dragonHead(p, 19, 2, s, pal);
+  }
   batWing(p, [15.5, 12.5], wrist, tips, [10, 13.5], G, skin); // near wing
   return p.outline(k);
 }
@@ -1953,7 +2001,7 @@ export function headTop(kind: PetKind, pose: Pose['pose'], scale: number): { x: 
 }
 
 const cache = new Map<string, string>();
-const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?? 'open'}|${s.ear ? 1 : 0}|${s.mouth ? 1 : 0}|${s.fire ? 1 : 0}|${s.solo ?? 0}`;
+const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?? 'open'}|${s.ear ? 1 : 0}|${s.mouth ? 1 : 0}|${s.fire ? 1 : 0}|${s.solo ?? 0}|${s.neck ?? 0}|${s.down ?? 0}`;
 /** The SVG for one pose of one pet (drawn once, then cached). */
 export function petSvg(kind: PetKind, pose: Pose): string {
   const key = `${kind}:${poseKey(pose)}`;

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getState, useStore } from '../store';
 import { hhmmToMin, nowMinutes } from '../lib/dates';
 import { segDone } from '../lib/scheduler';
-import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, breathSvg, ducklingSvg, flameSvg, gustSvg, headTop, petSvg, poofSvg, poseKey, runFrame, runHeight, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, breathSvg, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseKey, runFrame, runHeight, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
 /*
@@ -106,6 +106,8 @@ interface Pet {
   aloft: boolean;
   stood: number;
   breath: HTMLElement | null; // its fire, while it's breathing it
+  neck: number; // how far its neck is stretched out to breathe fire in the air (0–1)…
+  down: number; // …and how steeply it points down
   /** …and its swoop: where it starts and ends (x), its height at the start and top, and where it last set alight. */
   swoop: { x0: number; x1: number; y0: number; top: number; burnt: number; pulledUp: boolean } | null;
   fusedAt: number; // cerberus: when the three last became one again
@@ -145,9 +147,14 @@ const SPRAY = 1.7;
 const PULL = 1;
 const SWOOP = CLIMB + DIVE + SPRAY + PULL;
 const LOW = 21;
-/** …and how steeply it aims its fire then (degrees), and how much further the fire reaches. */
-const AIM = 44;
+/** …and how much further its fire reaches then. */
 const STRETCH = 1.25;
+/** How steeply it points its neck, and so its fire, in the air: gliding along, and at the ground in a swoop (px down per px across). */
+const AHEAD = 0.2;
+const AT_GROUND = 0.5;
+const slopeDeg = (down: number) => (Math.atan(down) * 180) / Math.PI;
+/** How fast it glides forward as it breathes fire in the air (px/s). */
+const GLIDE = 75;
 const smooth = (u: number) => {
   const v = Math.min(Math.max(u, 0), 1);
   return v * v * (3 - 2 * v);
@@ -343,7 +350,7 @@ function ledgeOf(el: Element, ceiling: number): Ledge | null {
 
 /** Where the bird stands when perched on `host`'s head (its sprite's left edge and height). */
 function perchSpot(host: Pet): { x: number; y: number } {
-  const pose = host.pose === 'jump' || host.pose === 'run' ? 'walk' : host.pose;
+  const pose = host.pose === 'jump' || host.pose === 'run' || host.pose === 'glide' ? 'walk' : host.pose;
   const t = headTop(host.as ?? host.kind, pose, SCALE);
   const size = (host.as ?? host.kind) === 'cerberus' ? (host.split && performance.now() >= host.split.at ? WOLF : FUSED) : 1;
   const hx = W / 2 + ((host.dir === 1 ? t.x : W - t.x) - W / 2) * size;
@@ -412,6 +419,8 @@ export function Pets({ page }: { page: string }) {
         aloft: false,
         stood: 0,
         breath: null,
+        neck: 0,
+        down: AHEAD,
         swoop: null,
         fusedAt: 0,
         barks: 0,
@@ -475,6 +484,7 @@ export function Pets({ page }: { page: string }) {
     p.fusedAt = 0;
     p.breath?.remove();
     p.breath = null;
+    p.neck = 0;
     p.swoop = null;
   };
 
@@ -742,9 +752,9 @@ export function Pets({ page }: { page: string }) {
               start(p, 'swoop', SWOOP * 1000);
             } else {
               start(p, 'cast', (INHALE + FIRE) * 1000);
-              // Faces whichever way there's room for the fire.
-              if (p.x + W + reach > bounds.right) p.dir = -1;
-              else if (p.x - reach < bounds.left) p.dir = 1;
+              // Faces whichever way there's room for the fire (and, in the air, to glide along behind it).
+              const need = reach + (p.aloft ? GLIDE * (INHALE + FIRE) : 0);
+              if (p.dir === 1 ? p.x + W + need > bounds.right : p.x - need < bounds.left) p.dir = way;
             }
           } else if (p.kind === 'cerberus' && p.el && Math.random() < 0.6) {
             // A burst of flame, and it's three wolves.
@@ -1052,14 +1062,15 @@ export function Pets({ page }: { page: string }) {
             p.x = sw.x0 + (sw.x1 - sw.x0) * swoopAcross(Math.max(t, 0));
             p.y = pull > 0 ? LOW + (p.alt - LOW) * smooth(pull) : dive > 0 ? sw.top + (LOW - sw.top) * smooth(dive) : sw.y0 + (sw.top - sw.y0) * smooth(t / CLIMB);
             // Nose up as it climbs, down in the dive.
-            if (pull > 0) rot = -20 * Math.sin(Math.PI * Math.min(pull, 1));
-            else if (dive > 0) rot = 26 * Math.sin(Math.PI * Math.min(dive, 1));
-            else rot = -14 * Math.sin(Math.PI * Math.max(t / CLIMB, 0));
+            if (pull > 0) rot = -12 * Math.sin(Math.PI * Math.min(pull, 1));
+            else if (dive > 0) rot = 9 * Math.sin(Math.PI * Math.min(dive, 1));
+            else rot = -10 * Math.sin(Math.PI * Math.max(t / CLIMB, 0));
             if (pull > 0 && !sw.pulledUp) {
               sw.pulledUp = true;
               gust(wrap.current, p.x + W / 2, 0, true); // its wings beat hard, right over the ground
             }
           } else p.y += (aim - p.y) * Math.min(dt * 2.5, 1);
+          if (p.kind === 'dragon' && p.mode === 'cast' && p.aloft && !still) p.x = clampX(p.x + p.dir * GLIDE * smooth(p.t / 0.6) * dt); // glides on as it breathes
           if (p.mode === 'rebirth' && !p.ashAt && p.y - floor < 2) p.ashAt = now;
           // The dragon's great wings: a blast of wind as it pushes off, and another as it touches down.
           if (p.kind === 'dragon' && p.mode !== 'spawn') {
@@ -1074,7 +1085,7 @@ export function Pets({ page }: { page: string }) {
               if (!still) gust(wrap.current, p.x + W / 2, floor, false);
             }
           }
-          if (p.y - floor > 3 && !still && p.mode !== 'swoop') bob = Math.sin((now + p.seed) / 260) * 3;
+          if (p.y - floor > 3 && !still && p.mode !== 'swoop') bob = p.neck > 0 ? Math.sin((now + p.seed) / 420) * 1.5 * (1 - p.neck / 2) : Math.sin((now + p.seed) / 260) * 3;
           if (p.mode === 'happy' && !still) {
             // A loop-the-loop.
             const u = Math.min(Math.max((p.t - 0.2) / 0.9, 0), 1);
@@ -1178,6 +1189,13 @@ export function Pets({ page }: { page: string }) {
         const blowFor = swooping ? SPRAY : FIRE;
         const blow = swooping ? SPRAY + PULL - (p.until - now) / 1000 : p.kind === 'dragon' && p.mode === 'cast' ? FIRE - (p.until - now) / 1000 : -1;
         const breathing = blow >= 0 && blow < blowFor;
+        if (p.kind === 'dragon') {
+          // In the air, its neck stretches out straight as it breathes in, and curls back up once the fire's out.
+          const aiming = p.aloft && (swooping ? blow > -0.6 && blow < SPRAY : p.mode === 'cast' && blow > -0.6);
+          if (aiming) p.down = swooping ? AT_GROUND : AHEAD;
+          p.neck = aiming && breathing ? 1 : Math.min(Math.max(p.neck + (aiming ? dt / 0.45 : -dt / 0.4), 0), 1);
+        }
+        const reachOut = Math.round(smooth(p.neck) * 6) / 6;
         const eyes: Pose['eyes'] = happyFace && !(p.kind === 'dragon' && p.mode === 'cast') ? 'happy' : blinking ? 'blink' : 'open';
         const ear = !happyFace && now >= p.earAt;
         /** Its own extra touch right now (see Pose.fire). */
@@ -1208,14 +1226,12 @@ export function Pets({ page }: { page: string }) {
           else if (p.mode === 'rebirth' && p.ashAt) pose = { pose: 'sit', tail, step: Math.floor(now / 140) % 4, mouth: true, fire };
           else if (perched) pose = p.napOnBreak ? { pose: 'sleep' } : { pose: 'sit', tail, eyes, ear, mouth: happyFace };
           else if ((p.mode === 'sleep' || p.mode === 'gather') && p.y - floor < 3) pose = { pose: 'sleep' };
-          else if (swooping) {
-            // Beats its wings to climb, holds them up in the dive, and glides low with slow beats.
-            const beat = blow < -DIVE || blow >= SPRAY ? Math.floor(now / 80) % 4 : blow < 0 ? 0 : [1, 1, 0, 1][Math.floor(now / 150) % 4];
-            pose = { pose: 'walk', step: beat, tail, eyes, mouth: breathing, fire };
-          } else if (p.kind === 'dragon' && p.mode === 'cast')
-            pose = p.aloft
-              ? { pose: 'walk', step: Math.floor((now + p.seed) / flap) % 4, tail, eyes, mouth: breathing, fire }
-              : { pose: 'sit', tail, eyes, mouth: breathing, fire };
+          else if (p.kind === 'dragon' && p.aloft && (swooping || p.mode === 'cast' || reachOut > 0)) {
+            // Beats its wings to climb; otherwise holds them out wide and glides, rising and settling on the air.
+            const beats = swooping ? blow < -DIVE || blow >= SPRAY : p.mode !== 'cast';
+            const step = beats ? Math.floor(now / (swooping ? 80 : 115)) % 4 : 4 + (Math.floor((now + p.seed) / 520) % 2);
+            pose = { pose: 'glide', step, tail, eyes, mouth: breathing, fire, neck: reachOut, down: p.down };
+          } else if (p.kind === 'dragon' && p.mode === 'cast') pose = { pose: 'sit', tail, eyes, mouth: breathing, fire };
           else if (info.lands && p.y - floor < 3 && !moving) pose = { pose: bouncy && p.y > 1 ? 'jump' : 'sit', tail, eyes, ear, mouth: happyFace };
           else
             pose = {
@@ -1288,7 +1304,7 @@ export function Pets({ page }: { page: string }) {
         if (p.kind === 'dragon' && p.el) {
           if (!breathing) {
             if (p.breath) {
-              letFly(wrap.current, p.breath, p.el, swooping && p.swoop ? ((p.swoop.x1 - p.swoop.x0) * 0.4) / SPRAY : 0);
+              letFly(wrap.current, p.breath, p.el, swooping && p.swoop ? ((p.swoop.x1 - p.swoop.x0) * 0.4) / SPRAY : p.aloft ? p.dir * GLIDE : 0);
               p.breath = null;
               for (let i = 0; i < 3; i++) float(p, 'pet-bub', '▪', pick(['#9aa3ad', '#c3c9d0'])); // a little smoke
             }
@@ -1307,12 +1323,12 @@ export function Pets({ page }: { page: string }) {
               p.breath.dataset.n = `${n}|${out}`;
               p.breath.innerHTML = breathSvg(n, 0, out);
             }
-            const [mx, my] = DRAGON_MOUTH[p.aloft ? 'fly' : 'sit'];
+            const [mx, my] = p.aloft ? glideMouth(p.down) : DRAGON_MOUTH.sit;
             const size = swooping ? STRETCH : 1;
             const x = p.dir === 1 ? mx * SCALE : W - mx * SCALE;
             if (p.swoop && swooping && blow > 0.25) {
               // Where the fire hits the ground, it catches.
-              const hit = p.x + x + p.dir * BREATH_W * SCALE * STRETCH * 0.9 * Math.cos((AIM * Math.PI) / 180);
+              const hit = p.x + x + p.dir * BREATH_W * SCALE * STRETCH * 0.9 * Math.cos(Math.atan(AT_GROUND));
               const from = Number.isNaN(p.swoop.burnt) ? hit - p.dir * 17 : p.swoop.burnt;
               const n = Math.floor(Math.abs(hit - from) / 17); // (more than one if a frame was slow, so there are no gaps)
               if (n > 0) {
@@ -1326,7 +1342,7 @@ export function Pets({ page }: { page: string }) {
                   }
               }
             }
-            p.breath.style.transform = `translate(${x}px, ${my * SCALE - (BREATH_H * SCALE) / 2}px) scaleX(${p.dir}) rotate(${swooping ? AIM : p.aloft ? 14 : 4}deg) scale(${size}, 1)`;
+            p.breath.style.transform = `translate(${x}px, ${my * SCALE - (BREATH_H * SCALE) / 2}px) scaleX(${p.dir}) rotate(${p.aloft ? slopeDeg(p.down).toFixed(1) : 4}deg) scale(${size}, 1)`;
           }
         }
 
