@@ -108,6 +108,7 @@ interface Pet {
   breath: HTMLElement | null; // its fire, while it's breathing it
   /** …and its swoop: where it starts and ends (x), its height at the start and top, and where it last set alight. */
   swoop: { x0: number; x1: number; y0: number; top: number; burnt: number; pulledUp: boolean } | null;
+  fusedAt: number; // cerberus: when the three last became one again
   barks: number; // cerberus: how many heads have barked
   kids: { el: HTMLElement; x: number; dist: number; dir: 1 | -1; frame: string }[]; // the duck's ducklings
   hover: number; // disguised as a flier: how far off the ground it flutters
@@ -280,6 +281,40 @@ function burn(wrap: HTMLElement | null, x: number) {
   next();
 }
 
+/**
+ * The dragon shuts its mouth: the last of its fire leaves it and flies on to where it was aimed,
+ * trailing off from the mouth end. `vx`: how fast the dragon was flying, so the fire keeps up with it.
+ */
+function letFly(wrap: HTMLElement | null, fire: HTMLElement, pet: HTMLElement, vx: number) {
+  if (!wrap) return fire.remove();
+  const at = new DOMMatrix(getComputedStyle(pet).transform);
+  const aim = fire.style.transform;
+  wrap.appendChild(fire);
+  fire.style.top = 'auto';
+  fire.style.bottom = `${H - BREATH_H * SCALE}px`; // (its top lines up with the top of the sprite, as before)
+  const t0 = performance.now();
+  const frame = () => {
+    const u = (performance.now() - t0) / 480;
+    if (u >= 1 || !fire.isConnected) return fire.remove();
+    const key = `${Math.floor(u * 10)}`;
+    if (fire.dataset.n !== `out${key}`) {
+      fire.dataset.n = `out${key}`;
+      fire.innerHTML = breathSvg(+key, 0.04 + u * 0.86, 1);
+    }
+    fire.style.transform = `translate(${(at.e + vx * u * 0.48).toFixed(1)}px, ${at.f.toFixed(1)}px) ${aim} translateX(${(u * 16).toFixed(1)}px)`;
+    fire.style.opacity = `${Math.min((1 - u) / 0.3, 1).toFixed(2)}`;
+    requestAnimationFrame(frame);
+  };
+  frame();
+}
+
+/** Cerberus, just fused: it swells up with the other two inside it, then settles (`t`: seconds since). */
+function fuseScale(t: number): number {
+  if (t < 0.35) return 0.88 + 0.42 * smooth(t / 0.35);
+  if (t < 0.6) return 1.3;
+  return 1 + 0.3 * (1 - smooth((t - 0.6) / 0.55));
+}
+
 /** Pop-in scale for a pet arriving in a poof: hidden while the cloud swells, then springs up. */
 function popScale(t: number): number {
   if (t < 0.1) return 0;
@@ -378,6 +413,7 @@ export function Pets({ page }: { page: string }) {
         stood: 0,
         breath: null,
         swoop: null,
+        fusedAt: 0,
         barks: 0,
         kids: [],
         hover: 0,
@@ -436,6 +472,7 @@ export function Pets({ page }: { page: string }) {
     p.hover = 0;
     for (const w of p.split?.twins ?? []) w.el.remove();
     p.split = null;
+    p.fusedAt = 0;
     p.breath?.remove();
     p.breath = null;
     p.swoop = null;
@@ -447,7 +484,7 @@ export function Pets({ page }: { page: string }) {
     if (lastPage.current === page) return;
     lastPage.current = page;
     const now = performance.now();
-    wrap.current?.querySelectorAll('.pet-burn').forEach((el) => el.remove());
+    wrap.current?.querySelectorAll('.pet-burn, .pets > .pet-breath').forEach((el) => el.remove());
     pets.current.forEach((p, i) => {
       if (p.hidden) return;
       p.hidden = true;
@@ -732,6 +769,8 @@ export function Pets({ page }: { page: string }) {
         if (p.split && now >= p.split.end) {
           for (const w of p.split.twins) w.el.remove();
           p.split = null;
+          p.fusedAt = now;
+          if (p.mode === 'walk') start(p, 'idle', 1500); // stands its ground while it swells
           say(p, 'woof! x3', 1200);
         }
         /** Split into three right now? (The flames hide the change.) */
@@ -815,7 +854,7 @@ export function Pets({ page }: { page: string }) {
           } else if (['walk', 'zoom', 'visit', 'chase', 'flee'].includes(p.mode)) {
             if (r < 0.36) start(p, 'idle', rand(2200, 5500));
             else if (r < 0.46 && !still) start(p, 'play', 1300);
-            else if (r < 0.55 && !still) start(p, 'zoom', rand(2000, 3400));
+            else if (r < 0.55 && !still) start(p, 'zoom', rand(2000, 3400) * (runs?.floats ? 1.6 : 1));
             else if (r < 0.6) start(p, 'sleep', rand(5000, 9000)); // a short nap
             else if (r < 0.68 && tryClimb(p)) {
               // off to jump up onto a window
@@ -1209,6 +1248,11 @@ export function Pets({ page }: { page: string }) {
           pose = { pose: 'walk', step: s, tail, eyes, mouth: RUNNING.includes(p.mode), fire };
         } else if (bouncy && p.y > 3) pose = { pose: 'jump', tail, eyes, mouth: true, fire };
         else pose = { pose: 'sit', tail, eyes, mouth: happyFace, ear, fire };
+        if (p.fusedAt) {
+          const t = (now - p.fusedAt) / 1000;
+          if (t < 1.15) (sx *= fuseScale(t)), (sy *= fuseScale(t));
+          else p.fusedAt = 0;
+        }
         if (three) {
           pose.solo = 1; // just the one with the sword
           sx *= 0.88;
@@ -1247,7 +1291,7 @@ export function Pets({ page }: { page: string }) {
         if (p.kind === 'dragon' && p.el) {
           if (!breathing) {
             if (p.breath) {
-              p.breath.remove();
+              letFly(wrap.current, p.breath, p.el, swooping && p.swoop ? ((p.swoop.x1 - p.swoop.x0) * 0.4) / SPRAY : 0);
               p.breath = null;
               for (let i = 0; i < 3; i++) float(p, 'pet-bub', '▪', pick(['#9aa3ad', '#c3c9d0'])); // a little smoke
             }
@@ -1260,15 +1304,16 @@ export function Pets({ page }: { page: string }) {
               p.el.appendChild(p.breath);
               say(p, 'RAWR!', 1300);
             }
-            const n = `${Math.floor(blow * 13) % BREATH_COUNT}`;
-            if (p.breath.dataset.n !== n) {
-              p.breath.dataset.n = n;
-              p.breath.innerHTML = breathSvg(+n);
+            const n = Math.floor(blow * 13) % BREATH_COUNT;
+            const out = Math.min(Math.ceil((blow / 0.28) * 8) / 8 || 0.125, 1); // the front of it rushing out
+            if (p.breath.dataset.n !== `${n}|${out}`) {
+              p.breath.dataset.n = `${n}|${out}`;
+              p.breath.innerHTML = breathSvg(n, 0, out);
             }
             const [mx, my] = DRAGON_MOUTH[p.aloft ? 'fly' : 'sit'];
-            const len = Math.min(blow / 0.22, 1) * Math.min((blowFor - blow) / 0.25, 1);
+            const size = swooping ? STRETCH : 1;
             const x = p.dir === 1 ? mx * SCALE : W - mx * SCALE;
-            if (p.swoop && swooping && blow > 0.18) {
+            if (p.swoop && swooping && blow > 0.25) {
               // Where the fire hits the ground, it catches.
               const hit = p.x + x + p.dir * BREATH_W * SCALE * STRETCH * 0.9 * Math.cos((AIM * Math.PI) / 180);
               const from = Number.isNaN(p.swoop.burnt) ? hit - p.dir * 17 : p.swoop.burnt;
@@ -1284,7 +1329,7 @@ export function Pets({ page }: { page: string }) {
                   }
               }
             }
-            p.breath.style.transform = `translate(${x}px, ${my * SCALE - (BREATH_H * SCALE) / 2}px) scaleX(${p.dir}) rotate(${swooping ? AIM : p.aloft ? 14 : 4}deg) scale(${Math.max(len * (swooping ? STRETCH : 1), 0.05).toFixed(2)}, ${(0.5 + 0.5 * len).toFixed(2)})`;
+            p.breath.style.transform = `translate(${x}px, ${my * SCALE - (BREATH_H * SCALE) / 2}px) scaleX(${p.dir}) rotate(${swooping ? AIM : p.aloft ? 14 : 4}deg) scale(${size}, 1)`;
           }
         }
 

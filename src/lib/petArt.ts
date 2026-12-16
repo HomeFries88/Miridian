@@ -280,24 +280,29 @@ function limb(p: Pix, hx: number, hy: number, fx: number, fy: number, len: numbe
   seg(joint, [fx, ty]);
   if (paw) p.rect(Math.round(fx), Math.round(ty) + 1, 2, 1, paw);
 }
-function between(a: Stride, b: Stride, u: number): Stride {
-  if (!u) return a;
-  const n = (x: number, y: number) => x + (y - x) * u;
-  const pt = (x: [number, number], y: [number, number]): [number, number] => [n(x[0], y[0]), n(x[1], y[1])];
+/** The run at any moment, easing through the frames on either side (2.5: halfway from frame 2 to 3) so nothing jerks. */
+function strideAt(table: Stride[], at: number): Stride {
+  const i = Math.floor(at), u = at - i;
+  const [a, b, c, d] = [-1, 0, 1, 2].map((k) => table[(i + k + RUN_FRAMES) % RUN_FRAMES]);
+  if (!u) return b;
+  const n = (f: (s: Stride) => number) => {
+    const [w, x, y, z] = [f(a), f(b), f(c), f(d)];
+    return x + 0.5 * u * (y - w + u * (2 * w - 5 * x + 4 * y - z + u * (3 * (x - y) + z - w)));
+  };
+  const pt = (f: (s: Stride) => [number, number]): [number, number] => [n((q) => f(q)[0]), n((q) => f(q)[1])];
+  const foot = (f: (s: Stride) => [number, number]): [number, number] => [n((q) => f(q)[0]), Math.max(n((q) => f(q)[1]), 0)]; // (never below the ground)
   return {
-    hip: pt(a.hip, b.hip),
-    sh: pt(a.sh, b.sh),
-    arch: n(a.arch, b.arch),
-    head: pt(a.head, b.head),
-    hind: [pt(a.hind[0], b.hind[0]), pt(a.hind[1], b.hind[1])],
-    fore: [pt(a.fore[0], b.fore[0]), pt(a.fore[1], b.fore[1])],
+    hip: pt((q) => q.hip),
+    sh: pt((q) => q.sh),
+    arch: n((q) => q.arch),
+    head: pt((q) => q.head),
+    hind: [foot((q) => q.hind[0]), foot((q) => q.hind[1])],
+    fore: [foot((q) => q.fore[0]), foot((q) => q.fore[1])],
   };
 }
 /** Work out one frame of an animal's run, ready to draw a layer at a time. */
 function running(p: Pix, s: Pose, table: Stride[], b: Runner) {
-  // A step between two frames (2.5) is drawn halfway between them.
-  const at = (s.step ?? 0) % RUN_FRAMES;
-  const f = between(table[Math.floor(at)], table[(Math.floor(at) + 1) % RUN_FRAMES], at % 1);
+  const f = strideAt(table, (s.step ?? 0) % RUN_FRAMES);
   const hip: [number, number] = [b.hip[0] + f.hip[0] * b.flex, b.hip[1] + f.hip[1] * b.rock];
   const sh: [number, number] = [b.sh[0] + f.sh[0] * b.flex, b.sh[1] + f.sh[1] * b.rock];
   const foot = ([x, up]: [number, number], from: number): [number, number] => [Math.round(from + x * b.reach), GROUND - Math.round(up * Math.min(b.reach, 1))];
@@ -1896,7 +1901,7 @@ export interface Gait {
   lift: number;
   /** Times it's off the ground each stride: 2 for a supple back (gathered and stretched), 1 for a stiff one. 0: it swims or sprints. */
   air: 0 | 1 | 2;
-  /** Floats: it hangs in the air and only brushes the ground, and is drawn with twice the frames. */
+  /** Floats: it glides along, barely rising and falling, and is drawn with six times the frames. */
   floats?: boolean;
   /** Runs faster than its walking speed would suggest. */
   pace?: number;
@@ -1913,16 +1918,16 @@ export const GAITS: Partial<Record<PetKind, Gait>> = {
   capybara: { stride: 42, lift: 4, air: 1, pace: 1.5, kicks: 'dust' },
   duck: { stride: 30, lift: 0, air: 0, pace: 1.3, kicks: 'dust' },
   axolotl: { stride: 36, lift: 0, air: 0, pace: 1.5, kicks: 'bubbles' },
-  kitsune: { stride: 112, lift: 22, air: 2, floats: true, pace: 1.2, kicks: 'foxfire' },
+  kitsune: { stride: 200, lift: 9, air: 2, floats: true, pace: 1.1, kicks: 'foxfire' },
   unicorn: { stride: 78, lift: 8, air: 1, pace: 1.15, kicks: 'sparkles' },
   cerberus: { stride: 66, lift: 7, air: 2, pace: 1.1, kicks: 'embers' },
 };
 /** Which frame to draw, `u` (0–1) of the way through its stride. */
-export const runFrame = ({ floats }: Gait, u: number) => (floats ? Math.floor(u * RUN_FRAMES * 2) / 2 : Math.floor(u * RUN_FRAMES));
+export const runFrame = ({ floats }: Gait, u: number) => (floats ? Math.floor(u * RUN_FRAMES * 6) / 6 : Math.floor(u * RUN_FRAMES));
 /** How high a runner is, `u` (0–1) of the way through its stride. */
 export function runHeight({ lift, air, floats }: Gait, u: number): number {
   const v = u - 0.5 / RUN_FRAMES; // gathered in the middle of frame 0, stretched in the middle of frame 3
-  if (floats) return (0.5 + 0.5 * Math.cos(v * Math.PI * 4)) * lift * (u > 1 / 3 && u < 5 / 6 ? 1 : 0.6);
+  if (floats) return (0.5 + 0.5 * Math.cos(v * Math.PI * 4)) * lift * (u > 1 / 3 && u < 5 / 6 ? 1 : 0.7);
   if (air === 1) return Math.max(Math.cos(v * Math.PI * 2), 0) * lift;
   if (air === 2) return Math.max(Math.cos(v * Math.PI * 4), 0) * lift * (u > 0.33 && u < 0.83 ? 1 : 0.6);
   return 0;
@@ -2001,18 +2006,25 @@ export function flameSvg(i: number, fiery = false): string {
 export const BREATH_W = 30;
 export const BREATH_H = 15;
 export const BREATH_COUNT = 4;
-const breaths: string[] = [];
-export function breathSvg(i: number): string {
+const breaths = new Map<string, string>();
+/**
+ * `from` and `to` (0–1): how much of the stream is there. It pours out as `to` goes up to 1;
+ * once the mouth shuts, `from` goes up to 1 as the last of it flies on to the target.
+ */
+export function breathSvg(i: number, from = 0, to = 1): string {
   const n = i % BREATH_COUNT;
-  if (breaths[n]) return breaths[n];
+  const key = `${n}|${from.toFixed(2)}|${to.toFixed(2)}`;
+  const had = breaths.get(key);
+  if (had) return had;
   const p = new Pix();
   const mid = BREATH_H / 2;
   /** One layer of flame: puffs along the cone, flickering from frame to frame. */
   const layer = (len: number, girth: number, c: string) => {
-    for (let x = 1; x < len; x += 1.5) {
+    const lo = from * BREATH_W, hi = Math.max(to * len, 2);
+    for (let x = 1 + lo; x < hi; x += 1.5) {
       const u = x / BREATH_W;
       const wob = Math.sin(x * 0.75 - n * 1.6) * u * 2.2;
-      const r = (0.7 + u * 6.2) * girth * (x > len - 5 ? 0.72 : 1);
+      const r = (0.7 + u * 6.2) * girth * (x > hi - 5 ? 0.72 : 1) * (from ? Math.min((x - lo + 1) / 6, 1) : 1); // (tapering to nothing at the tail end)
       p.ell(x, mid + wob, 1.8, Math.max(r, 0.6), c);
     }
   };
@@ -2022,8 +2034,10 @@ export function breathSvg(i: number): string {
   layer(12, 0.38, '#fff3c4');
   // Tongues and sparks breaking off the end.
   const bits: XY[] = [[27, 3], [28, 8], [26, 12], [29, 5]];
-  bits.forEach(([x, y], j) => p.px(x - ((n + j) % 3), y + ((n + j) % 2), j % 2 ? '#ffc23d' : '#ff7a2b'));
-  return (breaths[n] = toSvg(p, BREATH_W, BREATH_H));
+  if (to > 0.9) bits.forEach(([x, y], j) => p.px(x - ((n + j) % 3), y + ((n + j) % 2), j % 2 ? '#ffc23d' : '#ff7a2b'));
+  const svg = toSvg(p, BREATH_W, BREATH_H);
+  breaths.set(key, svg);
+  return svg;
 }
 
 // ── Wind: a curling gust, drawn blowing to the right ──
