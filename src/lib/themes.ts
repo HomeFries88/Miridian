@@ -282,6 +282,132 @@ export const THEMES: Theme[] = [
       '--white': '#fbeef3', // the palette's #f6c0d0 pink, lightened for text
     },
   },
+  {
+    id: 'melon-fizz',
+    name: 'Melon Fizz',
+    swatch: ['#413c58', '#a3c4bc', '#e7efc5', '#ffa3a5'],
+    vars: {
+      '--ink': '#1d1b29', // the palette's #413c58, darkened for the background
+      '--space': '#353149',
+      '--space-2': '#292638',
+      '--cerulean': '#7f9f9b', // the palette's #a3c4bc mint, softened for borders / grid
+      '--sky': '#ffa3a5', // melon-pink accents
+      '--signal': '#ffd166', // gold for overdue (red would blend with the pink)
+      '--white': '#f3f8de', // the palette's #e7efc5 lime, lightened for text
+    },
+  },
+  {
+    id: 'orchid',
+    name: 'Orchid',
+    swatch: ['#4c191b', '#963d5a', '#c589e8', '#e3daff'],
+    vars: {
+      '--ink': '#2a0d0f', // the palette's #4c191b, darkened for the background
+      '--space': '#4c191b', // mahogany panels
+      '--space-2': '#3b1315',
+      '--cerulean': '#963d5a', // rose borders / grid
+      '--sky': '#c589e8', // orchid accents
+      '--signal': '#ffc857', // gold for overdue (red would sink into the panels)
+      '--white': '#ecfff8', // mint-white text
+    },
+  },
+  {
+    id: 'safari',
+    name: 'Safari',
+    swatch: ['#41521f', '#a89f68', '#f5c396', '#f5fdc6'],
+    vars: {
+      '--ink': '#1b230c', // the palette's #41521f, darkened for the background
+      '--space': '#34421a', // savanna-green panels
+      '--space-2': '#273213',
+      '--cerulean': '#a89f68', // dry-grass borders / grid
+      '--sky': '#f5c396', // sandy-peach accents
+      '--signal': '#ff7f6b', // coral-red for overdue
+      '--white': '#f5fdc6', // pale sunlight text
+    },
+  },
+  {
+    id: 'storm-cloud',
+    name: 'Storm Cloud',
+    swatch: ['#272838', '#7d6b91', '#989fce', '#347fc4'],
+    vars: {
+      '--ink': '#191a25', // the palette's #272838, darkened for the background
+      '--space': '#2c2c3e',
+      '--space-2': '#22232f',
+      '--cerulean': '#7d6b91', // violet-grey borders / grid
+      '--sky': '#559fe2', // the palette's #347fc4 blue, brightened so accents read on the dark panels
+      '--signal': '#ffc24b', // lightning yellow for overdue
+      '--white': '#eceefa', // the palette's #989fce, lightened for text
+    },
+  },
+  {
+    id: 'sugarplum',
+    name: 'Sugarplum',
+    swatch: ['#412234', '#6d466b', '#b49fcc', '#ead7d7'],
+    vars: {
+      '--ink': '#26121d', // the palette's #412234, darkened for the background
+      '--space': '#412234', // plum panels
+      '--space-2': '#331a29',
+      '--cerulean': '#85577f', // the palette's #6d466b, lifted a little so borders show on the plum
+      '--sky': '#b49fcc', // lilac accents
+      '--signal': '#ff8070', // coral for overdue
+      '--white': '#ffffff',
+    },
+  },
+  {
+    id: 'tidepool',
+    name: 'Tidepool',
+    swatch: ['#0b2027', '#40798c', '#70a9a1', '#f6f1d1'],
+    vars: {
+      '--ink': '#0b2027',
+      '--space': '#16343f', // between the palette's #0b2027 and #40798c
+      '--space-2': '#102a33',
+      '--cerulean': '#40798c', // blue-teal borders / grid
+      '--sky': '#7fbab1', // the palette's #70a9a1 sea green, brightened a touch
+      '--signal': '#ff8a65', // starfish orange for overdue
+      '--white': '#f6f1d1', // sandy text
+    },
+  },
+  {
+    id: 'tiramisu',
+    name: 'Tiramisu',
+    swatch: ['#5a2a27', '#5c4742', '#8d5b4c', '#c4bbaf'],
+    vars: {
+      '--ink': '#1e1311', // espresso: the palette's browns, darkened for the background
+      '--space': '#3d2e2a', // the palette's #5c4742, darkened for the panels
+      '--space-2': '#3a1c1a', // the palette's #5a2a27, darkened
+      '--cerulean': '#8d5b4c', // cocoa borders / grid
+      '--sky': '#d3c3ac', // the palette's #c4bbaf cream, warmed a little
+      '--signal': '#ff7a5c', // burnt orange for overdue
+      '--white': '#f5f0e8',
+    },
+  },
+  {
+    id: 'vaporwave',
+    name: 'Vaporwave',
+    swatch: ['#462255', '#aa4465', '#ffa69e', '#93e1d8'],
+    vars: {
+      '--ink': '#25112e', // the palette's #462255, darkened for the background
+      '--space': '#462255', // deep-violet panels
+      '--space-2': '#361a42',
+      '--cerulean': '#aa4465', // raspberry borders / grid
+      '--sky': '#93e1d8', // aqua accents
+      '--signal': '#ffa69e', // salmon for overdue: the one warm light against the aqua
+      '--white': '#ddfff7', // mint text
+    },
+  },
+  {
+    id: 'wisteria',
+    name: 'Wisteria',
+    swatch: ['#192a51', '#967aa1', '#aaa1c8', '#d5c6e0'],
+    vars: {
+      '--ink': '#0e1830', // the palette's #192a51, darkened for the background
+      '--space': '#192a51', // midnight-blue panels
+      '--space-2': '#132141',
+      '--cerulean': '#967aa1', // mauve borders / grid
+      '--sky': '#d5c6e0', // pale-lilac accents
+      '--signal': '#ff8a7a', // coral for overdue
+      '--white': '#f5e6e8', // blush text
+    },
+  },
 ];
 
 export const DEFAULT_THEME = 'ocean';
