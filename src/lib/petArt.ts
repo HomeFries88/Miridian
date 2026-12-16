@@ -1487,7 +1487,7 @@ export const PETS: PetInfo[] = [
   { id: 'axolotl', name: 'Axolotl', sound: 'blub!', hint: 'Wiggles, smiles, blows bubbles', speed: 16, move: 'walk', awake: 'any' },
   { id: 'bird', name: 'Little Bird', sound: 'tweet!', hint: 'Flutters about, perches on friends', speed: 50, move: 'fly', awake: 'day', lands: true },
   { id: 'owl', name: 'Owl', sound: 'hoo hoo', hint: 'Sleeps by day, flies at night', speed: 34, move: 'fly', awake: 'night', lands: true },
-  { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Breathes fire; its wings whip up wind', speed: 36, move: 'fly', awake: 'any', lands: true },
+  { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Swoops down breathing fire; whips up wind', speed: 36, move: 'fly', awake: 'any', lands: true },
   { id: 'phoenix', name: 'Phoenix', sound: 'kreee!', hint: 'Trails embers; reborn from ash', speed: 40, move: 'fly', awake: 'any', lands: true },
   { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'Fox fire and disguises. Glows at night', speed: 40, move: 'walk', awake: 'night', climbs: true },
   { id: 'unicorn', name: 'Unicorn', sound: 'neigh~', hint: 'Leaves sparkles; its horn glows', speed: 42, move: 'walk', awake: 'day' },
@@ -1552,8 +1552,9 @@ const FLAMES = [
 export const FLAME_COUNT = FLAMES.length;
 export const FLAME_W = 7;
 export const FLAME_H = 8;
-export function flameSvg(i: number): string {
-  const pal: Record<string, string> = { d: '#2f7fe0', m: '#4fb8ff', l: '#a5e6ff', w: '#ffffff' };
+/** Blue fox fire, or (`fiery`) the ordinary kind the dragon leaves burning on the ground. */
+export function flameSvg(i: number, fiery = false): string {
+  const pal: Record<string, string> = fiery ? { d: '#d8402a', m: '#ff7a2b', l: '#ffc23d', w: '#fff3c4' } : { d: '#2f7fe0', m: '#4fb8ff', l: '#a5e6ff', w: '#ffffff' };
   let out = '';
   FLAMES[i % FLAMES.length].forEach((row, y) =>
     [...row].forEach((c, x) => {

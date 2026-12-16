@@ -960,7 +960,9 @@ html[data-scanlines='off'] .app::after { display: none; }
 @keyframes pet-bub { 0% { transform: translate(0, 0) scale(0.5); opacity: 0.9; } 50% { transform: translate(4px, -18px) scale(1); } 100% { transform: translate(-2px, -38px) scale(1.2); opacity: 0; } }
 /* the dragon: its fire, and the wind off its wings (in the theme's text color, so it shows on every theme) */
 .pet-breath { position: absolute; left: 0; top: 0; pointer-events: none; transform-origin: 0 50%; filter: drop-shadow(0 0 5px rgba(255, 122, 47, 0.75)); }
-.pet-breath svg, .pet-gust svg { display: block; width: 100%; height: 100%; }
+.pet-burn { position: absolute; bottom: 0; pointer-events: none; transform-origin: 50% 100%; filter: drop-shadow(0 0 4px rgba(255, 122, 47, 0.7)); animation: pet-burn 2s ease-out forwards; }
+@keyframes pet-burn { 0% { transform: scale(0.3, 0.2); } 12% { transform: scale(1.1, 1.25); } 25%, 60% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.7, 0.15); opacity: 0; } }
+.pet-breath svg, .pet-gust svg, .pet-burn svg { display: block; width: 100%; height: 100%; }
 .pet-gust, .pet-dust { position: absolute; pointer-events: none; opacity: 0; color: var(--white); animation: pet-gust 0.85s ease-out forwards; }
 .pet-dust { background: currentColor; animation-name: pet-dust; }
 @keyframes pet-gust { 0% { transform: translateX(0) scale(calc(var(--dir) * 0.4), 0.6); opacity: 0; } 20% { opacity: 0.9; } 65% { opacity: 0.7; } 100% { transform: translateX(var(--reach)) scale(var(--dir), 1); opacity: 0; } }

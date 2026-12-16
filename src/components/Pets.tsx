@@ -16,8 +16,8 @@ import type { AppState } from '../store';
  *    land on them; if a window scrolls away or a dialog opens, they hop back down;
  *  - the kitsune has powers: it conjures rings of blue fox fire, and slips into the shape of a
  *    random other creature for a few seconds (moving like it too) before turning back;
- *  - the dragon's chest glows and it breathes fire, and its wings whip up wind as it takes off
- *    and lands;
+ *  - the dragon's chest glows and it breathes fire: it climbs, dives, sprays the ground in a low
+ *    pass that leaves it burning, and pulls back up. Its wings whip up wind as it takes off and lands;
  *  - others have their own habits: the phoenix burns up and is reborn from its ashes, the ghost
  *    fades in and out and spooks whoever it meets, the unicorn's horn glows, the cerberus pup's
  *    heads bark in turn (or it splits into three wolves for a few seconds), the raccoon finds snacks, the panda munches bamboo and rolls, the
@@ -52,6 +52,7 @@ type Mode =
   | 'leap' // in the air, jumping up onto a window or back down
   | 'land' // a flier heading for the top of a window
   | 'cast' // showing off: fox fire, dragon fire, a glowing horn, bubbles, three barks, a boo
+  | 'swoop' // dragon: a low pass, spraying fire on the ground
   | 'munch' // raccoon, panda: sitting with a snack
   | 'roll' // panda: a slow roll
   | 'rebirth'; // phoenix: lands, burns to ash, and rises again
@@ -103,6 +104,8 @@ interface Pet {
   aloft: boolean;
   stood: number;
   breath: HTMLElement | null; // its fire, while it's breathing it
+  /** …and its swoop: where it starts and ends (x), its height at the start and top, and where it last set alight. */
+  swoop: { x0: number; x1: number; y0: number; top: number; burnt: number; pulledUp: boolean } | null;
   barks: number; // cerberus: how many heads have barked
   kids: { el: HTMLElement; x: number; dist: number; dir: 1 | -1; frame: string }[]; // the duck's ducklings
   hover: number; // disguised as a flier: how far off the ground it flutters
@@ -132,6 +135,28 @@ const RISE = 4;
 /** Dragon: how long its chest glows before the fire comes, and how long it breathes it (s). */
 const INHALE = 0.8;
 const FIRE = 1.8;
+/** Dragon, swooping (s): it climbs, dives, sprays the ground, and pulls up. LOW: how low the pass is (px). */
+const CLIMB = 0.9;
+const DIVE = 0.8;
+const SPRAY = 1.7;
+const PULL = 1;
+const SWOOP = CLIMB + DIVE + SPRAY + PULL;
+const LOW = 21;
+/** …and how steeply it aims its fire then (degrees), and how much further the fire reaches. */
+const AIM = 44;
+const STRETCH = 1.25;
+const smooth = (u: number) => {
+  const v = Math.min(Math.max(u, 0), 1);
+  return v * v * (3 - 2 * v);
+};
+/** How far along a swoop is, across (0–1), `t` seconds in. */
+function swoopAcross(t: number): number {
+  if (t < CLIMB) return 0.1 * (t / CLIMB) ** 2;
+  if (t < CLIMB + DIVE) return 0.1 + (0.24 * (t - CLIMB)) / DIVE;
+  if (t < CLIMB + DIVE + SPRAY) return 0.34 + (0.47 * (t - CLIMB - DIVE)) / SPRAY;
+  const u = Math.min((t - CLIMB - DIVE - SPRAY) / PULL, 1);
+  return 0.81 + 0.19 * (1.5 * u - 0.5 * u * u);
+}
 /** Panda: one turn of its roll (s). */
 const TURN = 1.4;
 /** When each creature next shows off its habit (ms). */
@@ -211,6 +236,26 @@ function gust(wrap: HTMLElement | null, x: number, y: number, strong: boolean) {
     for (let i = 0; i < (strong ? 3 : 2); i++) puff('pet-gust', dir, i * 7, rand(58, 84) + i * 10, i * 110, SCALE, gustSvg(i));
     for (let i = 0; i < (strong ? 6 : 4); i++) puff('pet-dust', dir, rand(0, 5), rand(30, 95), rand(0, 220), pick([2, 2, 4]), '');
   }
+}
+
+/** A patch of ground set alight at x: it flares up, burns a while, and dies down. */
+function burn(wrap: HTMLElement | null, x: number) {
+  if (!wrap) return;
+  const el = document.createElement('div');
+  const size = pick([2, 2.5, 3]);
+  el.className = 'pet-burn';
+  el.style.left = `${Math.round(x - (FLAME_W * size) / 2)}px`;
+  el.style.width = `${FLAME_W * size}px`;
+  el.style.height = `${FLAME_H * size}px`;
+  wrap.appendChild(el);
+  let i = Math.floor(rand(0, FLAME_COUNT));
+  const end = performance.now() + 2000; // (as long as its animation)
+  const next = () => {
+    if (performance.now() >= end || !el.isConnected) return el.remove();
+    el.innerHTML = flameSvg(i++, true);
+    setTimeout(next, 95);
+  };
+  next();
 }
 
 /** Pop-in scale for a pet arriving in a poof: hidden while the cloud swells, then springs up. */
@@ -309,6 +354,7 @@ export function Pets({ page }: { page: string }) {
         aloft: false,
         stood: 0,
         breath: null,
+        swoop: null,
         barks: 0,
         kids: [],
         hover: 0,
@@ -369,6 +415,7 @@ export function Pets({ page }: { page: string }) {
     p.split = null;
     p.breath?.remove();
     p.breath = null;
+    p.swoop = null;
   };
 
   // Switched windows → the pets vanish along with the old window (before it's even painted),
@@ -377,6 +424,7 @@ export function Pets({ page }: { page: string }) {
     if (lastPage.current === page) return;
     lastPage.current = page;
     const now = performance.now();
+    wrap.current?.querySelectorAll('.pet-burn').forEach((el) => el.remove());
     pets.current.forEach((p, i) => {
       if (p.hidden) return;
       p.hidden = true;
@@ -621,11 +669,23 @@ export function Pets({ page }: { page: string }) {
             start(p, 'cast', 2600);
             say(p, p.kind === 'unicorn' ? '✨' : 'blub blub', 1300);
           } else if (p.kind === 'dragon') {
-            start(p, 'cast', (INHALE + FIRE) * 1000);
-            // Faces whichever way there's room for the fire.
             const reach = BREATH_W * SCALE;
-            if (p.x + W + reach > bounds.right) p.dir = -1;
-            else if (p.x - reach < bounds.left) p.dir = 1;
+            // Swoops whichever way it has the most room; now and then it just breathes fire where it is.
+            const way = maxX - p.x > p.x - bounds.left ? 1 : -1;
+            const room = (way === 1 ? maxX - p.x : p.x - bounds.left) - reach * 0.7;
+            if (room > 240 && Math.random() < 0.8) {
+              const y0 = p.y;
+              p.ledge = null;
+              p.dir = way;
+              p.alt = rand(38, 58);
+              p.swoop = { x0: p.x, x1: p.x + way * Math.min(room, 620), y0, top: Math.max(y0 + 16, Math.min(window.innerHeight * 0.28, 190)), burnt: NaN, pulledUp: false };
+              start(p, 'swoop', SWOOP * 1000);
+            } else {
+              start(p, 'cast', (INHALE + FIRE) * 1000);
+              // Faces whichever way there's room for the fire.
+              if (p.x + W + reach > bounds.right) p.dir = -1;
+              else if (p.x - reach < bounds.left) p.dir = 1;
+            }
           } else if (p.kind === 'cerberus' && p.el && Math.random() < 0.6) {
             // A burst of flame, and it's three wolves.
             const at = now + SWAP;
@@ -699,6 +759,8 @@ export function Pets({ page }: { page: string }) {
               start(p, 'idle', rand(3000, 6000), q);
               if (q.mode === 'greet') start(q, 'idle', rand(3000, 6000), p);
             }
+          } else if (p.mode === 'swoop') {
+            start(p, 'walk', rand(3000, 6000)); // flies on
           } else if (sleepy && (p.mode === 'sleep' ? r < 0.65 : r < 0.45)) {
             start(p, 'sleep', rand(10_000, 24_000)); // past its bedtime (or not up yet): dozes a lot
           } else if (p.ledge && !fly) {
@@ -914,7 +976,23 @@ export function Pets({ page }: { page: string }) {
             p.mode === 'sleep' || p.mode === 'rebirth' || (info.lands && p.mode === 'idle') || (p.mode === 'cast' && !p.aloft && p.kind === 'dragon') || (p.ledge && p.mode === 'idle') || (p.mode === 'gather' && Math.abs(p.goal - p.x) < 24);
           const nearGoal = p.mode === 'land' && Math.abs(p.goal - p.x) < 30;
           const aim = landing || nearGoal ? floor : p.mode === 'happy' ? p.alt + 22 : p.mode === 'play' ? p.alt + 10 : Math.max(p.alt, p.mode === 'land' ? floor + 20 : 0);
-          p.y += (aim - p.y) * Math.min(dt * 2.5, 1);
+          if (p.mode === 'swoop' && p.swoop) {
+            // Up, then down in a dive, level and low over the ground, and back up into the air.
+            const sw = p.swoop;
+            const t = SWOOP - (p.until - now) / 1000;
+            const dive = (t - CLIMB) / DIVE;
+            const pull = (t - CLIMB - DIVE - SPRAY) / PULL;
+            p.x = sw.x0 + (sw.x1 - sw.x0) * swoopAcross(Math.max(t, 0));
+            p.y = pull > 0 ? LOW + (p.alt - LOW) * smooth(pull) : dive > 0 ? sw.top + (LOW - sw.top) * smooth(dive) : sw.y0 + (sw.top - sw.y0) * smooth(t / CLIMB);
+            // Nose up as it climbs, down in the dive.
+            if (pull > 0) rot = -20 * Math.sin(Math.PI * Math.min(pull, 1));
+            else if (dive > 0) rot = 26 * Math.sin(Math.PI * Math.min(dive, 1));
+            else rot = -14 * Math.sin(Math.PI * Math.max(t / CLIMB, 0));
+            if (pull > 0 && !sw.pulledUp) {
+              sw.pulledUp = true;
+              gust(wrap.current, p.x + W / 2, 0, true); // its wings beat hard, right over the ground
+            }
+          } else p.y += (aim - p.y) * Math.min(dt * 2.5, 1);
           if (p.mode === 'rebirth' && !p.ashAt && p.y - floor < 2) p.ashAt = now;
           // The dragon's great wings: a blast of wind as it pushes off, and another as it touches down.
           if (p.kind === 'dragon' && p.mode !== 'spawn') {
@@ -929,7 +1007,7 @@ export function Pets({ page }: { page: string }) {
               if (!still) gust(wrap.current, p.x + W / 2, floor, false);
             }
           }
-          if (p.y - floor > 3 && !still) bob = Math.sin((now + p.seed) / 260) * 3;
+          if (p.y - floor > 3 && !still && p.mode !== 'swoop') bob = Math.sin((now + p.seed) / 260) * 3;
           if (p.mode === 'happy' && !still) {
             // A loop-the-loop.
             const u = Math.min(Math.max((p.t - 0.2) / 0.9, 0), 1);
@@ -1021,8 +1099,10 @@ export function Pets({ page }: { page: string }) {
         const tailPeriod = happyFace ? 110 : p.mode === 'walk' ? 260 : 430;
         const tail = TAIL[Math.floor((now + p.seed) / tailPeriod) % 4];
         /** Dragon: how far into its fire breath it is (s; below 0 while it breathes in). By the clock, so slow frames don't cut it short. */
-        const blow = p.kind === 'dragon' && p.mode === 'cast' ? FIRE - (p.until - now) / 1000 : -1;
-        const breathing = blow >= 0 && blow < FIRE;
+        const swooping = p.mode === 'swoop' && !!p.swoop;
+        const blowFor = swooping ? SPRAY : FIRE;
+        const blow = swooping ? SPRAY + PULL - (p.until - now) / 1000 : p.kind === 'dragon' && p.mode === 'cast' ? FIRE - (p.until - now) / 1000 : -1;
+        const breathing = blow >= 0 && blow < blowFor;
         const eyes: Pose['eyes'] = happyFace && !(p.kind === 'dragon' && p.mode === 'cast') ? 'happy' : blinking ? 'blink' : 'open';
         const ear = !happyFace && now >= p.earAt;
         /** Its own extra touch right now (see Pose.fire). */
@@ -1039,7 +1119,7 @@ export function Pets({ page }: { page: string }) {
             case 'cerberus': // the right head blinks in its own time; asleep, it opens an eye now and then
               return p.mode === 'sleep' ? (now + p.seed) % 9000 < 3000 : (now + p.seed) % 3700 < 150;
             case 'dragon':
-              return p.mode === 'cast'; // its chest glows as the fire builds
+              return p.mode === 'cast' || (swooping && blow < blowFor); // its chest glows as the fire builds
             default:
               return false; // (snacks only come out while munching)
           }
@@ -1053,7 +1133,11 @@ export function Pets({ page }: { page: string }) {
           else if (p.mode === 'rebirth' && p.ashAt) pose = { pose: 'sit', tail, step: Math.floor(now / 140) % 4, mouth: true, fire };
           else if (perched) pose = p.napOnBreak ? { pose: 'sleep' } : { pose: 'sit', tail, eyes, ear, mouth: happyFace };
           else if ((p.mode === 'sleep' || p.mode === 'gather') && p.y - floor < 3) pose = { pose: 'sleep' };
-          else if (p.kind === 'dragon' && p.mode === 'cast')
+          else if (swooping) {
+            // Beats its wings to climb, holds them up in the dive, and glides low with slow beats.
+            const beat = blow < -DIVE || blow >= SPRAY ? Math.floor(now / 80) % 4 : blow < 0 ? 0 : [1, 1, 0, 1][Math.floor(now / 150) % 4];
+            pose = { pose: 'walk', step: beat, tail, eyes, mouth: breathing, fire };
+          } else if (p.kind === 'dragon' && p.mode === 'cast')
             pose = p.aloft
               ? { pose: 'walk', step: Math.floor((now + p.seed) / flap) % 4, tail, eyes, mouth: breathing, fire }
               : { pose: 'sit', tail, eyes, mouth: breathing, fire };
@@ -1143,9 +1227,25 @@ export function Pets({ page }: { page: string }) {
               p.breath.innerHTML = breathSvg(+n);
             }
             const [mx, my] = DRAGON_MOUTH[p.aloft ? 'fly' : 'sit'];
-            const len = Math.min(blow / 0.22, 1) * Math.min((FIRE - blow) / 0.25, 1);
+            const len = Math.min(blow / 0.22, 1) * Math.min((blowFor - blow) / 0.25, 1);
             const x = p.dir === 1 ? mx * SCALE : W - mx * SCALE;
-            p.breath.style.transform = `translate(${x}px, ${my * SCALE - (BREATH_H * SCALE) / 2}px) scaleX(${p.dir}) rotate(${p.aloft ? 14 : 4}deg) scale(${Math.max(len, 0.05).toFixed(2)}, ${(0.5 + 0.5 * len).toFixed(2)})`;
+            if (p.swoop && swooping && blow > 0.18) {
+              // Where the fire hits the ground, it catches.
+              const hit = p.x + x + p.dir * BREATH_W * SCALE * STRETCH * 0.9 * Math.cos((AIM * Math.PI) / 180);
+              const from = Number.isNaN(p.swoop.burnt) ? hit - p.dir * 17 : p.swoop.burnt;
+              const n = Math.floor(Math.abs(hit - from) / 17); // (more than one if a frame was slow, so there are no gaps)
+              if (n > 0) {
+                for (let i = 1; i <= n; i++) burn(wrap.current, from + p.dir * 17 * i);
+                p.swoop.burnt = from + p.dir * 17 * n;
+                // Anyone standing there hops out of the way.
+                for (const q of others)
+                  if (q.info.move !== 'fly' && !q.ledge && (q.mode === 'idle' || q.mode === 'walk') && Math.abs(q.x + W / 2 - hit) < W * 0.6) {
+                    start(q, 'play', 1000);
+                    say(q, pick(['hot hot!', 'eep!', 'whoa!']), 1100);
+                  }
+              }
+            }
+            p.breath.style.transform = `translate(${x}px, ${my * SCALE - (BREATH_H * SCALE) / 2}px) scaleX(${p.dir}) rotate(${swooping ? AIM : p.aloft ? 14 : 4}deg) scale(${Math.max(len * (swooping ? STRETCH : 1), 0.05).toFixed(2)}, ${(0.5 + 0.5 * len).toFixed(2)})`;
           }
         }
 
@@ -1258,8 +1358,8 @@ export function Pets({ page }: { page: string }) {
                 say(p, 'zz… 5 more min', 1600);
                 return;
               }
-              if (p.mode === 'perch' || p.mode === 'leap' || p.mode === 'rebirth') {
-                say(p, sound); // stays put on its friend's head
+              if (p.mode === 'perch' || p.mode === 'leap' || p.mode === 'rebirth' || p.mode === 'swoop') {
+                say(p, sound); // carries on with what it's doing
                 float(p, 'pet-heart', '♥');
                 return;
               }
