@@ -29,8 +29,8 @@ export type PetKind =
 
 export interface Pose {
   /** run: flat out (see GAITS). slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from.
-   *  glide: the dragon, swooping. stand: the red panda, up on its hind legs with its arms in the air. */
-  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide' | 'stand';
+   *  glide: the dragon, swooping. stand: the red panda, up on its hind legs with its arms in the air. reach, tuck: the fox, front paws stretched out to tag something, and curled up mid-flip. */
+  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide' | 'stand' | 'reach' | 'tuck';
   /** Run: which of the 6 frames of the stride. Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
   step?: number;
   /** Tail position, 0–2. */
@@ -610,6 +610,27 @@ function fox(s: Pose): Pix {
     g.legs('near');
     p.ell(g.sh[0] + 2, g.sh[1] - 1.4, 2.4, 2.4, o); // neck held low
     foxHead(p, 19 + g.head[0], 7 + g.head[1], { ...s, mouth: false }, pal);
+    return p.outline(k);
+  }
+  if (s.pose === 'reach') {
+    // In the air, body upright, both front paws stretched out ahead; back legs and tail trailing.
+    p.ell(5.4, 18.4, 4.2, 2.4, o).ell(2, 19.6, 1.8, 1.8, w);
+    p.thick([[12, 18], [13, 20], [12, 21]], far).px(12, 22, D).px(13, 22, D); // far back leg
+    p.rect(17, 13, 9, 2, far).rect(26, 13, 2, 2, D); // far front leg
+    p.ell(11, 16.6, 3.8, 3.4, o); // haunch
+    p.ell(13.6, 13.8, 3.6, 3.6, o).ell(16, 11.6, 3.2, 3.8, o); // body, up to the chest
+    p.ell(18, 12.6, 1.6, 2.4, w); // white chest
+    p.thick([[10, 18], [9, 20], [8, 21]], o).rect(7, 21, 2, 2, D); // near back leg
+    p.rect(16, 11, 11, 2, o).rect(27, 11, 2, 2, D); // near front leg
+    foxHead(p, 12, 1, s, pal);
+    return p.outline(k);
+  }
+  if (s.pose === 'tuck') {
+    // Curled into a ball: nose down, paws in, tail wrapped round underneath.
+    p.ell(14.6, 14, 6.6, 5.8, o);
+    p.ell(11, 19, 5, 2.2, o).ell(16.4, 20, 2, 1.6, w); // tail
+    p.rect(18, 17, 3, 2, D).rect(16, 18, 2, 1, D); // paws
+    foxHead(p, 12, 7, s, pal);
     return p.outline(k);
   }
   const cy = [11, 12.4, 9.6][tail];

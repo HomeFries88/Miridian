@@ -200,43 +200,63 @@ const drop = (c: DotStage, ref: DotRef, t: number, time: number, x: number, y: n
 
 type DotAct = (c: DotStage) => Frame | null;
 export const DOT_ACTS: Partial<Record<PetKind, DotAct>> = {
-  /** New: leaps right up the chart and pounces on it. */
+  /** New: leaps up the chart, tags it with its front paws, and backflips off it. */
   fox(c) {
     const { p, t, mem: m, dots: [dot] } = c;
     const on = find(dot.id) ?? dot.from;
     if (once(c, 'go', true)) c.say('!', 900);
     if (!m.there) {
       m.side ??= on.x > (c.lo + c.hi + W) / 2 ? 1 : -1; // comes at it from the middle
-      const f = t < 0.35 ? ({ pose: { pose: 'sit', tail: wag(c), eyes: 'open', ear: true } } as Frame) : dash(c, on.x - W / 2 - m.side * 84);
+      const f = t < 0.35 ? ({ pose: { pose: 'sit', tail: wag(c), eyes: 'open', ear: true } } as Frame) : dash(c, on.x - W / 2 - m.side * 96);
       if (f) return f;
       m.there = t;
       m.x = p.x;
     }
     p.dir = m.side as 1 | -1;
+    // Where it is when its front paws (pixel 29, 12 of that pose) are touching the near side of the dot.
+    const x = m.side === 1 ? on.x - on.r - 58 : on.x + on.r + 58 - W;
+    const y = Math.max(on.y - H + 24, 0);
     const u = t - m.there;
-    const CROUCH = 0.45;
-    const high = Math.max(on.y - 16, 0);
-    const UP = air(high);
+    const CROUCH = 0.42;
+    const UP = air(y);
     if (u < CROUCH) return { pose: { pose: 'walk', step: Math.floor(t * 14) % 2 ? 1 : 3, tail: wag(c, 60), eyes: 'open' }, sy: 0.8, sx: 1.08 };
     if (u < CROUCH + UP) {
-      // Over the top, and down on it nose first.
       const v = (u - CROUCH) / UP;
-      p.x = lerp(m.x, on.x - W / 2 - m.side * 14, v);
-      p.y = high * Math.sin((v * Math.PI) / 2) + arc(v) * 46;
-      return { pose: { pose: 'jump', tail: 0, eyes: 'open' }, rot: -38 + 100 * ease(v), origin: '55% 60%' };
+      p.x = lerp(m.x, x, v);
+      p.y = y * Math.sin((v * Math.PI) / 2);
+      // Springs up nose first, then straightens and reaches for it.
+      return v < 0.55 ? { pose: { pose: 'jump', tail: 0, eyes: 'open' }, rot: -48, origin: '50% 60%' } : { pose: { pose: 'reach', eyes: 'open' }, rot: -14 * (1 - ease((v - 0.55) / 0.45)), origin: '50% 60%' };
     }
     const hit = u - CROUCH - UP;
-    if (once(c, 'hit', true)) ring(c, on.x, on.y), c.say('got it!', 1500), (m.x = p.x), (m.y = p.y);
-    boing(c, dot.id, hit);
-    const DOWN = air(m.y);
-    if (hit < DOWN) {
-      const v = hit / DOWN;
-      p.x = clamp(m.x + m.side * 60 * v, c.lo, c.hi);
-      p.y = m.y * (1 - v * v) + arc(v) * 30;
-      return { pose: { pose: 'jump', tail: 1, eyes: 'happy', mouth: true }, rot: 62 * (1 - ease(v * 2)) };
+    if (once(c, 'hit', true)) ring(c, on.x, on.y), c.say('tag!', 1300);
+    // Squashed against its paws, then springs back as it pushes off.
+    const PUSH = 0.2;
+    const s = hit < PUSH ? 0.35 * ease(hit / 0.08) : hit > 1.2 ? 0 : -0.45 * Math.exp(-5 * (hit - PUSH)) * Math.cos(20 * (hit - PUSH));
+    nudge(dot.id, 1 - s, 1 + s * 0.6);
+    if (hit < PUSH) {
+      p.x = x + m.side * 5 * arc(hit / PUSH); // leans in
+      p.y = y;
+      return { pose: { pose: 'reach', eyes: 'open' }, sx: 1 - 0.1 * arc(hit / PUSH), sy: 1 + 0.06 * arc(hit / PUSH), origin: '50% 60%' };
+    }
+    const DOWN = air(y) + 0.45;
+    const v = (hit - PUSH) / DOWN;
+    if (v < 1) {
+      // Up and over backwards, then down to the ground on its feet.
+      p.x = x - m.side * 110 * v;
+      p.y = y * (1 - v * v) + arc(v) * 110;
+      const spin = ease(v / 0.82);
+      const rot = -360 * spin;
+      const origin = '48% 58%';
+      if (spin < 0.2) return { pose: { pose: 'reach', eyes: 'happy' }, rot, origin };
+      if (spin < 0.8) return { pose: { pose: 'tuck', eyes: 'blink' }, rot, origin };
+      return { pose: { pose: 'jump', tail: 1, eyes: 'happy', mouth: true }, rot: spin < 1 ? rot : 0, origin };
     }
     p.y = 0;
-    return hit > Math.max(DOWN + 1.3, 1.1) ? null : { pose: { pose: 'sit', tail: wag(c, 80), eyes: 'happy', mouth: true }, sy: hit < DOWN + 0.12 ? 0.82 : 1 };
+    const down = hit - PUSH - DOWN;
+    if (once(c, 'land', true)) c.kick(p.x + W / 2, 2, '');
+    if (down < 0.16) return { pose: { pose: 'walk', step: 1, tail: 2, eyes: 'blink' }, sx: 1.12, sy: 0.74 };
+    if (once(c, 'proud', true)) c.say('got it!', 1400), c.float('pet-spark', '✦');
+    return down > 1.5 ? null : { pose: { pose: 'sit', tail: wag(c, 80), eyes: 'happy', mouth: true } };
   },
 
   /** Brought in: digs them out of its box and tosses each one up to its place. */
