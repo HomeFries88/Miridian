@@ -544,6 +544,8 @@ function perchSpot(host: Pet): { x: number; y: number } {
 
 /** How far outside its drawing (px) a pet can still be clicked: with a mouse, and with a finger. */
 const REACH = { mouse: 18, touch: 26 };
+/** How much taller than the rest the wendigo stands. */
+const UPRIGHT = 1.6;
 /** Things drawn over the pets. */
 const ABOVE = '[aria-modal="true"], .scrim, .tour, .toast';
 /** Can this be clicked (or typed in) itself? */
@@ -800,9 +802,10 @@ export function Pets({ page }: { page: string }) {
       for (const p of pets.current) {
         if (p.hidden) continue;
         const size = (p.as ?? p.kind) === 'cerberus' ? FUSED : 1;
+        const tall = H * ((p.as ?? p.kind) === 'wendigo' && p.mode !== 'sleep' ? UPRIGHT : size);
         const dx = e.clientX - (p.x + W / 2);
-        const dy = up - (p.base + p.y + p.hover + (H * size) / 2);
-        if (Math.abs(dx) > (W * size) / 2 + reach || Math.abs(dy) > (H * size) / 2 + reach) continue;
+        const dy = up - (p.base + p.y + p.hover + tall / 2);
+        if (Math.abs(dx) > (W * size) / 2 + reach || Math.abs(dy) > tall / 2 + reach) continue;
         const d = Math.hypot(dx, dy);
         if (d < least) (least = d), (best = p);
       }
@@ -2179,6 +2182,7 @@ export function Pets({ page }: { page: string }) {
           p.el.classList.toggle('cinder', look === 'cerberus');
           p.el.classList.toggle('big', look === 'cerberus' && !three);
           p.el.classList.toggle('antlers', look === 'wendigo' && pose.pose !== 'sleep');
+          p.el.classList.toggle('upright', look === 'wendigo' && (pose.pose === 'walk' || pose.pose === 'jump'));
           p.el.classList.toggle('static', look === 'raiju' && !!pose.fire);
           p.el.classList.toggle('blaze', (p.mode === 'rebirth' && !!p.ashAt && p.burst === 0) || !!p.act?.mem.blaze);
         }
@@ -2192,7 +2196,7 @@ export function Pets({ page }: { page: string }) {
           if (look === 'axolotl' && (p.mode === 'cast' ? every(5) : every(0.12))) float(p, 'pet-bub', '○');
           if (look === 'bakunawa' && moving && every(0.7)) float(p, 'pet-bub', '○');
           if (look === 'raiju' && pose.pose !== 'sleep' && (pose.fire ? every(6) : moving && every(0.6))) float(p, 'pet-spark', '▪', pick(['#ffe14d', '#fffbe0']));
-          if (look === 'wendigo' && every(moving ? 0.9 : 0.25)) snowflake(wrap.current, p.x + rand(0, W), p.base + rand(40, 62), p.base);
+          if (look === 'wendigo' && every(moving ? 0.9 : 0.25)) snowflake(wrap.current, p.x + rand(0, W), p.base + rand(50, 95), p.base);
         }
         // The ghost fades in and out.
         if (p.sprite) p.sprite.style.opacity = look === 'ghost' && !still && p.mode !== 'cast' && !shot ? (0.62 + 0.33 * Math.sin((now + p.seed) / 1900)).toFixed(2) : '';

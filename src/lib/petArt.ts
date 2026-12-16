@@ -2350,7 +2350,7 @@ const bend = (a: [number, number], b: [number, number], c: [number, number], u: 
   (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * b[1] + u * u * c[1],
 ];
 /** These take a step in eight drawings instead of four, so they flow: how many screen px each one covers. */
-const FLOWS: Partial<Record<PetKind, number>> = { bakunawa: 4, xiuhcoatl: 3.6, wendigo: 4.4 };
+const FLOWS: Partial<Record<PetKind, number>> = { bakunawa: 4, xiuhcoatl: 3.6, wendigo: 5.4 };
 /** Which step of its walk it's on after `dist` px, and how much it bobs (those that flow don't). */
 export function walkStep(kind: PetKind, dist: number): { step: number; bob: boolean } {
   const px = FLOWS[kind];
@@ -2668,19 +2668,17 @@ function xiuhcoatl(s: Pose): Pix {
   return p;
 }
 
-/** A deer's skull: h bone, w where the light falls, s in shadow, k the hollows of its eye and nose, t teeth. */
+/** A deer's skull, worn like a mask over the top of its head and drawn out to a point: h bone, w where the light falls, s in shadow, k the hollows of its eye and nose, t teeth. */
 const WENDIGO_SKULL = [
-  '..hwwwh........',
-  '.hwwwwwwh......',
-  'hhhhwwwwwhh....',
-  'hhkkkhwwwwwhh..',
-  'shkkkkhwwwwwwhh',
-  'shkkkkshhhhhhkk',
-  '.sskkssshhhhhkk',
-  '..sssss.shhhhh.',
-  '....s..t.t.t...',
+  '..hwwwh..........',
+  '.hwwwwwwhh.......',
+  'hhwwwwwwwwhh.....',
+  'hhkkkhwwwwwwhh...',
+  'shkkkkhwwwwwwwhh.',
+  'shkkkkshhhhkkhhhh',
+  '.sskkssshhhhhh...',
+  '...s..t.t.t......',
 ];
-const WENDIGO_JAW = ['ss.........', '.shhh......', '..sshhhhhh.'];
 /** The near antler, swept up and back, growing from its bottom right corner (the far one's its mirror image). */
 const ANTLER = [
   '.....i....',
@@ -2701,7 +2699,7 @@ const ANTLER = [
 function wendigo(s: Pose): Pix {
   const o = '#262432', d = '#191722', hi = '#4a475f', v = '#2c2a3a', rim = '#646887', claw = '#b9b19c', frost = '#cfeefa', glow = '#8ce9ff';
   const bone = { h: '#e6ddc6', w: '#faf5e6', s: '#b3a88d', k: '#14121b', t: '#f3ecd8' };
-  const p = new Pix(5, 6, 18);
+  const p = new Pix(6, 6, 30);
   const st = s.step ?? 0;
   const lights = [] as [XY, string][]; // (drawn after the outline)
   /** Locks of its shaggy mane, standing out from its back: [x, y, which way, how long]. Frost on the ends. */
@@ -2720,10 +2718,12 @@ function wendigo(s: Pose): Pix {
   };
   const head = (x: number, y: number) => {
     const open = s.fire ? 2 : s.mouth ? 1 : 0;
-    // Black fur round the back of the skull, so the bone stands out.
-    p.ell(x + 1, y + 5, 3.6, 5, d);
-    p.stamp(x + 3, y + 7 + open, WENDIGO_JAW, bone);
-    if (open) p.rect(x + 7, y + 8, 5, open, '#14121b');
+    // Everything the skull doesn't cover is black: the back of its head, an ear, and the whole lower jaw.
+    p.ell(x + 1, y + 5, 3.8, 5, d);
+    p.poly([[x + 1, y + 1.4], [x - 5, y + 1.6], [x - 1, y + 5]], o);
+    p.poly([[x + 1, y + 5], [x + 13.4, y + 7 + open], [x + 12.4, y + 9 + open], [x + 7, y + 10.4 + open], [x + 2, y + 11.4]], d);
+    if (open) p.rect(x + 5, y + 7, 8, open, '#4a1f2b');
+    ragged(x + 3, y + 10 + open, 5, d);
     p.stamp(x, y, WENDIGO_SKULL, bone);
     const up = y - (s.ear ? 1 : 0);
     antler(x + 5, up, -1, '#7d6c50', '#9a8764'); // the far one
@@ -2731,6 +2731,25 @@ function wendigo(s: Pose): Pix {
     if (s.eyes === 'blink') lights.push([[x + 2, y + 5], '#4d93b5'], [[x + 3, y + 5], '#4d93b5'], [[x + 4, y + 5], '#4d93b5']);
     else if (s.eyes === 'happy') lights.push([[x + 2, y + 5], glow], [[x + 3, y + 4], glow], [[x + 4, y + 4], glow], [[x + 5, y + 5], glow]);
     else lights.push([[x + 3, y + 4], '#ffffff'], [[x + 4, y + 4], glow], [[x + 3, y + 5], glow], [[x + 4, y + 5], glow]);
+  };
+  /** A long thin limb through these joints. */
+  const rod = (pts: [number, number][], c: string) => {
+    for (let i = 1; i < pts.length; i++) {
+      const [[ax, ay], [bx, by]] = [pts[i - 1], pts[i]];
+      const n = Math.max(Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay))), 1);
+      for (let j = 0; j <= n; j++) p.rect(Math.round(mixTo(ax, bx, j / n)), Math.round(mixTo(ay, by, j / n)), 2, 2, c);
+    }
+  };
+  /** A deer's hind leg: the knee forward, the hock back, down to a hoof. */
+  const leg = ([hx, hy]: [number, number], [fx, fy]: [number, number], c: string) => {
+    rod([[hx, hy], [mixTo(hx, fx, 0.4) + 2.4, mixTo(hy, fy, 0.4)], [mixTo(hx, fx, 0.72) - 2, mixTo(hy, fy, 0.72)], [fx, fy - 2]], c);
+    p.rect(Math.round(fx), Math.round(fy), 3, 1, claw);
+  };
+  /** An arm, the elbow back, with long bony fingers. */
+  const arm = ([x, y]: [number, number], [hx, hy]: [number, number], c: string, bend = 2.4) => {
+    rod([[x, y], [mixTo(x, hx, 0.48) - bend, mixTo(y, hy, 0.48)], [hx, hy]], c);
+    const [fx, fy] = [Math.round(hx), Math.round(hy) + 2];
+    p.rect(fx - 1, fy, 1, 2, claw).rect(fx + 1, fy, 1, 3, claw).rect(fx + 3, fy - 1, 1, 2, claw);
   };
   const heart = (x: number, y: number) => {
     p.ell(x + 1, y + 1, 2, 2, '#2f6683');
@@ -2758,25 +2777,26 @@ function wendigo(s: Pose): Pix {
     return done();
   }
   if (s.pose === 'sit') {
-    // Hunkered down, knees up, long arms round them.
+    // Crouched, as if it's stalking something: knees up by its chest, long arms down to the ground.
     const breath = s.tail === 1 ? 0.4 : 0;
-    mane([[8, 15, -2.9, 4], [8, 12, -2.8, 5], [8.4, 9, -2.65, 5.6], [9.6, 6, -2.45, 5.8], [12, 4, -2.2, 5]]);
-    p.ell(11.4, 9, 5, 5.4, o);
-    p.ell(11.6, 18, 4.4, 4.4, d); // haunches
-    for (let t = 0; t <= 1; t += 0.1) p.ell(mixTo(11.4, 14, t), mixTo(16, 7.4, t), mixTo(3.4, 4.4 + breath, t), 3.4, o);
-    ragged(8, 18, 7, d);
-    heart(15, 12);
-    limb(p, 12, 19, 18, 22, 9, 1, v, claw); // far knee
-    limb(p, 12, 19, 16, 22, 11, 1, d, claw);
-    limb(p, 10, 9, 19, 18, 13, -1, v, claw);
-    limb(p, 10, 9, 20, 17, 13, -1, hi, claw);
-    ragged(9, 9, 4, hi);
-    head(13, -1);
+    rod([[9, 17], [19, 13], [18, 20]], v); // far leg
+    p.rect(18, 22, 3, 1, claw);
+    arm([15, 2], [25, 19], v, -2.6);
+    mane([[6.6, 12, -2.9, 3.6], [7.2, 7.6, -2.8, 4.6], [8.4, 3.4, -2.6, 5.2], [10.4, 0, -2.35, 5]]);
+    for (let t = 0; t <= 1; t += 0.05) p.ell(mixTo(8, 13, t), mixTo(18.6, 0.6, t), mixTo(3, 3.8 + breath, t) - Math.sin(t * Math.PI) * 1.2, 2.6, o);
+    p.ell(16, 0, 3, 3.4, o); // neck
+    heart(13, 4);
+    rod([[8, 18], [17, 10], [13, 20]], hi);
+    p.rect(13, 22, 3, 1, claw);
+    ragged(4, 19, 5, d);
+    arm([10, 1], [18, 10], hi, 4.4); // (resting on its knee)
+    ragged(8, 1, 4, hi);
+    head(14, -8);
     return done();
   }
   if (s.pose === 'run') {
     // Down on all fours, loping over the snow on those long arms.
-    const g = running(p, s, SUPPLE, { hip: [8.6, 13], sh: [18, 10.6], r: [2.5, 2.3, 3.8], legs: [10, 12.5], reach: 1.05, flex: 1, rock: 1.1, coat: o, near: hi, far: v, paw: claw, farPaw: '#837c6c' });
+    const g = running(p, s, SUPPLE, { hip: [6.6, 10.4], sh: [17.6, 6.6], r: [2.2, 1.8, 3.4], legs: [13, 17], reach: 1.2, flex: 1, rock: 1.1, coat: o, near: hi, far: v, paw: claw, farPaw: '#837c6c' });
     g.legs('far');
     const [bx, by] = g.back(0.8);
     mane([[bx - 9, by, -2.6, 4], [bx - 5, by - 0.5, -2.5, 5], [bx - 1, by - 1.5, -2.4, 6.4]]);
@@ -2786,29 +2806,29 @@ function wendigo(s: Pose): Pix {
       ragged(Math.round(x - 1), Math.round(y + 2), 3, hi);
     }
     g.legs('near');
-    head(Math.round(18 + g.head[0]), Math.round(3.6 + g.head[1]));
+    p.ell(g.sh[0] + 2.4, g.sh[1] - 1.4, 3, 3, o); // neck
+    head(Math.round(17.6 + g.head[0]), Math.round(-2 + g.head[1]));
     return done();
   }
   // On its hind legs, stooped, its long arms swinging.
   const leap = s.pose === 'jump';
   const ph = (st / 8) * Math.PI * 2;
-  const dip = leap ? 0 : Math.abs(Math.cos(ph)) * 1.1; // lower as its stride opens
-  const hip: [number, number] = [11, 12.4 + dip];
-  const sh: [number, number] = [13.6, 4.8 + dip];
-  const foot = (a: number): [number, number] => (leap ? (a ? [7, 20] : [13, 22]) : [10.6 + Math.cos(ph + a) * 4.4, GROUND - Math.max(-Math.sin(ph + a), 0) * 2.6]);
-  const hand = (a: number): [number, number] => (leap ? (a ? [23, 10] : [21, 13]) : [sh[0] + 2.4 - Math.cos(ph + a) * 3.8, 18 + dip * 0.6 - Math.abs(Math.cos(ph + a))]);
-  limb(p, sh[0] + 2, sh[1] + 1, ...hand(Math.PI), 14, -1, v, claw);
-  limb(p, hip[0], hip[1], ...foot(Math.PI), 10.4, 1, v, claw);
-  mane([[hip[0] - 1, hip[1] - 1.5, -2.8, 3.6], [sh[0] - 3.4, sh[1] + 5, -2.9, 4.6], [sh[0] - 3.6, sh[1] + 2.4, -2.75, 5.4], [sh[0] - 3, sh[1], -2.5, 5.8], [sh[0] - 1, sh[1] - 1.8, -2.2, 5]]);
-  p.ell(sh[0] - 1.4, sh[1] + 1.6, 4.8, 4.6, o);
-  for (let t = 0; t <= 1; t += 0.08) p.ell(mixTo(hip[0] + 0.6, sh[0], t), mixTo(hip[1], sh[1], t), mixTo(2.2, 4.2, t ** 0.8), mixTo(2, 3.4, t), o);
-  limb(p, hip[0] - 0.6, hip[1], ...foot(0), 10.4, 1, d, claw);
-  ragged(Math.round(hip[0] - 2), Math.round(hip[1] + 1), 5, o);
-  heart(Math.round(sh[0] + 1), Math.round(sh[1] + 5));
-  const near = hand(0);
-  limb(p, sh[0] - 2.4, sh[1] + 0.8, ...near, 14.6, -1, hi, claw);
-  ragged(Math.round(sh[0] - 4), Math.round(sh[1] + 1), 4, hi);
-  head(Math.round(sh[0] - 0.6), Math.round(sh[1] - 7.6));
+  const dip = leap ? 0 : Math.abs(Math.cos(ph)) * 1.2; // lower as its stride opens
+  const hip: [number, number] = [10, 7.4 + dip];
+  const sh: [number, number] = [13.4, -5.4 + dip];
+  const foot = (a: number): [number, number] => (leap ? (a ? [6, 19] : [12, 22]) : [9.6 + Math.cos(ph + a) * 5.4, GROUND - Math.max(-Math.sin(ph + a), 0) * 3]);
+  const hand = (a: number): [number, number] => (leap ? (a ? [23, 1] : [21, 5]) : [sh[0] + 2.6 - Math.cos(ph + a) * 4.4, 11.6 + dip * 0.6 - Math.abs(Math.cos(ph + a)) * 1.2]);
+  arm([sh[0] + 1.4, sh[1]], hand(Math.PI), v);
+  leg(hip, foot(Math.PI), v);
+  mane([[sh[0] - 2.6, sh[1] + 7.4, -2.95, 3.6], [sh[0] - 3, sh[1] + 4.4, -2.85, 4.6], [sh[0] - 3, sh[1] + 1.6, -2.65, 5.2], [sh[0] - 1.8, sh[1] - 1, -2.35, 5]]);
+  for (let t = 0; t <= 1; t += 0.05) p.ell(mixTo(hip[0] + 1, sh[0], t), mixTo(hip[1], sh[1], t), mixTo(1.8, 3.8, t ** 1.5), mixTo(1.6, 3, t), o);
+  p.ell(sh[0] + 2.8, sh[1] - 1.4, 3, 3.4, o); // neck
+  leg([hip[0] - 0.6, hip[1]], foot(0), d);
+  ragged(Math.round(hip[0] - 1), Math.round(hip[1] + 1), 4, o);
+  heart(Math.round(sh[0] + 1), Math.round(sh[1] + 4));
+  arm([sh[0] - 2.6, sh[1]], hand(0), hi);
+  ragged(Math.round(sh[0] - 4), Math.round(sh[1]), 4, hi);
+  head(Math.round(sh[0]), Math.round(sh[1] - 9));
   return done();
 }
 

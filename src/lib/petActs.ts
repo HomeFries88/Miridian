@@ -671,7 +671,7 @@ export const ACTS: Partial<Record<PetKind, Act>> = {
     }
     const blow = t > BLOW && t < SET;
     if (blow) {
-      const [mx, my] = at(p, 31, 9);
+      const [mx, my] = at(p, 33, 0);
       if (Math.random() < c.dt * 22) c.kick(mx + p.dir * 8, my, '#a9dcf0');
       if (Math.random() < c.dt * 22) c.kick(x - p.dir * 8, 10 + Math.random() * 18, '#ffffff');
       if (once(c, 'hoo', true)) c.say('hoooo…', 1200);
@@ -808,10 +808,10 @@ export const HABITS: Partial<Record<PetKind, (c: Stage) => Frame | null>> = {
     p.y = 0;
     if (once(c, 'go', true)) c.say('hoooo…', 1700);
     const blow = t > 0.5 && t < 2.1;
-    if (blow && Math.random() < c.dt * 16) c.kick(...at(p, 31, 9), '#a9dcf0');
+    if (blow && Math.random() < c.dt * 16) c.kick(...at(p, 33, 0), '#a9dcf0');
     if (once(c, 'snow', t > 1)) (m.on = 1), c.notice('snow');
     if (t > END - 1) m.on = 0;
-    if (m.on && Math.random() < c.dt * 11) c.flake(p.x + W / 2 + (Math.random() - 0.5) * 250, p.base + 90 + Math.random() * 40);
+    if (m.on && Math.random() < c.dt * 11) c.flake(p.x + W / 2 + (Math.random() - 0.5) * 250, p.base + 105 + Math.random() * 35);
     if (once(c, 'hm', t > 3)) c.say('…quiet.', 1500);
     return t > END ? null : { pose: { pose: 'sit', tail: wag(c, 420), eyes: t > 2.1 && t % 2.4 < 1.5 ? 'happy' : 'open', fire: blow }, rot: blow ? -5 : 0, origin: '50% 92%' };
   },
