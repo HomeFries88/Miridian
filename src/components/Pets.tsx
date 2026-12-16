@@ -2177,7 +2177,8 @@ export function Pets({ page }: { page: string }) {
         if (p.el) {
           p.el.classList.toggle('glow', glowing || !!p.fireAt);
           p.el.classList.toggle('cinder', look === 'cerberus');
-          p.el.classList.toggle('big', (look === 'cerberus' && !three) || look === 'wendigo');
+          p.el.classList.toggle('big', look === 'cerberus' && !three);
+          p.el.classList.toggle('antlers', look === 'wendigo' && pose.pose !== 'sleep');
           p.el.classList.toggle('static', look === 'raiju' && !!pose.fire);
           p.el.classList.toggle('blaze', (p.mode === 'rebirth' && !!p.ashAt && p.burst === 0) || !!p.act?.mem.blaze);
         }

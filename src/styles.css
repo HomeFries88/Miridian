@@ -971,7 +971,8 @@ html.pet-near { cursor: pointer; }
   opacity: 0; transition: opacity 0.2s; pointer-events: none; z-index: 2;
 }
 .pet-bubble.on { opacity: 1; }
-.pet.big .pet-bubble { bottom: calc(100% + 10px); } /* the cerberus pup and the wendigo stand taller */
+.pet.big .pet-bubble { bottom: calc(100% + 10px); } /* the cerberus pup stands taller */
+.pet.antlers .pet-bubble { bottom: calc(100% + 32px); } /* clear of the wendigo's */
 .pet-heart, .pet-spark { position: absolute; bottom: 60%; font-size: 14px; color: #ff6b8a; pointer-events: none; opacity: 0; animation: pet-heart 1.1s ease-out forwards; }
 .pet-spark { color: #ffd166; font-size: 12px; animation-name: pet-spark; }
 @keyframes pet-heart { 0% { transform: translateY(0) scale(0.6); opacity: 1; } 30% { transform: translateY(-10px) scale(1.15); opacity: 1; } 100% { transform: translateY(-34px) scale(1); opacity: 0; } }
@@ -1044,4 +1045,4 @@ html[data-mode='light'] .pet-flake { background: #8ec9e6; }
 .pet-poof svg { display: block; width: 100%; height: 100%; }
 .choice-pic.pet-pic { justify-content: center; padding: 3px; }
 .choice-pic.pet-pic svg { width: auto; }
-.choice-pic.pet-pic.tall svg { height: 82%; align-self: flex-end; }
+.choice-pic.pet-pic.tall svg { height: 62%; align-self: flex-end; }
