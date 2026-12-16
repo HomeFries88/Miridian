@@ -438,7 +438,7 @@ export function MatrixChart({
                     d={diamond(n.x, n.y, r * 1.2)}
                     style={{ fill: n.a.completed ? 'transparent' : 'var(--sky)' }}
                     fillOpacity={n.a.completed ? undefined : Math.min(Math.max(n.s.P / 10, 0), 1)}
-                    stroke={n.a.completed ? 'var(--sky)' : n.s.overdue ? '#fff' : 'var(--sky)'}
+                    stroke={n.a.completed ? 'var(--sky)' : n.s.overdue ? 'var(--white)' : 'var(--sky)'}
                     strokeWidth={2}
                     filter={(n.s.P >= 8 || isHot) && !n.a.completed ? 'url(#glow)' : undefined}
                     className="dot"
@@ -450,7 +450,7 @@ export function MatrixChart({
                     r={r}
                     style={{ fill: n.a.completed ? 'transparent' : 'var(--sky)' }}
                     fillOpacity={n.a.completed ? undefined : Math.min(Math.max(n.s.P / 10, 0), 1)}
-                    stroke={n.a.completed ? 'var(--sky)' : n.s.overdue ? '#fff' : 'var(--sky)'}
+                    stroke={n.a.completed ? 'var(--sky)' : n.s.overdue ? 'var(--white)' : 'var(--sky)'}
                     strokeWidth={2}
                     filter={(n.s.P >= 8 || isHot) && !n.a.completed ? 'url(#glow)' : undefined}
                     className="dot"

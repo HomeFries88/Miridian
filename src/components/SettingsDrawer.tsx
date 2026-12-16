@@ -4,7 +4,7 @@ import { downloadFile, hasCloud, migrate } from '../lib/platform';
 import { parseCode, toCode, toJSON } from '../lib/export';
 import { syncConfigured } from '../lib/sync';
 import { SyncSettings } from './SyncSettings';
-import { THEMES } from '../lib/themes';
+import { THEME_GROUPS } from '../lib/themes';
 import { FIRST_TAILS, tailsFor, toNextTail } from '../lib/moments';
 import { PETS, petSvg, type PetKind } from '../lib/petArt';
 import { POWERS, REACTS, type Power } from '../lib/petReacts';
@@ -134,10 +134,11 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
         <div className="settings-pane" role="tabpanel" aria-label={cats.find((c) => c.id === cat)?.label}>
           {cat === 'appearance' && (
             <>
-            <fieldset>
-              <legend>Theme</legend>
+            {THEME_GROUPS.map((g) => (
+            <fieldset key={g.name}>
+              <legend>{g.name} themes</legend>
               <div className="theme-grid">
-                {THEMES.map((t) => (
+                {g.themes.map((t) => (
                   <button
                     key={t.id}
                     type="button"
@@ -156,6 +157,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 ))}
               </div>
             </fieldset>
+            ))}
               <fieldset>
                 <legend>Screen effect</legend>
                 <label className="toggle">

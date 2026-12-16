@@ -4,6 +4,7 @@ import { score } from '../src/lib/scoring';
 import { generatePlan, rebuildPlan, segDone, splitEven } from '../src/lib/scheduler';
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
+import { THEMES, THEME_GROUPS } from '../src/lib/themes';
 import { blockStars, exportStars, finishStars, partStars, pebbles, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
 import { applyStep, makeStep } from '../src/lib/history';
 import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
@@ -614,3 +615,24 @@ console.log('scheduler: example plan and overload (230) match');
       }
   console.log('pets: every way up and down is smooth and ends in the right place');
 }
+
+// --- themes: dark ones run dark → light, light ones the other way, and all of them can be read ---
+{
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  assert.deepEqual(THEME_GROUPS.map((g) => [g.name, g.themes.length]), [['Dark', 21], ['Light', 8]]);
+  assert.equal(new Set(THEMES.map((t) => t.id)).size, THEMES.length);
+  for (const t of THEMES) {
+    const v = t.vars, text = v['--white'] ?? '#ffffff', light = t.mode === 'light';
+    assert.equal(lum(v['--ink']) > lum(text), light, t.id);
+    if (light) {
+      assert.ok(lum(v['--ink']) > lum(v['--space']) && lum(v['--space']) > lum(v['--space-2']) && lum(v['--space-2']) > lum(v['--cerulean']) && lum(v['--cerulean']) > lum(v['--sky']) && lum(v['--sky']) > lum(text), `${t.id}: light → dark`);
+      assert.ok(contrast(v['--sky'], v['--space']) > 4 && contrast(v['--signal'], v['--space']) > 4.5, `${t.id}: accents`);
+    }
+    for (const bg of ['--ink', '--space', '--space-2']) assert.ok(contrast(text, v[bg]) > 7, `${t.id}: text on ${bg}`);
+  }
+}
+console.log('themes: dark and light are grouped, ordered and readable');

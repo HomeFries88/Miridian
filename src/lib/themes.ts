@@ -1,12 +1,17 @@
 // Color themes. Each maps onto the CSS custom properties defined in styles.css,
 // so switching a theme recolors the whole app (matrix, panels, buttons, the
-// sign-in wipe). All themes are dark-background; text stays white-on-dark.
+// sign-in wipe). The tokens run from the page to the text: --ink (page), --space
+// (panels), --cerulean (borders), --sky (accents), --white (text). Dark themes go
+// dark → light; light ones (mode: 'light') are flipped, light → dark, so there
+// "--ink" is the palest color and "--white" the darkest.
 // Palettes beyond "ocean" come from curated Coolors exports.
 
 export interface Theme {
   id: string;
   name: string;
-  /** Representative swatches for the picker (bg → brightest accent). */
+  /** Dark unless it says otherwise. */
+  mode?: 'light';
+  /** Representative swatches for the picker: dark → light, or light → dark for a light theme. */
   swatch: string[];
   vars: Record<string, string>;
 }
@@ -213,16 +218,16 @@ export const THEMES: Theme[] = [
   {
     id: 'sea-glass',
     name: 'Sea Glass',
-    swatch: ['#546a76', '#88a0a8', '#b4ceb3', '#fad4d8'],
+    mode: 'light',
+    swatch: ['#fad4d8', '#b4ceb3', '#88a0a8', '#546a76'],
     vars: {
-      // The palette is all light colors, so the background is its #546a76, darkened.
-      '--ink': '#1c262c',
-      '--space': '#2e3e46',
-      '--space-2': '#243139',
+      '--ink': '#f7faf5',
+      '--space': '#e0ebdf', // the palette's #b4ceb3, lightened for the panels
+      '--space-2': '#cbdeca',
       '--cerulean': '#88a0a8', // blue-grey borders / grid
-      '--sky': '#b4ceb3', // sea-glass green accents
-      '--signal': '#f4919c', // the palette's #fad4d8 pink, deepened so overdue stands out
-      '--white': '#f6f1eb', // the palette's #dbd3c9 sand, lightened for text
+      '--sky': '#4a616d', // the palette's #546a76 slate, deepened a touch
+      '--signal': '#b23654', // the palette's #fad4d8 pink, deepened so overdue stands out
+      '--white': '#232f36',
     },
   },
   {
@@ -270,58 +275,61 @@ export const THEMES: Theme[] = [
   {
     id: 'taro',
     name: 'Taro',
-    swatch: ['#485665', '#8e7c93', '#d0a5c0', '#f6c0d0'],
+    mode: 'light',
+    swatch: ['#f6c0d0', '#d0a5c0', '#8e7c93', '#485665'],
     vars: {
-      // The palette is mostly light colors, so the background is its #485665 slate, darkened.
-      '--ink': '#1c222a',
-      '--space': '#2e3743',
-      '--space-2': '#252d37',
-      '--cerulean': '#8e7c93', // mauve-grey borders / grid
-      '--sky': '#d0a5c0', // taro-purple accents
-      '--signal': '#ff8f70', // coral for overdue
-      '--white': '#fbeef3', // the palette's #f6c0d0 pink, lightened for text
+      '--ink': '#fdf4f7', // the palette's #f6c0d0 pink, lightened for the page
+      '--space': '#f7e0e8',
+      '--space-2': '#efcddb',
+      '--cerulean': '#b48fab', // the palette's #d0a5c0, deepened for borders / grid
+      '--sky': '#7a5487', // taro-purple accents (from the palette's #8e7c93)
+      '--signal': '#b5371b', // brick red for overdue
+      '--white': '#333e4a', // the palette's #485665 slate, deepened for text
     },
   },
   {
     id: 'melon-fizz',
     name: 'Melon Fizz',
-    swatch: ['#413c58', '#a3c4bc', '#e7efc5', '#ffa3a5'],
+    mode: 'light',
+    swatch: ['#e7efc5', '#bfd7b5', '#ffa3a5', '#413c58'],
     vars: {
-      '--ink': '#1d1b29', // the palette's #413c58, darkened for the background
-      '--space': '#353149',
-      '--space-2': '#292638',
-      '--cerulean': '#7f9f9b', // the palette's #a3c4bc mint, softened for borders / grid
-      '--sky': '#ffa3a5', // melon-pink accents
-      '--signal': '#ffd166', // gold for overdue (red would blend with the pink)
-      '--white': '#f3f8de', // the palette's #e7efc5 lime, lightened for text
+      '--ink': '#f8fbea', // the palette's #e7efc5, lightened for the page
+      '--space': '#e7efc5', // honeydew panels
+      '--space-2': '#d3e2bd',
+      '--cerulean': '#86ac9f', // the palette's #a3c4bc mint, deepened for borders / grid
+      '--sky': '#c43a58', // the palette's #ffa3a5 melon pink, deepened so it reads on light panels
+      '--signal': '#954800', // burnt orange for overdue (red would blend with the pink)
+      '--white': '#35304a', // the palette's #413c58, for text
     },
   },
   {
     id: 'orchid',
     name: 'Orchid',
-    swatch: ['#4c191b', '#963d5a', '#c589e8', '#e3daff'],
+    mode: 'light',
+    swatch: ['#ecfff8', '#e3daff', '#c589e8', '#4c191b'],
     vars: {
-      '--ink': '#2a0d0f', // the palette's #4c191b, darkened for the background
-      '--space': '#4c191b', // mahogany panels
-      '--space-2': '#3b1315',
-      '--cerulean': '#963d5a', // rose borders / grid
-      '--sky': '#c589e8', // orchid accents
-      '--signal': '#ffc857', // gold for overdue (red would sink into the panels)
-      '--white': '#ecfff8', // mint-white text
+      '--ink': '#ecfff8', // mint-white page
+      '--space': '#e3daff', // lavender panels
+      '--space-2': '#d2c4fa',
+      '--cerulean': '#ad76d3', // the palette's #c589e8, deepened a little for borders / grid
+      '--sky': '#8438b4', // deep orchid accents
+      '--signal': '#b3173c', // rose-red for overdue
+      '--white': '#4c191b', // mahogany text
     },
   },
   {
     id: 'safari',
     name: 'Safari',
-    swatch: ['#41521f', '#a89f68', '#f5c396', '#f5fdc6'],
+    mode: 'light',
+    swatch: ['#f5fdc6', '#f5c396', '#a89f68', '#41521f'],
     vars: {
-      '--ink': '#1b230c', // the palette's #41521f, darkened for the background
-      '--space': '#34421a', // savanna-green panels
-      '--space-2': '#273213',
+      '--ink': '#f9fddc', // the palette's #f5fdc6, lightened for the page
+      '--space': '#f3e5bd', // sand panels
+      '--space-2': '#ecd3a0',
       '--cerulean': '#a89f68', // dry-grass borders / grid
-      '--sky': '#f5c396', // sandy-peach accents
-      '--signal': '#ff7f6b', // coral-red for overdue
-      '--white': '#f5fdc6', // pale sunlight text
+      '--sky': '#566b1f', // savanna-green accents (from the palette's #41521f)
+      '--signal': '#b2361a', // terracotta red for overdue
+      '--white': '#2d3916', // the palette's #41521f, deepened for text
     },
   },
   {
@@ -355,15 +363,16 @@ export const THEMES: Theme[] = [
   {
     id: 'tidepool',
     name: 'Tidepool',
-    swatch: ['#0b2027', '#40798c', '#70a9a1', '#f6f1d1'],
+    mode: 'light',
+    swatch: ['#f6f1d1', '#cfd7c7', '#70a9a1', '#0b2027'],
     vars: {
-      '--ink': '#0b2027',
-      '--space': '#16343f', // between the palette's #0b2027 and #40798c
-      '--space-2': '#102a33',
-      '--cerulean': '#40798c', // blue-teal borders / grid
-      '--sky': '#7fbab1', // the palette's #70a9a1 sea green, brightened a touch
-      '--signal': '#ff8a65', // starfish orange for overdue
-      '--white': '#f6f1d1', // sandy text
+      '--ink': '#f6f1d1', // sandy page
+      '--space': '#dfe5d5', // between the palette's #f6f1d1 and #cfd7c7
+      '--space-2': '#cfd7c7',
+      '--cerulean': '#70a9a1', // sea-green borders / grid
+      '--sky': '#2f6577', // the palette's #40798c, deepened so accents read on light panels
+      '--signal': '#b03f14', // starfish orange for overdue
+      '--white': '#0b2027',
     },
   },
   {
@@ -383,39 +392,52 @@ export const THEMES: Theme[] = [
   {
     id: 'vaporwave',
     name: 'Vaporwave',
-    swatch: ['#462255', '#aa4465', '#ffa69e', '#93e1d8'],
+    mode: 'light',
+    swatch: ['#ddfff7', '#93e1d8', '#ffa69e', '#462255'],
     vars: {
-      '--ink': '#25112e', // the palette's #462255, darkened for the background
-      '--space': '#462255', // deep-violet panels
-      '--space-2': '#361a42',
-      '--cerulean': '#aa4465', // raspberry borders / grid
-      '--sky': '#93e1d8', // aqua accents
-      '--signal': '#ffa69e', // salmon for overdue: the one warm light against the aqua
-      '--white': '#ddfff7', // mint text
+      '--ink': '#ddfff7', // mint page
+      '--space': '#ffe5e1', // the palette's #ffa69e salmon, lightened for the panels
+      '--space-2': '#ffd1cb',
+      '--cerulean': '#52b5aa', // the palette's #93e1d8 aqua, deepened for borders / grid
+      '--sky': '#76399a', // neon-violet accents (from the palette's #462255)
+      '--signal': '#b0284f', // the palette's #aa4465 raspberry, sharpened for overdue
+      '--white': '#462255', // violet text
     },
   },
   {
     id: 'wisteria',
     name: 'Wisteria',
-    swatch: ['#192a51', '#967aa1', '#aaa1c8', '#d5c6e0'],
+    mode: 'light',
+    swatch: ['#f5e6e8', '#d5c6e0', '#aaa1c8', '#192a51'],
     vars: {
-      '--ink': '#0e1830', // the palette's #192a51, darkened for the background
-      '--space': '#192a51', // midnight-blue panels
-      '--space-2': '#132141',
-      '--cerulean': '#967aa1', // mauve borders / grid
-      '--sky': '#d5c6e0', // pale-lilac accents
-      '--signal': '#ff8a7a', // coral for overdue
-      '--white': '#f5e6e8', // blush text
+      '--ink': '#fbf2f4', // the palette's #f5e6e8 blush, lightened for the page
+      '--space': '#e8def0', // the palette's #d5c6e0 lilac, lightened for the panels
+      '--space-2': '#d5c6e0',
+      '--cerulean': '#9c91c0', // the palette's #aaa1c8, deepened for borders / grid
+      '--sky': '#5a4c9c', // wisteria-blue accents
+      '--signal': '#b52f3c', // red for overdue
+      '--white': '#192a51', // midnight-blue text
     },
   },
 ];
 
 export const DEFAULT_THEME = 'ocean';
 
+const byName = (a: Theme, b: Theme) => a.name.localeCompare(b.name);
+/** The picker's two groups, each in alphabetical order. */
+export const THEME_GROUPS = [
+  { name: 'Dark', themes: THEMES.filter((t) => t.mode !== 'light').sort(byName) },
+  { name: 'Light', themes: THEMES.filter((t) => t.mode === 'light').sort(byName) },
+];
+
 /** Paint a theme onto :root. Falls back to the default for unknown ids. */
 export function applyTheme(id: string | undefined): void {
   const t = THEMES.find((x) => x.id === id) ?? THEMES[0];
   const root = document.documentElement.style;
+  document.documentElement.dataset.mode = t.mode ?? 'dark'; // (styles.css: softer shadows, dark form controls' icons, …)
   root.removeProperty('--white'); // only some themes tint the text; the rest use the default white
   for (const [k, v] of Object.entries(t.vars)) root.setProperty(k, v);
+  // Faded text and faint lines are the text color, see-through. (Plain white on every dark theme.)
+  if (t.mode === 'light') root.setProperty('--fg', [1, 3, 5].map((i) => parseInt(t.vars['--white'].slice(i, i + 2), 16)).join(' '));
+  else root.removeProperty('--fg');
 }

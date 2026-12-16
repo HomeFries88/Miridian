@@ -96,6 +96,12 @@ const WHITE: [number, number, number] = [255, 255, 255];
 export function priorityColor(P: number, themeId: string = DEFAULT_THEME): string {
   const t = Math.min(Math.max(P / 10, 0), 1);
   const th = THEMES.find((x) => x.id === themeId) ?? THEMES[0];
+  if (th.mode === 'light') {
+    // The other way round on a light theme: a pale dot that deepens as the work gets urgent.
+    const pale = mix(hexToRgb(th.vars['--space']), hexToRgb(th.vars['--cerulean']), 0.45);
+    const deep = mix(hexToRgb(th.vars['--sky']), hexToRgb(th.vars['--white']), 0.35);
+    return toHex(mix(pale, deep, t));
+  }
   const dark = mix(hexToRgb(th.vars['--ink']), hexToRgb(th.vars['--space']), 0.25);
   const light = mix(hexToRgb(th.vars['--sky']), WHITE, 0.5);
   return toHex(mix(dark, light, t));
