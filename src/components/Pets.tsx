@@ -18,7 +18,7 @@ import type { AppState } from '../store';
  *    random other creature for a few seconds (moving like it too) before turning back;
  *  - others have their own habits: the phoenix burns up and is reborn from its ashes, the ghost
  *    fades in and out and spooks whoever it meets, the unicorn's horn glows, the cerberus pup's
- *    heads bark in turn, the raccoon finds snacks, the panda munches bamboo and rolls, the
+ *    heads bark in turn (or it splits into three wolves for a few seconds), the raccoon finds snacks, the panda munches bamboo and rolls, the
  *    axolotl blows bubbles, and two ducklings follow the duck;
  *  - they gather into a pile to nap through your plan's breaks, celebrate when you check off
  *    work, say hi when you click them, and pop into each window you switch to in a poof.
@@ -95,6 +95,8 @@ interface Pet {
   powerAt: number; // next show of power
   ashAt: number; // phoenix: when it touched down to be reborn (0: not yet)
   burst: number; // …and how many bursts of flame there have been
+  /** Cerberus, split into three wolves: when, until when, and the other two. */
+  split: { at: number; end: number; merging: boolean; twins: { el: HTMLElement; side: 1 | -1; x: number; dist: number; dir: 1 | -1; frame: string }[] } | null;
   barks: number; // cerberus: how many heads have barked
   kids: { el: HTMLElement; x: number; dist: number; dir: 1 | -1; frame: string }[]; // the duck's ducklings
   hover: number; // disguised as a flier: how far off the ground it flutters
@@ -125,6 +127,8 @@ const RISE = 4;
 const TURN = 1.4;
 /** When each creature next shows off its habit (ms). */
 const nextShow = (kind: PetKind) => (kind === 'phoenix' ? rand(40_000, 80_000) : rand(15_000, 30_000));
+/** Cerberus, split up: how long the other two take to run out, and to run back in (s). */
+const RUN = 0.8;
 const PASTELS = ['#ff9ecb', '#b69bff', '#8ed4ff', '#ffd166'];
 const DUCKLINGS = 2;
 const RUNNING: Mode[] = ['zoom', 'chase', 'flee'];
@@ -265,6 +269,7 @@ export function Pets({ page }: { page: string }) {
         powerAt: now + rand(7000, 14_000),
         ashAt: 0,
         burst: 0,
+        split: null,
         barks: 0,
         kids: [],
         hover: 0,
@@ -321,6 +326,8 @@ export function Pets({ page }: { page: string }) {
     p.fireAt = 0;
     p.as = p.shift = null;
     p.hover = 0;
+    for (const w of p.split?.twins ?? []) w.el.remove();
+    p.split = null;
   };
 
   // Switched windows → the pets vanish along with the old window (before it's even painted),
@@ -512,7 +519,7 @@ export function Pets({ page }: { page: string }) {
           start(p, 'walk', rand(2000, 4000));
         }
         // The bird hops off a friend who starts running about.
-        if (p.mode === 'perch' && !p.napOnBreak && p.target && [...RUNNING, 'happy', 'play', 'roll'].includes(p.target.mode)) {
+        if (p.mode === 'perch' && !p.napOnBreak && p.target && (p.target.split || [...RUNNING, 'happy', 'play', 'roll'].includes(p.target.mode))) {
           start(p, 'walk', rand(2500, 4000));
           p.alt = rand(24, 52);
           say(p, '!', 700);
@@ -558,7 +565,7 @@ export function Pets({ page }: { page: string }) {
 
         // ── Everyone else's habits ──
         const free = !still && !breakNow && !p.napOnBreak && (p.mode === 'idle' || p.mode === 'walk' || (p.mode === 'greet' && !p.target && now >= p.until));
-        if (free && now >= p.powerAt && p.kind !== 'kitsune') {
+        if (free && now >= p.powerAt && !p.split && p.kind !== 'kitsune') {
           p.powerAt = now + nextShow(p.kind);
           if (p.kind === 'phoenix') {
             p.ashAt = p.burst = 0;
@@ -570,12 +577,33 @@ export function Pets({ page }: { page: string }) {
           else if (p.kind === 'unicorn' || p.kind === 'axolotl') {
             start(p, 'cast', 2600);
             say(p, p.kind === 'unicorn' ? '✨' : 'blub blub', 1300);
+          } else if (p.kind === 'cerberus' && p.el && Math.random() < 0.6) {
+            // A burst of flame, and it's three wolves.
+            const at = now + SWAP;
+            const end = at + rand(4000, 6500);
+            p.split = { at, end, merging: false, twins: [] };
+            poof(wrap.current, p.x, p.base + p.y, true);
+            start(p, 'walk', end - now + 600);
+            p.socialAt = Math.max(p.socialAt, end + 2000); // busy running about
+            p.powerAt = end + nextShow(p.kind);
+            say(p, 'awoo!', 1300);
           } else if (p.kind === 'cerberus') {
             p.barks = 0;
             start(p, 'cast', 2100);
           }
         }
         if (p.mode === 'cast' && p.kind === 'cerberus' && p.barks < 3 && p.t > 0.1 + p.barks * 0.6) say(p, ['woof!', 'arf!', 'WOOF!'][p.barks++], 550);
+        if (p.split && !p.split.merging && now >= p.split.end - SWAP) {
+          p.split.merging = true; // …and back to one
+          poof(wrap.current, p.x, p.base + p.y, true);
+        }
+        if (p.split && now >= p.split.end) {
+          for (const w of p.split.twins) w.el.remove();
+          p.split = null;
+          say(p, 'woof! x3', 1200);
+        }
+        /** Split into three right now? (The flames hide the change.) */
+        const three = !!p.split && now >= p.split.at;
         if (p.mode === 'munch' && Math.random() < dt * 0.5) say(p, pick(['*munch*', '*nom*', '*crunch*']), 800);
         // The ghost drifts up behind someone… boo!
         if (p.kind === 'ghost' && free && now >= p.socialAt) {
@@ -989,6 +1017,11 @@ export function Pets({ page }: { page: string }) {
           pose = { pose: 'walk', step: s, tail, eyes, mouth: RUNNING.includes(p.mode), fire };
         } else if (bouncy && p.y > 3) pose = { pose: 'jump', tail, eyes, mouth: true, fire };
         else pose = { pose: 'sit', tail, eyes, mouth: happyFace, ear, fire };
+        if (three) {
+          pose.solo = 1; // just the one with the sword
+          sx *= 0.88;
+          sy *= 0.88;
+        }
         p.pose = pose.pose;
 
         if (p.el) p.el.style.transform = `translate(${Math.round(p.x)}px, ${-Math.round(p.base + p.y + bob + lift)}px)`;
@@ -1017,6 +1050,48 @@ export function Pets({ page }: { page: string }) {
         }
         // The ghost fades in and out.
         if (p.sprite) p.sprite.style.opacity = look === 'ghost' && !still && p.mode !== 'cast' ? (0.62 + 0.33 * Math.sin((now + p.seed) / 1900)).toFixed(2) : '';
+
+        // ── Split in three: the other two wolves run out either side, bound about, and run back ──
+        if (three && p.split && p.el) {
+          const sp = p.split;
+          const gone = (now - sp.at) / 1000;
+          const left = (sp.end - now) / 1000;
+          if (!sp.twins.length)
+            sp.twins = ([-1, 1] as const).map((side) => {
+              const el = document.createElement('div');
+              el.className = 'pet-twin';
+              el.style.width = `${W}px`;
+              el.style.height = `${H}px`;
+              p.el!.appendChild(el);
+              return { el, side, x: p.x, dist: 0, dir: side, frame: '' };
+            });
+          const ease = (u: number) => u * u * (3 - 2 * u);
+          const out = ease(Math.min(Math.max(gone / RUN, 0), 1)) * ease(Math.min(Math.max(left / RUN, 0), 1));
+          const up = Math.round(p.base + p.y + bob + lift);
+          for (const w of sp.twins) {
+            const roam = Math.sin(gone * 1.9 + (w.side === 1 ? 1.3 : 0)) * W * 0.5;
+            const x = clampX(p.x + w.side * out * (W * 1.25 + roam));
+            const dx = x - w.x;
+            w.x = x;
+            w.dist += Math.abs(dx);
+            const speed = dt > 0 ? Math.abs(dx) / dt : 0;
+            if (speed > 12) w.dir = dx > 0 ? 1 : -1;
+            const bound = speed > 12 ? Math.abs(Math.sin(w.dist / 10)) * 5 : 0;
+            const twin: Pose =
+              p.mode === 'sleep'
+                ? { pose: 'sleep', solo: 2 }
+                : speed > 12
+                  ? { pose: 'walk', step: Math.floor(w.dist / 7) % 4, tail, eyes: 'happy', mouth: true, solo: 2 }
+                  : { pose: 'sit', tail, eyes, mouth: happyFace, solo: 2 };
+            const key = poseKey(twin);
+            if (key !== w.frame) {
+              w.el.innerHTML = petSvg('cerberus', twin);
+              w.frame = key;
+            }
+            w.el.style.transformOrigin = '50% 100%';
+            w.el.style.transform = `translate(${Math.round(w.x - Math.round(p.x))}px, ${up - Math.round(bound)}px) scale(${(w.dir * 0.88).toFixed(2)}, 0.88)`;
+          }
+        }
 
         // ── The ducklings: each one waddles after whoever is in front of it ──
         if (p.kind === 'duck' && p.el) {
@@ -1090,7 +1165,7 @@ export function Pets({ page }: { page: string }) {
                 float(p, 'pet-heart', '♥');
                 return;
               }
-              p.powerAt = Math.min(p.powerAt, performance.now() + 1700); // those with a special habit show it off next
+              if (!p.split) p.powerAt = Math.min(p.powerAt, performance.now() + 1700); // those with a special habit show it off next
               start(p, 'greet', 1700);
               say(p, p.mode === 'sleep' && p.info.awake === 'night' ? `${sound}?` : sound);
               float(p, 'pet-heart', '♥');
