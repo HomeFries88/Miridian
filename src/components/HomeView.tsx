@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { useStore } from '../store';
 import { dueLabel, fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates';
-import { QUADRANT_META, TYPE_META, priorityColor, score } from '../lib/scoring';
+import { QUADRANT_META, TYPE_META, linesOf, priorityColor, score } from '../lib/scoring';
 import { completedOn } from '../lib/tasks';
 import type { Quadrant } from '../types';
 
@@ -33,9 +33,9 @@ export function HomeView({
     () =>
       assignments
         .filter((a) => !a.completed && a.type !== 'event')
-        .map((a) => ({ a, s: score(a, today, settings.dailyStudyMinutes, now) }))
+        .map((a) => ({ a, s: score(a, today, settings.dailyStudyMinutes, now, linesOf(settings)) }))
         .sort((x, y) => x.s.dd - y.s.dd),
-    [assignments, today, settings.dailyStudyMinutes, now],
+    [assignments, today, settings, now],
   );
   const overdue = open.filter((x) => x.s.dd < 0).length;
   const dueToday = open.filter((x) => x.s.dd >= 0 && x.s.d === 0).length;

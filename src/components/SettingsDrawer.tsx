@@ -9,9 +9,11 @@ import { FIRST_TAILS, tailsFor, toNextTail } from '../lib/moments';
 import { PETS, petSvg, type PetKind } from '../lib/petArt';
 import { POWERS, REACTS, type Power } from '../lib/petReacts';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
+import { IMPORTANT_THRESHOLD, URGENT_DAYS, linesOf, typeColor } from '../lib/scoring';
 import { Modal } from './EditModal';
+import { MatrixChart } from './MatrixChart';
 import { setPlanAlerts, setSwitchAlerts } from './FocusTimer';
-import type { Settings } from '../types';
+import { DEFAULT_SETTINGS, type AssignmentType, type Settings } from '../types';
 
 export type Cat = 'appearance' | 'layout' | 'pets' | 'alerts' | 'matrix' | 'sync' | 'data' | 'keys';
 const CATS: { id: Cat; label: string }[] = [
@@ -28,7 +30,7 @@ const petName = (kind: PetKind) => PETS.find((p) => p.id === kind)!.name;
 let lastCat: Cat = 'appearance'; // reopening Settings goes back to the last category
 
 /** A row of picture buttons for one layout choice. */
-function Choice<K extends 'nav' | 'windowStyle' | 'density'>(props: {
+function Choice<K extends 'nav' | 'windowStyle' | 'density' | 'matrixScale' | 'matrixLabels' | 'matrixColor'>(props: {
   name: K;
   value: NonNullable<Settings[K]>;
   options: { id: NonNullable<Settings[K]>; label: string; hint: string }[];
@@ -55,6 +57,54 @@ function Choice<K extends 'nav' | 'windowStyle' | 'density'>(props: {
     </div>
   );
 }
+
+/** A short row of buttons for picking one value. */
+function Pick<T extends string | number>(props: { label: string; value: T; options: { id: T; label: string }[]; onPick: (v: T) => void }) {
+  return (
+    <div className="pick-row">
+      <span className="pick-label">{props.label}</span>
+      <div className="seg" role="radiogroup" aria-label={props.label}>
+        {props.options.map((o) => (
+          <button key={o.id} type="button" role="radio" aria-checked={props.value === o.id} className={props.value === o.id ? 'on' : ''} onClick={() => props.onPick(o.id)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The Matrix settings, back as they come. */
+const MATRIX_DEFAULTS: Partial<Settings> = {
+  matrixMaxDays: DEFAULT_SETTINGS.matrixMaxDays,
+  matrixScale: undefined,
+  matrixUrgentDays: undefined,
+  matrixImportantAt: undefined,
+  matrixClimb: undefined,
+  matrixLabels: undefined,
+  matrixDots: undefined,
+  matrixSameSize: undefined,
+  matrixColor: undefined,
+  matrixShade: undefined,
+  matrixGrid: undefined,
+  matrixNames: undefined,
+  matrixWheel: undefined,
+};
+/** Little pictures of the Matrix for the choices: where the dots, the grid lines and the titles go. */
+const PIC_DOTS: [number, number, AssignmentType][] = [[14, 12, 'exam'], [34, 30, 'quiz'], [58, 10, 'project'], [80, 26, 'daily']];
+const MatrixPic = ({ lines = [], titles = 0, color }: { lines?: number[]; titles?: number; color?: (t: AssignmentType) => string }) => (
+  <svg viewBox="0 0 100 42" className="mp" preserveAspectRatio={lines.length ? 'none' : 'xMidYMid meet'}>
+    {lines.map((x) => (
+      <line key={x} x1={x} x2={x} y1={1} y2={41} />
+    ))}
+    {PIC_DOTS.map(([x, y, t], i) => (
+      <g key={t}>
+        {!lines.length && <circle cx={x} cy={y} r={4} style={color && { fill: color(t) }} />}
+        {i < titles && <rect x={x + 7} y={y - 1.5} width={14} height={3} />}
+      </g>
+    ))}
+  </svg>
+);
 
 /** `page`: the one to show instead of the last one you had open (the tour). */
 export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: Cat }) {
@@ -122,6 +172,7 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
   const nav = settings.nav ?? 'top';
   const windowStyle = settings.windowStyle ?? 'boxed';
   const density = settings.density ?? 'comfortable';
+  const lines = linesOf(settings);
 
   return (
     <Modal title="SETTINGS" onClose={onClose} wide className="settings-modal">
@@ -363,12 +414,111 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
             </>
           )}
           {cat === 'matrix' && (
-            <fieldset>
-              <legend>Matrix</legend>
-              <label htmlFor="s-days">Days shown on X-axis</label>
-              <input id="s-days" type="number" min={7} max={60} value={settings.matrixMaxDays} onChange={num('matrixMaxDays', 7, 60)} />
-              <p className="dim small">How far ahead the matrix's time axis reaches. Work due later sits at the right edge.</p>
-            </fieldset>
+            <>
+              <div className="matrix-demo">
+                <MatrixChart onEdit={() => {}} showCompleted={false} preview />
+              </div>
+              <fieldset>
+                <legend>Time axis</legend>
+                <Pick
+                  label="Days shown"
+                  value={settings.matrixMaxDays}
+                  options={[7, 14, 21, 30, 60].map((n) => ({ id: n, label: `${n}` }))}
+                  onPick={(matrixMaxDays) => actions.setSettings({ matrixMaxDays })}
+                />
+                <div className="pick-row">
+                  <label className="pick-label" htmlFor="s-days">Or any number, 7–60</label>
+                  <input id="s-days" type="number" min={7} max={60} value={settings.matrixMaxDays} onChange={num('matrixMaxDays', 7, 60)} />
+                </div>
+                <p className="dim small">Work due later than that sits at the right edge.</p>
+                <Choice
+                  name="matrixScale"
+                  value={settings.matrixScale ?? 'even'}
+                  options={[
+                    { id: 'even', label: 'Even', hint: 'Every day gets the same room' },
+                    { id: 'soon', label: 'Closer look at soon', hint: 'More room for the next few days, less for later' },
+                  ]}
+                  preview={(id) => <MatrixPic lines={id === 'even' ? [4, 22, 40, 59, 77, 96] : [4, 45, 62, 75, 86, 96]} />}
+                />
+              </fieldset>
+              <fieldset>
+                <legend>Quadrants</legend>
+                <Pick
+                  label="Urgent: due within"
+                  value={lines.days}
+                  options={[1, 2, 3, 5, 7].map((n) => ({ id: n, label: n === 1 ? '1 day' : `${n}` }))}
+                  onPick={(n) => actions.setSettings({ matrixUrgentDays: n === URGENT_DAYS ? undefined : n })}
+                />
+                <Pick
+                  label="Important: scores at least"
+                  value={lines.at}
+                  options={[3, 4, 5, 6, 7].map((n) => ({ id: n, label: `${n}` }))}
+                  onPick={(n) => actions.setSettings({ matrixImportantAt: n === IMPORTANT_THRESHOLD ? undefined : n })}
+                />
+                <p className="dim small">These move the dashed lines, and what counts as Do now, Plan, Quick wins or Later everywhere, like on Home and in exports. Your study plan keeps its own order.</p>
+                <label className="toggle">
+                  <input type="checkbox" checked={!!settings.matrixShade} onChange={(e) => actions.setSettings({ matrixShade: e.target.checked })} /> Tint the quadrants
+                </label>
+                <label className="toggle">
+                  <input type="checkbox" checked={settings.matrixNames !== false} onChange={(e) => actions.setSettings({ matrixNames: e.target.checked })} /> Show their names
+                </label>
+                <label className="toggle">
+                  <input type="checkbox" checked={settings.matrixGrid !== false} onChange={(e) => actions.setSettings({ matrixGrid: e.target.checked })} /> Show grid lines
+                </label>
+              </fieldset>
+              <fieldset>
+                <legend>Titles by the dots</legend>
+                <Choice
+                  name="matrixLabels"
+                  value={settings.matrixLabels ?? 'off'}
+                  options={[
+                    { id: 'off', label: 'None', hint: 'Point at a dot to see what it is' },
+                    { id: 'top', label: 'Top five', hint: 'Just the highest priorities' },
+                    { id: 'all', label: 'All that fit', hint: 'As many as there’s room for' },
+                  ]}
+                  preview={(id) => <MatrixPic titles={{ off: 0, top: 2, all: 4 }[id]} />}
+                />
+              </fieldset>
+              <fieldset>
+                <legend>Dots</legend>
+                <Choice
+                  name="matrixColor"
+                  value={settings.matrixColor ?? 'theme'}
+                  options={[
+                    { id: 'theme', label: 'Theme color', hint: 'Brighter means more pressing' },
+                    { id: 'type', label: 'By type', hint: 'A color each for exams, quizzes and so on' },
+                  ]}
+                  preview={(id) => <MatrixPic color={id === 'type' ? (t) => typeColor(t, settings.theme) : undefined} />}
+                />
+                <Pick
+                  label="Size"
+                  value={settings.matrixDots ?? 'medium'}
+                  options={[
+                    { id: 'small', label: 'Small' },
+                    { id: 'medium', label: 'Medium' },
+                    { id: 'large', label: 'Large' },
+                  ]}
+                  onPick={(matrixDots) => actions.setSettings({ matrixDots })}
+                />
+                <label className="toggle">
+                  <input type="checkbox" checked={!settings.matrixSameSize} onChange={(e) => actions.setSettings({ matrixSameSize: !e.target.checked })} /> Bigger dots for longer work
+                </label>
+                <label className="toggle">
+                  <input type="checkbox" checked={settings.matrixClimb !== false} onChange={(e) => actions.setSettings({ matrixClimb: e.target.checked })} /> Rise as the deadline gets closer
+                </label>
+                <p className="dim small">With that off, a dot's height is only how important the work is.</p>
+              </fieldset>
+              <fieldset>
+                <legend>Zoom</legend>
+                <label className="toggle">
+                  <input type="checkbox" checked={settings.matrixWheel !== false} onChange={(e) => actions.setSettings({ matrixWheel: e.target.checked })} /> Scroll over the Matrix to zoom
+                </label>
+                <p className="dim small">The + and − buttons on the Matrix always work.</p>
+              </fieldset>
+              <button className="btn matrix-reset" onClick={() => actions.setSettings(MATRIX_DEFAULTS)}>
+                Reset Matrix settings
+              </button>
+            </>
           )}
           {cat === 'sync' && syncConfigured() && <SyncSettings />}
           {cat === 'data' && (

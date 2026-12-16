@@ -1,4 +1,4 @@
-import type { Assignment, AssignmentType, Quadrant, Scores } from '../types';
+import type { Assignment, AssignmentType, Quadrant, Scores, Settings } from '../types';
 import { daysBetween, daysUntilDue } from './dates';
 import { THEMES, DEFAULT_THEME } from './themes';
 
@@ -20,6 +20,14 @@ export const QUADRANT_META: Record<Quadrant, { label: string }> = {
 
 export const IMPORTANT_THRESHOLD = 5;
 export const URGENT_DAYS = 2;
+/** Where the lines between the quadrants are: urgent within `days`, important from `at` up. */
+export interface Lines {
+  days: number;
+  at: number;
+}
+export const LINES: Lines = { days: URGENT_DAYS, at: IMPORTANT_THRESHOLD };
+/** …and where you've put them. */
+export const linesOf = (s: Pick<Settings, 'matrixUrgentDays' | 'matrixImportantAt'>): Lines => ({ days: s.matrixUrgentDays ?? URGENT_DAYS, at: s.matrixImportantAt ?? IMPORTANT_THRESHOLD });
 const TAU = 3; // urgency time constant, days
 const IMPORTANCE_CLIMB = 2; // how much importance can rise as a deadline approaches (matrix only)
 
@@ -49,16 +57,16 @@ export function urgency(d: number, remaining: number, dailyStudyMinutes: number)
   return 10 * Math.exp(-s / TAU);
 }
 
-export function quadrantOf(I: number, d: number): Quadrant {
-  const imp = I >= IMPORTANT_THRESHOLD;
-  const urg = d <= URGENT_DAYS;
+export function quadrantOf(I: number, d: number, lines: Lines = LINES): Quadrant {
+  const imp = I >= lines.at;
+  const urg = d <= lines.days;
   if (imp && urg) return 'do';
   if (imp) return 'plan';
   if (urg) return 'quick';
   return 'later';
 }
 
-export function score(a: Assignment, today: string, dailyStudyMinutes: number, nowMs?: number): Scores {
+export function score(a: Assignment, today: string, dailyStudyMinutes: number, nowMs?: number, lines: Lines = LINES): Scores {
   const d = daysBetween(today, a.dueDate);
   // Continuous time-to-due (ticks down hourly) when a clock is supplied; otherwise fall
   // back to whole calendar days so callers without a clock behave as before. Honors an
@@ -72,7 +80,7 @@ export function score(a: Assignment, today: string, dailyStudyMinutes: number, n
   // urgency), so a task drifts up-and-left into "do now" — but the climb is a fixed
   // additive amount, so a daily (low base) never reaches a test's height.
   const Ieff = Math.min(I + IMPORTANCE_CLIMB * (U / 10), 10);
-  return { d, dd, remaining, I, Ieff, U, P, quadrant: quadrantOf(I, dd), overdue: dd < 0 };
+  return { d, dd, remaining, I, Ieff, U, P, quadrant: quadrantOf(I, dd, lines), overdue: dd < 0 };
 }
 
 const hexToRgb = (h: string): [number, number, number] => {
@@ -106,6 +114,18 @@ export function priorityColor(P: number, themeId: string = DEFAULT_THEME): strin
   const light = mix(hexToRgb(th.vars['--sky']), WHITE, 0.5);
   return toHex(mix(dark, light, t));
 }
+
+/** A color for each type of work (the Matrix's "by type"), readable on every dark or every light theme. */
+export const TYPE_COLORS: Record<'dark' | 'light', Record<AssignmentType, string>> = {
+  dark: { exam: '#ff9166', project: '#c9a0ff', quiz: '#ffd84d', daily: '#62c9ff', task: '#7be3a0', event: '#ff9fd0' },
+  light: { exam: '#b23c0a', project: '#6f35bd', quiz: '#7d5a00', daily: '#0f5f9e', task: '#1a6b3c', event: '#a82770' },
+};
+export const typeColor = (type: AssignmentType, themeId: string): string => TYPE_COLORS[THEMES.find((t) => t.id === themeId)?.mode ?? 'dark'][type];
+
+/** How far along the Matrix's time axis (0 to `max`) a day sits. 'soon' gives the next few days more room and the later ones less. */
+export const alongAxis = (d: number, max: number, scale: 'even' | 'soon' = 'even') => (scale === 'soon' ? Math.sqrt(Math.max(d, 0) * max) : d);
+/** …and back: the day at that place. */
+export const dayAt = (u: number, max: number, scale: 'even' | 'soon' = 'even') => (scale === 'soon' ? (u * u) / max : u);
 
 /** Node radius: 5px at ≤30 min → 12px at ≥300 min. */
 export function nodeRadius(estimatedMinutes: number): number {

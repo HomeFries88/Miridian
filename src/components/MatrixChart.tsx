@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Assignment, Scores } from '../types';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { Assignment, AssignmentType, Scores } from '../types';
 import { actions, useStore } from '../store';
 import { dueLabel, fmt12, fmtMinutes, hhmmToMin, minToHHMM, prettyDate } from '../lib/dates';
-import { IMPORTANT_THRESHOLD, QUADRANT_META, TYPE_META, URGENT_DAYS, nodeRadius, priorityColor, quadrantOf, score } from '../lib/scoring';
+import { QUADRANT_META, TYPE_META, alongAxis, dayAt, linesOf, nodeRadius, priorityColor, quadrantOf, score, typeColor } from '../lib/scoring';
 
 interface Node {
   a: Assignment;
@@ -23,9 +23,13 @@ interface EventBar {
   xL: number; // left pixel (window end — nearer the deadline)
   xR: number; // right pixel (window start)
 }
+/** The part of the chart in view. Across, it's places along the axis (see alongAxis), not days. */
 type View = { x0: number; x1: number; y0: number; y1: number };
 
-const M = { l: 46, r: 18, t: 18, b: 40 };
+const MARGIN = { l: 46, r: 18, t: 18, b: 40 };
+const LEGEND_H = 18; // the row of type colors above the chart
+const DOT_SCALE = { small: 0.75, medium: 1, large: 1.35 };
+const TOP_LABELS = 5; // how many titles "the top few" is
 const ZOOM_CTRL_W = 30; // width of the floating zoom buttons + their gap, kept clear of labels
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -74,6 +78,65 @@ function xAxisTicks(vx0: number, vx1: number, maxDays: number): { d: number; lab
   return out;
 }
 
+/** The same for the axis with more room for what's due soon: days that spread out nicely on it, or the plain ones once zoomed in. */
+function soonTicks(d0: number, d1: number, maxDays: number, at: (d: number) => number): { d: number; label: string }[] {
+  const all =
+    d0 < 0.5 && d1 - d0 >= 6
+      ? [0, 1, 2, 3, 5, 7, 10, 14, 21, 30, 45, 60].filter((d) => d < maxDays && d <= d1).map((d) => ({ d, label: `${d}` }))
+      : xAxisTicks(d0, d1, maxDays).filter((t) => t.d < maxDays);
+  if (d1 >= maxDays - 1e-6) all.push({ d: maxDays, label: `${maxDays}+` });
+  // None on top of each other; the far end and the near one always get theirs.
+  const out: typeof all = [];
+  for (const t of [...all].reverse()) if (!out.length || at(out[out.length - 1].d) - at(t.d) >= 26) out.push(t);
+  return out.reverse();
+}
+
+type Spot = { id: string; x: number; y: number; r: number };
+type Box = { x0: number; y0: number; x1: number; y1: number };
+const hits = (a: Box, b: Box) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+/** How far a dot's edge is from a box. */
+const gap = (b: Box, d: Spot) => Math.hypot(Math.max(b.x0 - d.x, d.x - b.x1, 0), Math.max(b.y0 - d.y, d.y - b.y1, 0)) - d.r;
+const LABEL_CH = 6.1; // width of one letter of a label (they're all the same)
+interface Label {
+  id: string;
+  x: number;
+  y: number;
+  anchor: 'start' | 'end' | 'middle';
+  text: string;
+}
+/** Find each title (or the shorter one after it) a spot beside its dot, most important first, clear of the other dots, titles and corners (and of the events' own titles, `bars`, if it can be). Those with no room go without. */
+function placeLabels(list: (Spot & { texts: string[] })[], dots: Spot[], taken: Box[], bars: Box[], within: Box): Label[] {
+  const out: Label[] = [];
+  const full = [...taken];
+  for (const own of list) {
+    const { id, x, y, r, texts } = own;
+    const spots: [number, number, Label['anchor']][] = [
+      [x + r + 5, y, 'start'],
+      [x - r - 5, y, 'end'],
+      [x, y - r - 8, 'middle'],
+      [x, y + r + 9, 'middle'],
+      [x + r * 0.6, y + r + 8, 'start'],
+      [x - r * 0.6, y + r + 8, 'end'],
+      [x + r * 0.6, y - r - 7, 'start'],
+      [x - r * 0.6, y - r - 7, 'end'],
+    ];
+    const tries = [bars, []].flatMap((avoid) => texts.flatMap((text) => spots.map((s) => [avoid, text, ...s] as const)));
+    for (const [avoid, text, lx, ly, anchor] of tries) {
+      const w = text.length * LABEL_CH;
+      const x0 = anchor === 'start' ? lx : anchor === 'end' ? lx - w : lx - w / 2;
+      const box = { x0, y0: ly - 6, x1: x0 + w, y1: ly + 6 };
+      if (box.x0 < within.x0 || box.x1 > within.x1 || box.y0 < within.y0 || box.y1 > within.y1) continue;
+      // (Clearly its own dot's: none of the others any nearer.)
+      const near = Math.max(gap(box, own) + 1, 2);
+      if (dots.some((d) => d.id !== id && gap(box, d) < near) || avoid.some((b) => hits(box, b)) || full.some((b) => hits(box, b))) continue;
+      full.push(box);
+      out.push({ id, x: lx, y: ly, anchor, text });
+      break;
+    }
+  }
+  return out;
+}
+
 /** Diamond path, used to mark event nodes apart from assignment circles. */
 function diamond(cx: number, cy: number, r: number): string {
   return `M${cx},${(cy - r).toFixed(2)} L${(cx + r).toFixed(2)},${cy} L${cx},${(cy + r).toFixed(2)} L${(cx - r).toFixed(2)},${cy} Z`;
@@ -91,19 +154,34 @@ export function MatrixChart({
   showCompleted,
   showEvents = true,
   touch = false,
+  preview = false,
 }: {
   onEdit: (id: string) => void;
   showCompleted: boolean;
   showEvents?: boolean;
   touch?: boolean;
+  /** A picture of it for Settings: the same chart, with nothing to click. */
+  preview?: boolean;
 }) {
   const shown = (a: Assignment) => (showCompleted || !a.completed) && (showEvents || a.type !== 'event');
   const assignments = useStore((s) => s.assignments);
   const today = useStore((s) => s.today);
   const now = useStore((s) => s.now);
-  const daily = useStore((s) => s.settings.dailyStudyMinutes);
-  const maxDays = useStore((s) => s.settings.matrixMaxDays);
-  const theme = useStore((s) => s.settings.theme);
+  const settings = useStore((s) => s.settings);
+  const { dailyStudyMinutes: daily, matrixMaxDays: maxDays, theme } = settings;
+  const scale = settings.matrixScale ?? 'even';
+  const lines = linesOf(settings);
+  const climbs = settings.matrixClimb !== false;
+  const labels = settings.matrixLabels ?? 'off';
+  const byType = settings.matrixColor === 'type';
+  const dotScale = DOT_SCALE[settings.matrixDots ?? 'medium'];
+  /** How high on the chart it goes. */
+  const height = (s: Scores) => (climbs ? s.Ieff : s.I);
+  const radius = (a: Assignment) => (settings.matrixSameSize ? 8 : nodeRadius(a.estimatedMinutes)) * dotScale;
+  const color = (a: Assignment) => (byType ? typeColor(a.type, theme) : 'var(--sky)');
+  /** Brighter as it gets more pressing (with a color of its own, never too faint to tell which). */
+  const strength = (P: number, least = 0) => Math.min(Math.max(byType ? 0.3 + (0.7 * P) / 10 : P / 10, least), 1);
+  const ids = useId().replace(/[^\w-]/g, ''); // (there are two charts while Settings shows its preview)
   const hoverId = useStore((s) => s.hoverId);
   const wrap = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -121,6 +199,9 @@ export function MatrixChart({
     return () => ro.disconnect();
   }, []);
 
+  const types = byType ? (Object.keys(TYPE_META) as AssignmentType[]).filter((t) => assignments.some((a) => a.type === t && shown(a) && !(a.type === 'event' && a.dueTime))) : [];
+  const M = types.length ? { ...MARGIN, t: MARGIN.t + LEGEND_H } : MARGIN;
+
   const W = Math.max(size.w, 200);
   const H = Math.max(size.h, 160);
   const iw = W - M.l - M.r;
@@ -132,9 +213,10 @@ export function MatrixChart({
   const vy0 = clamp(view?.y0 ?? 0, 0, 10);
   const vy1 = clamp(view?.y1 ?? 10, 0, 10);
   const isZoomed = view != null;
-  const edgePad = isZoomed ? 0 : 16; // > the largest dot radius (12) plus its outline/glow
+  const edgePad = isZoomed ? 0 : Math.max(16, 12 * dotScale + 4); // > the largest dot radius plus its outline/glow
 
-  const sx = (d: number) => M.l + ((clamp(d, 0, maxDays) - vx0) / (vx1 - vx0 || 1)) * iw;
+  const along = (d: number) => alongAxis(clamp(d, 0, maxDays), maxDays, scale);
+  const sx = (d: number) => M.l + ((along(d) - vx0) / (vx1 - vx0 || 1)) * iw;
   const sy = (v: number) => M.t + (1 - (v - vy0) / (vy1 - vy0 || 1)) * ih;
 
   const { singles, pies, eventBars } = useMemo(() => {
@@ -153,12 +235,12 @@ export function MatrixChart({
       .filter((a) => !isTimedEvent(a))
       .map((a) => {
         const s = score(a, today, daily, now);
-        return { a, s, x: sx(s.dd), y: sy(s.Ieff) };
+        return { a, s, x: sx(s.dd), y: sy(height(s)) };
       });
     // Group items whose dots land on the same spot (same time + importance).
     const groups = new Map<string, Node[]>();
     for (const n of nodes) {
-      const key = `${Math.round(n.x / 10)}|${Math.round(n.y / 10)}`;
+      const key = `${Math.round(n.x / (10 * dotScale))}|${Math.round(n.y / (10 * dotScale))}`;
       groups.set(key, [...(groups.get(key) ?? []), n]);
     }
     const singles: Node[] = [];
@@ -175,8 +257,7 @@ export function MatrixChart({
     singles.sort((p, q) => p.s.P - q.s.P); // highest priority drawn on top
     return { singles, pies, eventBars };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assignments, today, now, daily, maxDays, showCompleted, showEvents, W, H, vx0, vx1, vy0, vy1]);
+  }, [assignments, today, now, daily, maxDays, scale, climbs, dotScale, M.t, showCompleted, showEvents, W, H, vx0, vx1, vy0, vy1]);
 
   const MINX = Math.max(maxDays * 0.04, 0.5);
   const MINY = 0.6;
@@ -208,7 +289,7 @@ export function MatrixChart({
       .filter(shown)
       .map((a) => {
         const s = score(a, today, daily, now);
-        return { x: clamp(s.dd, 0, maxDays), y: clamp(s.I, 0, 10) };
+        return { x: along(s.dd), y: clamp(height(s), 0, 10) };
       });
     if (pts.length === 0) return setView(null);
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -224,11 +305,12 @@ export function MatrixChart({
   };
 
   // Wheel to zoom (native listener so we can preventDefault without passive warnings).
+  const wheel = settings.matrixWheel !== false;
   const zoomRef = useRef(zoomAround);
   zoomRef.current = zoomAround;
   useEffect(() => {
     const el = svgRef.current;
-    if (!el) return;
+    if (!el || !wheel || preview) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const rect = el.getBoundingClientRect();
@@ -236,7 +318,7 @@ export function MatrixChart({
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [wheel, preview]);
 
   // Drag to pan (only meaningful when zoomed in).
   const drag = useRef<null | { px: number; py: number; win: View }>(null);
@@ -265,21 +347,50 @@ export function MatrixChart({
     }
   };
 
-  const xTicks = xAxisTicks(vx0, vx1, maxDays);
+  const [d0, d1] = [dayAt(vx0, maxDays, scale), dayAt(vx1, maxDays, scale)]; // the days in view
+  const xTicks = scale === 'soon' ? soonTicks(d0, d1, maxDays, sx) : xAxisTicks(vx0, vx1, maxDays);
   const yTicks = ticks(vy0, vy1, 6);
   const narrow = W < 420;
   const fmtY = (v: number) => (Number.isInteger(v) ? `${v}` : v.toFixed(1));
 
-  const qx = sx(URGENT_DAYS);
-  const qy = sy(IMPORTANT_THRESHOLD);
-  const inX = (d: number) => d >= vx0 - 1e-9 && d <= vx1 + 1e-9;
+  const qx = sx(lines.days);
+  const qy = sy(lines.at);
+  const inX = (d: number) => d >= d0 - 1e-9 && d <= d1 + 1e-9;
   const inY = (v: number) => v >= vy0 - 1e-9 && v <= vy1 + 1e-9;
 
   /** Lets the pets find a dot that's in view (see petDots). */
   const forPets = (x: number, y: number, r: number, items: Node[]) =>
-    x >= M.l - edgePad && x <= W - M.r + edgePad && y >= M.t - edgePad && y <= H - M.b + edgePad
+    !preview && x >= M.l - edgePad && x <= W - M.r + edgePad && y >= M.t - edgePad && y <= H - M.b + edgePad
       ? { 'data-dots': items.map((n) => n.a.id).join(' '), 'data-at': `${x.toFixed(1)} ${y.toFixed(1)} ${r.toFixed(1)}` }
       : {};
+
+  const grid = settings.matrixGrid !== false;
+  const names = settings.matrixNames !== false && !narrow;
+  const [cx, cy] = [clamp(qx, M.l, W - M.r), clamp(sy(lines.at), M.t, H - M.b)]; // where the quadrants meet
+  const pieR = (c: Cluster) => Math.min(Math.max(Math.max(...c.items.map((it) => radius(it.a))) + 2, 10 * dotScale), 14 * dotScale);
+
+  // Titles beside the dots: the ones in view, most pressing first.
+  const titles = (() => {
+    if (labels === 'off') return [];
+    const within = { x0: M.l + 2, y0: M.t - 8, x1: W - M.r - 2, y1: H - M.b - 2 };
+    const spots = [
+      ...singles.map((n) => ({ id: n.a.id, x: n.x, y: n.y, r: radius(n.a), P: n.s.P, done: n.a.completed, title: n.a.title, more: 0 })),
+      ...pies.map((c) => ({ id: c.items[0].a.id, x: c.x, y: c.y, r: pieR(c), P: c.items[0].s.P, done: c.items.every((n) => n.a.completed), title: c.items[0].a.title, more: c.items.length - 1 })),
+    ].filter((n) => n.x >= M.l - 1 && n.x <= W - M.r + 1 && n.y >= M.t - 1 && n.y <= H - M.b + 1);
+    const cut = (n: { title: string; more: number }, most: number) => (n.title.length > most ? `${n.title.slice(0, most - 1).trimEnd()}…` : n.title) + (n.more ? ` +${n.more}` : '');
+    const list = spots
+      .filter((n) => !n.done)
+      .sort((a, b) => b.P - a.P)
+      .slice(0, labels === 'top' ? TOP_LABELS : undefined)
+      .map((n) => ({ ...n, texts: (narrow ? [14, 9] : [24, 14]).map((most) => cut(n, most)) }));
+    const corner = (x0: number, y0: number, w: number) => ({ x0, y0, x1: x0 + w, y1: y0 + 18 });
+    const taken = [
+      { x0: W - 46, y0: 0, x1: W, y1: 130 }, // the zoom buttons
+      ...(names ? [corner(M.l, M.t, 70), corner(W - M.r - 80, M.t, 80), corner(M.l, H - M.b - 20, 110), corner(W - M.r - 60, H - M.b - 20, 60)] : []),
+    ];
+    const bars = eventBars.map((e) => ({ x0: (e.xL + e.xR) / 2 - 7, y0: M.t + 7, x1: (e.xL + e.xR) / 2 + 7, y1: M.t + 8 + e.a.title.length * 6.5 }));
+    return placeLabels(list, spots, taken, bars, within);
+  })();
 
   const closePicker = () => {
     setPicker(null);
@@ -315,7 +426,7 @@ export function MatrixChart({
           </span>
         )}
         <span className="tip-scores">
-          I {n.s.Ieff.toFixed(1)} · U {n.s.U.toFixed(1)} · P {n.s.P.toFixed(1)} · {QUADRANT_META[quadrantOf(n.s.Ieff, n.s.dd)].label}
+          I {height(n.s).toFixed(1)} · U {n.s.U.toFixed(1)} · P {n.s.P.toFixed(1)} · {QUADRANT_META[quadrantOf(height(n.s), n.s.dd, lines)].label}
         </span>
       </>
     );
@@ -325,10 +436,10 @@ export function MatrixChart({
   const pickerTop = picker ? Math.min(picker.y, H - 200) : 0;
 
   return (
-    <div className="matrix" ref={wrap}>
+    <div className={`matrix ${preview ? 'matrix-preview' : ''}`} ref={wrap} inert={preview} aria-hidden={preview || undefined}>
       <svg ref={svgRef} width={W} height={H} role="group" aria-label="Urgency and importance matrix">
         <defs>
-          <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+          <filter id={`glow${ids}`} x="-100%" y="-100%" width="300%" height="300%">
             <feGaussianBlur stdDeviation="4" result="b" />
             <feMerge>
               <feMergeNode in="b" />
@@ -337,7 +448,7 @@ export function MatrixChart({
           </filter>
           {/* At the full view nothing lies beyond the edges, so let dots at the edges (importance 10,
               overdue) show whole instead of cut in half. Zoomed in, clip strictly to the axes. */}
-          <clipPath id="plot">
+          <clipPath id={`plot${ids}`}>
             <rect x={M.l - edgePad} y={M.t - edgePad} width={iw + edgePad * 2} height={ih + edgePad * 2} />
           </clipPath>
         </defs>
@@ -355,7 +466,7 @@ export function MatrixChart({
         ))}
 
         {/* plotted content, clipped to the axes box */}
-        <g clipPath="url(#plot)">
+        <g clipPath={`url(#plot${ids})`}>
           <rect
             x={M.l}
             y={M.t}
@@ -369,14 +480,21 @@ export function MatrixChart({
             onPointerCancel={onPanUp}
             onClick={() => { if (touch) { setHover(null); actions.hover(null); } }}
           />
-          {yTicks.map((v) => (
+          {settings.matrixShade && (
+            <g className="qshade">
+              {([['do', M.l, M.t, cx, cy], ['plan', cx, M.t, W - M.r, cy], ['quick', M.l, cy, cx, H - M.b], ['later', cx, cy, W - M.r, H - M.b]] as const).map(([q, x0, y0, x1, y1]) => (
+                <rect key={q} className={`qs-${q}`} x={x0} y={y0} width={Math.max(x1 - x0, 0)} height={Math.max(y1 - y0, 0)} />
+              ))}
+            </g>
+          )}
+          {grid && yTicks.map((v) => (
             <line key={`yg${v}`} x1={M.l} x2={W - M.r} y1={sy(v)} y2={sy(v)} className="grid" />
           ))}
-          {xTicks.map((t) => (
+          {grid && xTicks.map((t) => (
             <line key={`xg${t.d}`} x1={sx(t.d)} x2={sx(t.d)} y1={M.t} y2={H - M.b} className="grid" />
           ))}
-          {inX(URGENT_DAYS) && <line x1={qx} x2={qx} y1={M.t} y2={H - M.b} className="qline" />}
-          {inY(IMPORTANT_THRESHOLD) && <line x1={M.l} x2={W - M.r} y1={qy} y2={qy} className="qline" />}
+          {inX(lines.days) && <line x1={qx} x2={qx} y1={M.t} y2={H - M.b} className="qline" />}
+          {inY(lines.at) && <line x1={M.l} x2={W - M.r} y1={qy} y2={qy} className="qline" />}
 
           {eventBars.map((e) => {
             const bx = e.xL; // left edge sits at the start time; the block extends right to the end
@@ -407,7 +525,8 @@ export function MatrixChart({
           })}
 
           {(hoverId ? [...singles].sort((p, q) => Number(p.a.id === hoverId) - Number(q.a.id === hoverId)) : singles).map((n) => {
-            const r = nodeRadius(n.a.estimatedMinutes);
+            const r = radius(n.a);
+            const c = color(n.a);
             const isHot = n.a.id === hoverId;
             const isDiamond = n.a.type === 'task' || n.a.type === 'event'; // 0-time markers
             const label = `${n.a.title}, ${TYPE_META[n.a.type].short.toLowerCase()}, ${n.s.d < 0 ? `overdue by ${-n.s.d} days` : `due in ${n.s.d} days`}, priority ${n.s.P.toFixed(1)}`;
@@ -436,11 +555,11 @@ export function MatrixChart({
                 {isDiamond ? (
                   <path
                     d={diamond(n.x, n.y, r * 1.2)}
-                    style={{ fill: n.a.completed ? 'transparent' : 'var(--sky)' }}
-                    fillOpacity={n.a.completed ? undefined : Math.min(Math.max(n.s.P / 10, 0), 1)}
-                    stroke={n.a.completed ? 'var(--sky)' : n.s.overdue ? 'var(--white)' : 'var(--sky)'}
+                    style={{ fill: n.a.completed ? 'transparent' : c }}
+                    fillOpacity={n.a.completed ? undefined : strength(n.s.P)}
+                    stroke={n.s.overdue && !n.a.completed ? 'var(--white)' : c}
                     strokeWidth={2}
-                    filter={(n.s.P >= 8 || isHot) && !n.a.completed ? 'url(#glow)' : undefined}
+                    filter={(n.s.P >= 8 || isHot) && !n.a.completed ? `url(#glow${ids})` : undefined}
                     className="dot"
                   />
                 ) : (
@@ -448,11 +567,11 @@ export function MatrixChart({
                     cx={n.x}
                     cy={n.y}
                     r={r}
-                    style={{ fill: n.a.completed ? 'transparent' : 'var(--sky)' }}
-                    fillOpacity={n.a.completed ? undefined : Math.min(Math.max(n.s.P / 10, 0), 1)}
-                    stroke={n.a.completed ? 'var(--sky)' : n.s.overdue ? 'var(--white)' : 'var(--sky)'}
+                    style={{ fill: n.a.completed ? 'transparent' : c }}
+                    fillOpacity={n.a.completed ? undefined : strength(n.s.P)}
+                    stroke={n.s.overdue && !n.a.completed ? 'var(--white)' : c}
                     strokeWidth={2}
-                    filter={(n.s.P >= 8 || isHot) && !n.a.completed ? 'url(#glow)' : undefined}
+                    filter={(n.s.P >= 8 || isHot) && !n.a.completed ? `url(#glow${ids})` : undefined}
                     className="dot"
                   />
                 )}
@@ -462,7 +581,7 @@ export function MatrixChart({
           {pies.map((c) => {
             const isHot = hoverId != null && c.items.some((it) => it.a.id === hoverId);
             const n = c.items.length;
-            const R = Math.min(Math.max(Math.max(...c.items.map((it) => nodeRadius(it.a.estimatedMinutes))) + 2, 10), 14);
+            const R = pieR(c);
             return (
               <g
                 key={c.key}
@@ -488,21 +607,31 @@ export function MatrixChart({
                     <path
                       key={it.a.id}
                       d={slice(c.x, c.y, R, a0, a1)}
-                      style={{ fill: 'var(--sky)' }}
-                      fillOpacity={Math.min(Math.max(it.s.P / 10, 0.15), 1)}
+                      style={{ fill: color(it.a) }}
+                      fillOpacity={strength(it.s.P, 0.15)}
                       stroke="var(--ink)"
                       strokeWidth={1}
                     />
                   );
                 })}
-                <circle cx={c.x} cy={c.y} r={R} fill="none" stroke="var(--sky)" strokeWidth={1.5} filter="url(#glow)" />
+                <circle cx={c.x} cy={c.y} r={R} fill="none" stroke="var(--sky)" strokeWidth={1.5} filter={`url(#glow${ids})`} />
               </g>
             );
           })}
         </g>
 
+        {titles.length > 0 && (
+          <g className="dot-labels" aria-hidden>
+            {titles.map((l) => (
+              <text key={l.id} x={l.x} y={l.y} textAnchor={l.anchor} className={l.id === hoverId ? 'is-hot' : undefined}>
+                {l.text}
+              </text>
+            ))}
+          </g>
+        )}
+
         {/* quadrant corner labels + axis titles (unclipped) */}
-        {!narrow && (
+        {names && (
           <g className="qlabel">
             <text x={M.l + 6} y={M.t + 14}>{QUADRANT_META.do.label}</text>
             {/* top-right sits left of the zoom buttons (they float over that corner) */}
@@ -519,7 +648,18 @@ export function MatrixChart({
         </text>
       </svg>
 
-      <div className="zoom-ctrls no-print">
+      {types.length > 0 && (
+        <div className="type-legend" style={{ left: M.l, right: preview ? M.r : M.r + ZOOM_CTRL_W }}>
+          {types.map((t) => (
+            <span key={t}>
+              <i className={t === 'task' || t === 'event' ? 'gem' : ''} style={{ background: typeColor(t, theme) }} />
+              {TYPE_META[t].short}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {!preview && <div className="zoom-ctrls no-print">
         <button className="zbtn" onClick={() => zoomButton(1 / 1.4)} aria-label="Zoom in" title="Zoom in">
           +
         </button>
@@ -532,7 +672,7 @@ export function MatrixChart({
         <button className="zbtn" onClick={() => setView(null)} disabled={!isZoomed} aria-label="Reset zoom" title="Reset zoom">
           ⤾
         </button>
-      </div>
+      </div>}
 
       {assignments.filter((a) => !a.completed).length === 0 ? (
         <div className="matrix-empty">
@@ -592,7 +732,7 @@ export function MatrixChart({
               onBlur={() => { setPickHover(null); actions.hover(null); }}
               onClick={() => { closePicker(); onEdit(n.a.id); }}
             >
-              <i style={{ background: priorityColor(n.s.P, theme) }} />
+              <i style={{ background: byType ? color(n.a) : priorityColor(n.s.P, theme) }} />
               {n.a.title}
             </button>
           ))}

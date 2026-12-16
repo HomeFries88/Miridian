@@ -31,6 +31,26 @@ export interface Settings {
   blockMinutes: number;
   breakMinutes: number;
   matrixMaxDays: number;
+  /** Matrix: the time axis evenly spaced, or with more room for what's due soon. */
+  matrixScale?: 'even' | 'soon';
+  /** Matrix: where the lines between the quadrants go: urgent within this many days, important from this score up. */
+  matrixUrgentDays?: number;
+  matrixImportantAt?: number;
+  /** Matrix: dots rise as their deadline nears (on unless set false). */
+  matrixClimb?: boolean;
+  /** Matrix: titles next to the dots: none, the few that matter most, or every one there's room for. */
+  matrixLabels?: 'off' | 'top' | 'all';
+  matrixDots?: 'small' | 'medium' | 'large';
+  /** Matrix: every dot the same size, however long the work takes. */
+  matrixSameSize?: boolean;
+  /** Matrix: dots in the theme's color, or a color for each type of work. */
+  matrixColor?: 'theme' | 'type';
+  /** Matrix: tint the quadrants (off unless set true). */
+  matrixShade?: boolean;
+  /** Matrix: grid lines, the quadrants' names, and the scroll wheel zooming (on unless set false). */
+  matrixGrid?: boolean;
+  matrixNames?: boolean;
+  matrixWheel?: boolean;
   theme: string; // color theme id (see lib/themes.ts)
   remindersEnabled: boolean; // once-a-day browser notification for due/overdue work
   planAlerts?: boolean; // alert at each study block / break as the schedule progresses

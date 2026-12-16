@@ -473,6 +473,34 @@ html[data-mode='light'] select {
 .picker-detail span { color: var(--dim); }
 .picker-detail b { color: var(--white); font-size: 12px; }
 .picker-detail .tip-scores { color: var(--sky); }
+/* its settings: tinted quadrants, titles by the dots, the key to the type colors */
+.qshade { pointer-events: none; }
+.qs-do { fill: var(--sky); fill-opacity: 0.2; }
+.qs-plan { fill: var(--sky); fill-opacity: 0.1; }
+.qs-quick { fill: var(--cerulean); fill-opacity: 0.14; }
+.qs-later { fill: var(--ink); fill-opacity: 0.22; }
+.dot-labels text {
+  fill: var(--white); font-size: 10px; font-family: inherit; dominant-baseline: middle; pointer-events: none;
+  paint-order: stroke; stroke: var(--space); stroke-width: 3px; stroke-linejoin: round; /* (so the lines don't run through them) */
+}
+.dot-labels .is-hot { font-weight: 700; }
+.type-legend { position: absolute; top: 2px; display: flex; gap: 12px; font-size: 10px; letter-spacing: 0.06em; color: rgb(var(--fg) / 0.88); pointer-events: none; white-space: nowrap; overflow: hidden; }
+.type-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.type-legend i { width: 8px; height: 8px; border-radius: 50%; }
+.type-legend i.gem { border-radius: 0; transform: rotate(45deg) scale(0.85); }
+@container (max-width: 420px) { .type-legend { gap: 7px; font-size: 9px; letter-spacing: 0; } .type-legend span { gap: 3px; } }
+/* …and the page for them in Settings */
+.settings-pane:has(.matrix-demo) { padding-top: 0; }
+.matrix-demo { position: sticky; top: 0; z-index: 2; height: 236px; margin: 0 -14px 12px; padding: 8px 14px 6px; background: var(--space); border-bottom: 1px solid var(--cerulean); container-type: inline-size; }
+@media (max-height: 620px), (max-width: 700px) { .matrix-demo { position: relative; top: 0; } }
+.pick-row { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.settings .pick-label { font-size: 12px; color: var(--dim); margin: 0; letter-spacing: normal; }
+.pick-row input { width: 84px; }
+.mp { width: 100%; height: 100%; }
+.mp circle { fill: var(--sky); }
+.mp rect { fill: var(--white); opacity: 0.75; }
+.mp line { stroke: var(--sky); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.matrix-reset { justify-self: start; }
 .zoom-ctrls { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; z-index: 6; }
 .zbtn {
   width: 30px; height: 30px; display: grid; place-items: center; padding: 0; line-height: 1;

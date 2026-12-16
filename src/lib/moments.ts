@@ -3,11 +3,11 @@
  * special move when you do it (the moves themselves are in petActs). The store says what just
  * happened; this works out whose moment it is.
  */
-import type { Assignment, AssignmentType, DailyPlan } from '../types';
+import type { Assignment, AssignmentType, DailyPlan, Settings } from '../types';
 import type { PetKind } from './petArt';
 import { daysBetween, hhmmToMin, toISODate } from './dates';
 import { segDone } from './scheduler';
-import { score } from './scoring';
+import { linesOf, score } from './scoring';
 
 /** Whose moment it is, and how many things it's about (when that matters). */
 export interface Moment {
@@ -32,7 +32,7 @@ interface Snapshot {
   assignments: Assignment[];
   plan?: DailyPlan;
   today: string;
-  settings: { dailyStudyMinutes: number };
+  settings: Pick<Settings, 'dailyStudyMinutes' | 'matrixUrgentDays' | 'matrixImportantAt'>;
 }
 
 /** Parts of today's plan not checked off yet. */
@@ -48,7 +48,7 @@ const EARLY = 2;
 export function finishStars(before: Snapshot, after: Snapshot, id: string, nowMs: number): Stars {
   const a = before.assignments.find((x) => x.id === id);
   if (!a || a.completed || a.type === 'event') return [];
-  const s = score(a, before.today, before.settings.dailyStudyMinutes, nowMs);
+  const s = score(a, before.today, before.settings.dailyStudyMinutes, nowMs, linesOf(before.settings));
   const stars: Stars = [];
   if (planDone(before, after)) stars.push([{ pet: 'unicorn' }]);
   if (a.type === 'exam') stars.push([{ pet: 'cerberus' }]);

@@ -2,7 +2,7 @@ import { forwardRef, useState } from 'react';
 import type { AssignmentType } from '../types';
 import { actions, useStore } from '../store';
 import { addDays, daysBetween, fmtMinutes } from '../lib/dates';
-import { IMPORTANCE_LEVELS, QUADRANT_META, TYPE_META, importance, quadrantOf, urgency } from '../lib/scoring';
+import { IMPORTANCE_LEVELS, QUADRANT_META, TYPE_META, importance, linesOf, quadrantOf, urgency } from '../lib/scoring';
 import { NO_RECUR, freqLabel, recurDates, seriesId, type RecurValue } from '../lib/recurrence';
 import { RecurrenceControls } from './RecurrenceControls';
 
@@ -26,7 +26,8 @@ export function validate(v: FormValues): string | null {
 
 export function ScorePreview({ v }: { v: FormValues }) {
   const today = useStore((s) => s.today);
-  const daily = useStore((s) => s.settings.dailyStudyMinutes);
+  const settings = useStore((s) => s.settings);
+  const daily = settings.dailyStudyMinutes;
   const isTask = v.type === 'task';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v.dueDate) || (!isTask && !(v.estimatedMinutes > 0))) return <p className="preview">&gt; awaiting input_</p>;
   const est = isTask ? 0 : v.estimatedMinutes;
@@ -35,7 +36,7 @@ export function ScorePreview({ v }: { v: FormValues }) {
   const U = urgency(d, est, daily);
   return (
     <p className="preview" aria-live="polite">
-      &gt; I {I.toFixed(1)} · U {U.toFixed(1)} → <b>{QUADRANT_META[quadrantOf(I, d)].label}</b>
+      &gt; I {I.toFixed(1)} · U {U.toFixed(1)} → <b>{QUADRANT_META[quadrantOf(I, d, linesOf(settings))].label}</b>
     </p>
   );
 }

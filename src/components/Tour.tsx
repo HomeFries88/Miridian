@@ -86,7 +86,7 @@ function steps(hasSamples: boolean): Step[] {
       pane: 'matrix',
       target: 'matrix',
       title: 'The matrix',
-      body: 'Every dot is an assignment. Further left is due sooner, higher up is more important, and bigger dots take longer. Top-left is DO NOW. Click a dot to edit it, zoom with the buttons on the right, and use the switches above to show events or finished work.',
+      body: 'Every dot is an assignment. Further left is due sooner, higher up is more important, and bigger dots take longer. Top-left is DO NOW. Click a dot to edit it, zoom with the buttons on the right, and use the switches above to show events or finished work. Titles, colors and more are in Settings → Matrix.',
     },
     {
       part: 'Matrix',

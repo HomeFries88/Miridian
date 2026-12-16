@@ -1,6 +1,6 @@
 import type { Assignment, DailyPlan, PersistedState, Settings } from '../types';
 import { fmt12, fmtMinutes, prettyDate } from './dates';
-import { QUADRANT_META, TYPE_META, score } from './scoring';
+import { QUADRANT_META, TYPE_META, linesOf, score } from './scoring';
 
 const csvCell = (v: unknown) => {
   const s = String(v ?? '');
@@ -10,7 +10,7 @@ const csvCell = (v: unknown) => {
 export function toCSV(assignments: Assignment[], settings: Settings, today: string): string {
   const head = ['title', 'type', 'due_date', 'days_remaining', 'est_minutes', 'minutes_logged', 'importance', 'urgency', 'priority', 'quadrant', 'completed'];
   const rows = assignments.map((a) => {
-    const s = score(a, today, settings.dailyStudyMinutes);
+    const s = score(a, today, settings.dailyStudyMinutes, undefined, linesOf(settings));
     return [a.title, TYPE_META[a.type].label, a.dueDate, s.d, a.estimatedMinutes, a.minutesLogged, s.I.toFixed(1), s.U.toFixed(1), s.P.toFixed(1), QUADRANT_META[s.quadrant].label, a.completed ? 'yes' : 'no'];
   });
   return '﻿' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
@@ -33,7 +33,7 @@ export function toTXT(assignments: Assignment[], settings: Settings, today: stri
   for (const q of ['do', 'plan', 'quick', 'later'] as const) {
     const items = assignments
       .filter((a) => !a.completed)
-      .map((a) => ({ a, s: score(a, today, settings.dailyStudyMinutes) }))
+      .map((a) => ({ a, s: score(a, today, settings.dailyStudyMinutes, undefined, linesOf(settings)) }))
       .filter((x) => x.s.quadrant === q)
       .sort((x, y) => y.s.P - x.s.P);
     lines.push(`== ${QUADRANT_META[q].label} ==`);

@@ -1,7 +1,7 @@
 // Run with: npx tsx tests/logic.test.ts   (or adapt to Vitest)
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { score } from '../src/lib/scoring';
+import { LINES, TYPE_META, alongAxis, dayAt, linesOf, quadrantOf, score, typeColor } from '../src/lib/scoring';
 import { generatePlan, rebuildPlan, segDone, splitEven } from '../src/lib/scheduler';
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
@@ -643,9 +643,28 @@ console.log('scheduler: example plan and overload (230) match');
       assert.ok(contrast(v['--sky'], v['--space']) > 4 && contrast(v['--signal'], v['--space']) > 4.5, `${t.id}: accents`);
     }
     for (const bg of ['--ink', '--space', '--space-2']) assert.ok(contrast(text, v[bg]) > 7, `${t.id}: text on ${bg}`);
+    for (const type of Object.keys(TYPE_META) as AssignmentType[]) assert.ok(contrast(typeColor(type, t.id), v['--space']) > 4, `${t.id}: ${type} dots`);
   }
 }
 console.log('themes: dark and light are grouped, ordered and readable');
+
+// --- Matrix settings: the lines go where you put them, and the closer look at soon is a proper axis ---
+{
+  assert.deepEqual(linesOf(DEFAULT_SETTINGS), LINES);
+  assert.equal(quadrantOf(5, 2), 'do');
+  assert.equal(quadrantOf(5, 2, linesOf({ matrixUrgentDays: 1 })), 'plan');
+  assert.equal(quadrantOf(5, 2, linesOf({ matrixImportantAt: 6 })), 'quick');
+  for (const max of [7, 21, 60])
+    for (const scale of ['even', 'soon'] as const) {
+      assert.ok(Math.abs(alongAxis(0, max, scale)) < 1e-9 && Math.abs(alongAxis(max, max, scale) - max) < 1e-9, 'both ends stay put');
+      for (let d = 0.5; d < max; d += 0.5) {
+        assert.ok(alongAxis(d, max, scale) > alongAxis(d - 0.5, max, scale), 'later is further along');
+        assert.ok(Math.abs(dayAt(alongAxis(d, max, scale), max, scale) - d) < 1e-9, 'and back');
+      }
+    }
+  assert.ok(alongAxis(2, 21, 'soon') > 2 * alongAxis(2, 21, 'even'));
+  console.log('matrix: its settings move the lines and stretch the axis');
+}
 
 // The tour: everything it points at is still somewhere in the app.
 {
