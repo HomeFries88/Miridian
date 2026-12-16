@@ -12,7 +12,7 @@ import type { PropName } from './petProps';
 const W = ART_W * SCALE;
 const H = ART_H * SCALE;
 
-export type Power = 'fire' | 'foxfire' | 'rebirth' | 'howl' | 'boo' | 'horn' | 'bubbles' | 'echo' | 'juggle' | 'chest' | 'dream';
+export type Power = 'fire' | 'foxfire' | 'rebirth' | 'howl' | 'boo' | 'horn' | 'bubbles' | 'echo' | 'juggle' | 'chest' | 'dream' | 'thunder' | 'moon' | 'sunfire' | 'snow';
 export interface ReactStage extends Stage {
   // (Here, `n` is how many others are already reacting to the same thing.)
   /** Whose power it is. */
@@ -34,6 +34,8 @@ export interface ReactStage extends Stage {
   hold(): void;
   /** Mimic: somebody looked inside. SNAP! */
   spring(): void;
+  /** Bakunawa: somebody's making a racket about the moon. */
+  racket(): void;
   /** The one that's asleep mumbles this (and sleeps on a while). */
   mumble(text: string): void;
   /** The other one turns to it, and (if it has nothing better to do) stays a while. */
@@ -294,7 +296,7 @@ const float = (c: ReactStage, u: number, x: number, y: number): [number, number]
   const [fx, fy] = [mid(c.from), c.from.base + c.from.y + 34];
   return [lerp(fx, x, ease(u)), lerp(fy, y, u) + arc(u) * 30 + Math.sin(u * 14) * 3];
 };
-const COLOR: Partial<Record<PropName, string>> = { bubble: '#c9f1ff', wisp: '#7fd6ff', pebble: '#b4bcc6' };
+const COLOR: Partial<Record<PropName, string>> = { bubble: '#c9f1ff', wisp: '#7fd6ff', pebble: '#b4bcc6', flake: '#ffffff' };
 /** Cat: bats at them. */
 const swat = (bit: PropName): Move => (c) => {
   const { p, t } = c;
@@ -334,15 +336,15 @@ const snap = (bit: PropName): Move => (c) => {
   return t > 3 ? null : { pose: { pose: 'sit', eyes: t > 1.45 ? 'blink' : 'open', mouth: r > 0 }, sx: t > 1.45 && t < 1.7 ? 1.15 : 1 };
 };
 /** Dog: leaps up and pops them. */
-const pop: Move = (c) => {
+const pop = (bit: PropName = 'bubble'): Move => (c) => {
   const { p, t } = c;
   if (t < 0.1) face(c);
   const i = Math.floor(t / 1.3);
   if (i >= 2) return (c.drop('bit'), (p.y = 0), t > 3.4) ? null : rest(c, { eyes: 'happy', mouth: true });
   const u = t - i * 1.3;
   const x = mid(p) + p.dir * 20;
-  if (u < 1) c.prop('bit', 'bubble', ...float(c, u, x, 78));
-  if (once(c, `pop${i}`, u >= 1)) c.drop('bit'), c.kick(x, 84, '#c9f1ff'), c.say(i ? 'got it!' : '*pop*', 800);
+  if (u < 1) c.prop('bit', bit, ...float(c, u, x, 78));
+  if (once(c, `pop${i}`, u >= 1)) c.drop('bit'), c.kick(x, 84, COLOR[bit]!), c.say(i ? 'got it!' : '*pop*', 800);
   p.y = u > 0.8 ? arc((u - 0.8) / 0.45) * 36 : 0;
   return { pose: { pose: p.y > 2 ? 'jump' : 'sit', tail: wag(c, 80), eyes: 'happy', mouth: true } };
 };
@@ -357,13 +359,13 @@ const balance = (cx: number, cy: number, words: string, extra: Partial<Pose> = {
   return t > 4 ? null : rest(c, { eyes: t > 3 && t < 3.3 ? 'blink' : 'open', tail: 1, ...extra });
 };
 /** Dragon: a little puff back. */
-const puff: Move = (c) => {
+const puff = (words: string): Move => (c) => {
   const { p, t } = c;
   if (t < 0.1) face(c);
   const b = (t - 0.8) / 1;
   if (b > 0 && b < 1) {
-    if (once(c, 'r', true)) c.say('rawr~ mine’s red', 1600);
-    const [x, y] = at(p, p.y > 3 ? 30 : 28, 7);
+    if (once(c, 'r', true)) c.say(words, 1600);
+    const [x, y] = at(p, p.y > 3 ? 30 : p.kind === 'xiuhcoatl' ? 24 : 28, p.kind === 'xiuhcoatl' ? 11 : 7);
     c.flame(x, y, p.dir, 0.55, 0, ease(b / 0.3), ease((b - 0.55) / 0.45));
   } else c.drop('flame');
   return t > 2.8 ? null : rest(c, { mouth: b > 0 && b < 0.7, fire: t > 0.3 && b < 0.7 });
@@ -422,6 +424,36 @@ const join = (words: string): Move => (c) => {
   if (once(c, 'song', at)) c.say(words, 1900);
   if (at && Math.random() < c.dt * 3) c.float('pet-spark', '♪', '#ffa63d');
   return s > 2.6 ? null : { ...rest(c, { eyes: at ? 'happy' : 'open', mouth: at, ear: !at }), rot: at ? -13 - Math.sin(t * 9) * 2 : 0 };
+};
+/** Give it BACK. */
+const demand = (words: string): Move => (c) => {
+  const { p, t } = c;
+  if (t < 0.1) face(c);
+  if (once(c, '!', true)) c.say('!!', 600);
+  const s = t - 0.7;
+  const at = s > 0 && s < 1.7;
+  if (once(c, 'shout', at)) c.say(words, 1600), c.racket();
+  if (p.info.move !== 'fly') p.y = at ? Math.abs(Math.sin(s * 9)) * 9 : 0;
+  if (once(c, 'yay', !c.on() && s > 1.8)) c.say('♪', 900);
+  return s > 4.2 || (c.mem.yay && s > 3) ? null : rest(c, { pose: p.info.move !== 'fly' && p.y > 3 ? 'jump' : flies(c) ? 'walk' : 'sit', eyes: c.mem.yay ? 'happy' : 'open', mouth: at || !!c.mem.yay });
+};
+/** Raccoon: knows exactly what to do about it. Pots and pans! */
+const clang: Move = (c) => {
+  const { p, t } = c;
+  if (t < 0.1) face(c);
+  if (once(c, '!', true)) c.say('not the moon!', 900);
+  const s = t - 0.7;
+  const hits = [0.3, 0.7, 1.1, 1.5, 1.9];
+  if (s > 0 && s < 2.5) {
+    const [x, y] = at(p, 25, 18);
+    const since = Math.min(...hits.map((h) => (s >= h ? s - h : 9)));
+    const back = hits.some((h) => s < h && s > h - 0.2) ? 1 : 0;
+    c.prop('pot', 'pot', x + p.dir * 10 + (since < 0.16 ? Math.sin(t * 90) * 1.6 : 0), y - 6);
+    c.prop('spoon', 'spoon', x - p.dir * (4 + back * 8), y + 4 + back * 6, { rot: p.dir * (back ? -50 : 14) });
+    hits.forEach((h, i) => once(c, `hit${i}`, s > h) && (c.say(i % 2 ? 'CLANG!' : 'BONG!', 360), c.kick(x + p.dir * 10, y + 6, '#ffd166'), i === 1 && c.racket()));
+  } else c.drop('pot'), c.drop('spoon');
+  if (once(c, 'ha', !c.on() && s > 2.5)) c.say('works every time', 1500);
+  return s > 4.4 ? null : { pose: { pose: 'sit', tail: wag(c, 110), eyes: c.mem.ha ? 'happy' : 'open', mouth: s > 0 && s < 2.5 } };
 };
 /** Cat: puffs up to twice its size and hops backwards. */
 const bristle: Move = (c) => {
@@ -507,9 +539,9 @@ const admire = (words: string, color = '#ffd166'): Move => (c) => {
   return t - m.there > 2.4 ? null : rest(c, { eyes: 'happy', mouth: true });
 };
 /** Jumps for joy, with a twist. */
-const binky: Move = (c) => {
+const binky = (words: string): Move => (c) => {
   const { p, t } = c;
-  if (once(c, 'go', true)) c.say('wheee!', 1300);
+  if (once(c, 'go', true)) c.say(words, 1300);
   const i = Math.floor(t / 0.75);
   const u = (t % 0.75) / 0.75;
   if (i >= 3) return (p.y = 0), t > 2.9 ? null : rest(c, { eyes: 'happy' });
@@ -682,6 +714,10 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
     ghost: { does: 'floats into it; it only tickles', move: tickle, range: 260 },
     axolotl: { does: 'puts it out with bubbles', move: cool('bubble', 'blub blub!'), range: 190 },
     otter: { does: 'splashes water on it', move: cool('splash', 'splish splash!'), range: 190 },
+    bakunawa: { does: 'spits seawater at it', move: cool('splash', 'pssshhh!'), range: 190 },
+    xiuhcoatl: { does: 'comes to lie beside it, like home', move: bask('mm, home fires'), range: 260 },
+    raiju: { does: 'is gone in a flash', move: dodge('zip!') },
+    wendigo: { does: 'backs away before it melts', move: dodge('too warm!') },
     baku: { does: 'breathes in the smoke. Achoo!', move: sneeze, range: 190 },
     mimic: { does: 'slams shut until it’s over', move: shut, range: 150 },
     dog: { does: 'jumps clear and runs', move: dodge('hot hot!') },
@@ -695,7 +731,10 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
   },
   /** Kitsune: its ring of blue flames. */
   foxfire: {
-    dragon: { does: 'puffs a little red flame back', move: puff, range: 300 },
+    dragon: { does: 'puffs a little red flame back', move: puff('rawr~ mine’s red'), range: 300 },
+    bakunawa: { does: 'swims round and round them', move: dance('little moons!'), range: 300 },
+    xiuhcoatl: { does: 'has never seen fire so cold', move: admire('such cold little fires', '#7fd6ff') },
+    raiju: { does: 'bats at a stray flame', move: swat('wisp') },
     cerberus: { does: 'all three heads bark at the flames', move: bark },
     ghost: { does: 'dances round with them', move: dance('friends!'), range: 300 },
     bat: { does: 'circles them. It likes a light', move: dance('ooh, lights!'), range: 300 },
@@ -711,6 +750,7 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
     penguin: { does: 'worries, then cheers', move: vigil('…gone?', 'phew!') },
     raccoon: { does: 'toasts a marshmallow', move: toast },
     cat: { does: 'comes to sit in the warmth', move: bask('mrrr… warm') },
+    xiuhcoatl: { does: 'waits: it knows how suns work', move: vigil('…patience.', 'a new sun!') },
     ghost: { does: 'hopes for a new friend', move: company, range: 260 },
   },
   /** Cerberus: split into three wolves. */
@@ -722,6 +762,8 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
     duck: { does: 'quacks along', move: join('quaaaack!'), range: 420 },
     bat: { does: 'takes the very high part', move: join('eeeeeeeee!'), range: 420 },
     mimic: { does: 'claps its lid in time', move: join('clack clack clack!'), range: 420 },
+    raiju: { does: 'rumbles along', move: join('krrr-KOOOM!'), range: 420 },
+    wendigo: { does: 'moans like the wind', move: join('hoooooooo…'), range: 420 },
     ghost: { does: 'sings the spooky part', move: join('oooOOOooo'), range: 420 },
     cat: { does: 'puffs up and hisses', move: bristle },
     bunny: { does: 'runs for it', move: dodge('wolves!!') },
@@ -730,6 +772,8 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
   boo: {
     cerberus: { does: 'is delighted: they’re old friends', move: oldFriend },
     capybara: { does: 'isn’t scared at all', move: unmoved('…hi.') },
+    wendigo: { does: 'isn’t scared at all', move: unmoved('…boo.') },
+    raiju: { does: 'shocks it right back', move: booBack('BZZZT!!') },
     kitsune: { does: 'spooks it right back', move: booBack('BOO!!') },
     mimic: { does: 'throws its lid open: BLEH!', move: booBack('BLEHHH!!') },
     baku: { does: 'takes it for a bad dream, and tries to eat it', move: mistake },
@@ -741,20 +785,23 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
   },
   /** Unicorn: its horn glowing. */
   horn: {
-    bunny: { does: 'leaps for joy', move: binky },
+    bunny: { does: 'leaps for joy', move: binky('wheee!') },
     raccoon: { does: 'runs up for a look', move: admire('ooh, shiny!') },
     mimic: { does: 'wants it inside', move: admire('shiny… in you go?') },
     otter: { does: 'comes to look', move: admire('ooh, like a pearl!') },
     dragon: { does: 'wants it for its hoard', move: admire('…treasure?'), range: 260 },
+    bakunawa: { does: 'wonders if that’s a very small moon', move: admire('…a tiny moon?', '#ffe9a8'), range: 260 },
     bird: { does: 'sings to it', move: admire('♪ tweet tweet ♪', '#8ed4ff'), range: 260 },
   },
   /** Axolotl: blowing bubbles. */
   bubbles: {
     cat: { does: 'bats them away', move: swat('bubble') },
-    dog: { does: 'leaps up and pops them', move: pop },
+    dog: { does: 'leaps up and pops them', move: pop() },
+    raiju: { does: 'zaps them', move: pop() },
+    bakunawa: { does: 'swims along with them', move: dance('just like home'), range: 260 },
     frog: { does: 'eats one and gets the hiccups', move: snap('bubble') },
     capybara: { does: 'lets one sit on its nose', move: balance(26, 11, '…pop.') },
-    otter: { does: 'leaps up and pops them', move: pop },
+    otter: { does: 'leaps up and pops them', move: pop() },
     baku: { does: 'catches one on its trunk', move: balance(BAKU_TRUNK[0], BAKU_TRUNK[1] - 1, 'pfff!', { fire: true }) },
     penguin: { does: 'balances one on its head', move: balance(17, 7, 'aw!') },
   },
@@ -763,6 +810,7 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
     dog: { does: 'tilts its head: it can hear that', move: perk('…what was that?') },
     cat: { does: 'pricks up its ears', move: perk('mrr?') },
     bunny: { does: 'listens hard', move: perk('!') },
+    raiju: { does: 'thinks it heard thunder', move: perk('…thunder?') },
     owl: { does: 'answers', move: perk('hoo’s there?'), range: 260 },
     frog: { does: 'lies very flat', move: flat },
   },
@@ -778,11 +826,74 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
     raccoon: { does: 'looks inside. Regrets it', move: peek('jackpot!!', 'EEEK!'), range: 320 },
     otter: { does: 'tries to crack it open. Regrets it', move: peek('a giant clam?', 'EEK EEK!'), range: 260 },
     dog: { does: 'has a sniff. Regrets it', move: peek('*sniff sniff*', 'YIPE!'), range: 260 },
+    raiju: { does: 'pokes its nose in. Regrets it', move: peek('what’s in here?', 'ZAP!!'), range: 260 },
     dragon: { does: 'adds it to its hoard', move: admire('mine. all mine.'), range: 300 },
   },
   /** Baku: nibbling the z's off someone asleep. */
   dream: {
     ghost: { does: 'keeps well away: it’s no dream', move: shoo, range: 260 },
+  },
+  /** Raiju: calling the lightning down. */
+  thunder: {
+    cat: { does: 'puffs up and hisses', move: bristle, range: 300 },
+    bunny: { does: 'bolts', move: dodge('eep! thunder!'), range: 260 },
+    dog: { does: 'lies flat until it’s passed', move: flat, range: 360 },
+    penguin: { does: 'faints', move: faint, range: 260 },
+    mimic: { does: 'slams shut until it’s over', move: shut, range: 260 },
+    frog: { does: 'sings for rain', move: join('ribbit! rain! ribbit!'), range: 360 },
+    duck: { does: 'sings for rain', move: join('quack! rain! quack!'), range: 360 },
+    ghost: { does: 'couldn’t ask for better weather', move: join('mwoo-ha-haaa'), range: 360 },
+    dragon: { does: 'is impressed, and dragons rarely are', move: admire('…not bad.', '#ffe14d'), range: 300 },
+    bakunawa: { does: 'dances: a storm means rain', move: dance('a storm! a storm!'), range: 360 },
+    cerberus: { does: 'all three heads bark at the sky', move: bark, range: 300 },
+    wendigo: { does: 'doesn’t so much as blink', move: unmoved('…loud.'), range: 260 },
+  },
+  /** Bakunawa: the moon's gone. In the old stories, you make a racket until it spits it out. */
+  moon: {
+    raccoon: { does: 'bangs a pot until it gives it back', move: clang, range: 460 },
+    dog: { does: 'barks until it gives it back', move: demand('WOOF! drop it!'), range: 460 },
+    cat: { does: 'yowls until it gives it back', move: demand('MRROWW!!'), range: 460 },
+    owl: { does: 'wants its moon back', move: demand('HOO! that’s mine!'), range: 460 },
+    bat: { does: 'wants its moon back', move: demand('EEP! my light!'), range: 460 },
+    duck: { does: 'quacks until it gives it back', move: demand('QUACK QUACK!'), range: 460 },
+    kitsune: { does: 'wants its moon back', move: demand('KON! give it back!'), range: 460 },
+    cerberus: { does: 'howls: what is it meant to howl at now?', move: demand('AWOO! hey!!'), range: 460 },
+    mimic: { does: 'claps its lid until it gives it back', move: demand('CLACK CLACK!'), range: 460 },
+    bunny: { does: 'is beside itself: the moon rabbit lives up there', move: demand('our cousin’s in there!'), range: 460 },
+    raiju: { does: 'thunders until it gives it back', move: demand('KRA-KOOM!'), range: 460 },
+    otter: { does: 'has never seen such a pearl', move: admire('the biggest pearl EVER', '#ffe9a8'), range: 260 },
+    wendigo: { does: 'likes it better dark', move: unmoved('…leave it.'), range: 260 },
+  },
+  /** Xiuhcoatl: coiled up, blazing like a little sun. */
+  sunfire: {
+    cat: { does: 'comes to sit in the warmth', move: bask('mrrr… sunbeam'), range: 300 },
+    dog: { does: 'comes to lie in the sun', move: bask('so warm!'), range: 260 },
+    bunny: { does: 'comes to sit in the warmth', move: bask('cosy!'), range: 260 },
+    redpanda: { does: 'warms its paws', move: bask('toasty paws', 'stand', 66), range: 260 },
+    capybara: { does: 'doesn’t move. It’s warm', move: bask('…warm.', 'sit', 0), range: 190 },
+    frog: { does: 'warms up its legs', move: bask('ribbit… sun'), range: 260 },
+    raccoon: { does: 'toasts a marshmallow', move: toast, range: 260 },
+    phoenix: { does: 'dances round it', move: dance('little sun!'), range: 360 },
+    bird: { does: 'thinks it’s morning', move: join('♪ good morning! ♪'), range: 360 },
+    owl: { does: 'thinks it’s morning, and isn’t pleased', move: perk('…morning? already?'), range: 300 },
+    dragon: { does: 'puffs a little flame to match', move: puff('rawr~ same!'), range: 300 },
+    axolotl: { does: 'blows bubbles to cool down', move: cool('bubble', 'blub! too hot!'), range: 190 },
+    penguin: { does: 'slides off to find some shade', move: dodge('I’ll melt!') },
+    wendigo: { does: 'starts dripping, and backs away', move: dodge('drip… drip…') },
+  },
+  /** Wendigo: making it snow. */
+  snow: {
+    penguin: { does: 'is home at last', move: binky('SNOW!!'), range: 320 },
+    fox: { does: 'leaps about in it', move: binky('snow! snow!'), range: 320 },
+    redpanda: { does: 'leaps about in it', move: binky('snow day!'), range: 320 },
+    dog: { does: 'catches snowflakes', move: pop('flake'), range: 320 },
+    raiju: { does: 'catches snowflakes', move: pop('flake'), range: 260 },
+    kitsune: { does: 'bats at the snowflakes', move: swat('flake'), range: 260 },
+    cat: { does: 'gets a cold paw, and puffs up', move: bristle },
+    frog: { does: 'digs in until spring', move: flat, range: 260 },
+    capybara: { does: 'has a snowflake land on its nose', move: unmoved('…fresh.'), range: 260 },
+    dragon: { does: 'puffs a little flame to warm up', move: puff('brrr~ there'), range: 300 },
+    xiuhcoatl: { does: 'breathes on it until it’s rain', move: puff('tsss! melt!'), range: 260 },
   },
 };
 /** Each power in words, and whose it is. */
@@ -798,6 +909,10 @@ export const POWERS: Record<Power, { who: PetKind; what: string }> = {
   juggle: { who: 'otter', what: 'juggles its pebble' },
   chest: { who: 'mimic', what: 'poses as a treasure chest' },
   dream: { who: 'baku', what: 'nibbles on a dream' },
+  thunder: { who: 'raiju', what: 'calls down the lightning' },
+  moon: { who: 'bakunawa', what: 'swallows the moon' },
+  sunfire: { who: 'xiuhcoatl', what: 'blazes like a little sun' },
+  snow: { who: 'wendigo', what: 'makes it snow' },
 };
 /** How near you have to be to notice, unless it says otherwise (px). */
 export const NEAR = 190;

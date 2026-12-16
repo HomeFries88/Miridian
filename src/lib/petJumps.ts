@@ -2,7 +2,7 @@
  * How the pets on the ground get up onto a window, and back down again. Each one goes about it its own way:
  * cats, raccoons, red pandas and Cerberus claw their way up the front and haul themselves over the edge; the
  * fox kicks off it from side to side; the frog sticks to it between leaps; the kitsune bounds up steps of fox
- * fire; the bunny does it in one. (Fliers use their wings: see Pets.tsx.)
+ * fire, and the raiju up flashes of lightning; the bunny does it in one. (Fliers use their wings: see Pets.tsx.)
  */
 import { arc, clamp, ease, type Frame } from './petActs';
 import type { PetKind, Pose } from './petArt';
@@ -39,6 +39,7 @@ const UP = -84;
 const HANG = 42;
 const EMBERS = ['#ff6a2b', '#ffa63d'];
 const FOXFIRE = ['#7fd6ff', '#c9f1ff'];
+const BOLTS = ['#ffe14d', '#fffbe0'];
 
 interface Climber {
   up: 'claw' | 'kick' | 'stick' | 'steps' | 'bound';
@@ -59,6 +60,9 @@ const CLIMBERS: Partial<Record<PetKind, Climber>> = {
   fox: { up: 'kick', down: 'dive', wind: 0.36, spring: 0, step: 92, beat: 0.06 },
   frog: { up: 'stick', down: 'drop', wind: 0.42, spring: 0, step: 130, beat: 0.26 },
   kitsune: { up: 'steps', down: 'float', wind: 0.3, spring: 0, step: 76, beat: 0.03 },
+  raiju: { up: 'steps', down: 'drop', wind: 0.26, spring: 0, step: 96, beat: 0.03 },
+  xiuhcoatl: { up: 'claw', down: 'headfirst', wind: 0.4, spring: 46, step: 34, beat: 0.27 },
+  wendigo: { up: 'claw', down: 'drop', wind: 0.5, spring: 150, step: 64, beat: 0.34 },
   bunny: { ...bounder, wind: 0.55 },
 };
 
@@ -99,8 +103,13 @@ function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | nu
   const who = CLIMBERS[kind] ?? bounder;
   const { x0, y0, x1 } = trip;
   const H = trip.y1 - y0;
-  const put = (f: Frame, x: number, up: number, dir?: 1 | -1): JumpFrame => ({ ...f, x, y: y0 + up, ...(dir && { dir }) });
-  const sparks = kind === 'cerberus' ? EMBERS : undefined;
+  const put = (f: Frame, x: number, up: number, dir?: 1 | -1): JumpFrame => {
+    // The wendigo goes about upright, so it reaches up and hangs by its arms rather than tipping back.
+    if (kind === 'wendigo' && Math.abs(f.rot ?? 0) > 20 && f.pose.pose !== 'run') f = { ...f, pose: { ...f.pose, pose: 'jump' }, rot: (f.rot ?? 0) * 0.12 };
+    return { ...f, x, y: y0 + up, ...(dir && { dir }) };
+  };
+  const sparks = kind === 'cerberus' || kind === 'xiuhcoatl' ? EMBERS : undefined;
+  const glow = kind === 'raiju' ? BOLTS : FOXFIRE;
   const kick = (x: number, up: number) => fx.kick(x, y0 + up, sparks?.[Math.floor(t * 50) % 2]);
 
   if (t < who.wind) {
@@ -167,8 +176,8 @@ function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | nu
       const x = mix(spot(i), spot(i + 1), u);
       const up = from + j.y(s);
       if (who.up === 'steps') {
-        if (first(trip, `step${i}`)) for (let k = 0; k < 2; k++) fx.kick(x + MID, y0 + from + 3, FOXFIRE[k]);
-        if (Math.floor(s * 22) % 2 && first(trip, `trail${i}.${Math.floor(s * 22)}`)) fx.kick(x + MID - dir * 16, y0 + up + 10, FOXFIRE[i % 2]);
+        if (first(trip, `step${i}`)) for (let k = 0; k < 2; k++) fx.kick(x + MID, y0 + from + 3, glow[k]);
+        if (Math.floor(s * 22) % 2 && first(trip, `trail${i}.${Math.floor(s * 22)}`)) fx.kick(x + MID - dir * 16, y0 + up + 10, glow[i % 2]);
         return put({ pose: { pose: 'run', step: Math.min(Math.floor(u * 24) / 6, 3.8), eyes: 'happy' }, rot: -34 * v, origin: ORIGIN }, x, up, dir);
       }
       const pose: Pose = { pose: 'jump', eyes: v > 0.2 ? 'open' : 'happy', mouth: true, tail: 0 };

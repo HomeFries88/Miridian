@@ -5,7 +5,7 @@
  */
 import type { Assignment, AssignmentType, DailyPlan } from '../types';
 import type { PetKind } from './petArt';
-import { hhmmToMin } from './dates';
+import { daysBetween, hhmmToMin, toISODate } from './dates';
 import { segDone } from './scheduler';
 import { score } from './scoring';
 
@@ -41,6 +41,9 @@ const openParts = (s: Snapshot) =>
 /** Was that the last thing planned for today? */
 const planDone = (before: Snapshot, after: Snapshot) => openParts(before) > 0 && openParts(after) === 0;
 
+/** Finished this many days before it's due is lightning fast: the raiju's moment. */
+const EARLY = 2;
+
 /** An assignment was just checked off. */
 export function finishStars(before: Snapshot, after: Snapshot, id: string, nowMs: number): Stars {
   const a = before.assignments.find((x) => x.id === id);
@@ -54,8 +57,12 @@ export function finishStars(before: Snapshot, after: Snapshot, id: string, nowMs
   if (s.overdue && !before.assignments.some((x) => x.id !== id && late(x))) stars.push([{ pet: 'baku' }]);
   if (s.overdue) stars.push([{ pet: 'phoenix' }]);
   if (a.type === 'project') stars.push([{ pet: 'redpanda' }]);
+  // The first one today lights the xiuhcoatl's new sun.
+  if (!before.assignments.some((x) => x.completed && x.type !== 'event' && x.completedAt && toISODate(new Date(x.completedAt)) === before.today)) stars.push([{ pet: 'xiuhcoatl' }]);
   if (s.quadrant === 'do') stars.push([{ pet: 'dragon' }]);
   const common: Moment[] = [];
+  const early = daysBetween(before.today, a.dueDate);
+  if (early >= EARLY) common.push({ pet: 'raiju', n: early });
   if (s.quadrant === 'quick') common.push({ pet: 'bunny' });
   if (a.type === 'daily' || a.type === 'task') common.push({ pet: 'dog' });
   if (common.length) stars.push(common);
@@ -83,6 +90,10 @@ export function partStars(before: Snapshot, after: Snapshot, blockId: string): S
 export const searchStars = (found: number): Stars => [[{ pet: 'bat', n: found }]];
 /** You exported or printed something: the mimic's moment. `n`: how many pages it's good for. */
 export const exportStars = (n: number): Stars => [[{ pet: 'mimic', n: Math.min(Math.max(Math.ceil(n / 8), 1), 5) }]];
+
+/** You changed the theme: the bakunawa's moment. You changed the plan by hand (and it'll stay that way): the wendigo's. */
+export const THEME_STARS: Stars = [[{ pet: 'bakunawa' }]];
+export const EDIT_STARS: Stars = [[{ pet: 'wendigo' }]];
 
 /** How many study blocks are checked off today: the pebbles in the penguin's nest. */
 export const pebbles = (s: Snapshot) => (s.plan?.date === s.today ? s.plan.blocks.filter((b) => b.kind === 'study' && b.segments.length > 0 && b.segments.every((x) => segDone(b, x))).length : 0);

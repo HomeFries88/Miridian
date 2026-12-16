@@ -29,7 +29,11 @@ export type PetKind =
   | 'otter'
   | 'bat'
   | 'baku'
-  | 'mimic';
+  | 'mimic'
+  | 'bakunawa'
+  | 'raiju'
+  | 'xiuhcoatl'
+  | 'wendigo';
 
 export interface Pose {
   /** run: flat out (see GAITS). slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from.
@@ -50,7 +54,8 @@ export interface Pose {
    * Each creature's own extra. Dragon: a puff of fire. Kitsune: its spirit flames. Frog: tongue out.
    * Phoenix: embers. Unicorn: horn glowing. Raccoon / panda: a cookie / bamboo in its paws.
    * Cerberus: its right head blinks (asleep: keeps watch). Cat: a paw reaching out. Owl: glasses on, reading.
-   * Baku: trunk up, breathing something in. Mimic: lid thrown wide open.
+   * Baku: trunk up, breathing something in. Mimic: lid thrown wide open. Bakunawa: jaws open wide enough for a moon.
+   * Raiju: charged up, its fur on end. Xiuhcoatl: ablaze. Wendigo: breathing out the cold.
    */
   fire?: boolean;
   /** Cerberus, split into three one-headed wolves: 1 carries the sword, 2 doesn't. */
@@ -60,7 +65,8 @@ export interface Pose {
   down?: number;
   /** Kitsune: how many tails it has grown (3–9). */
   tails?: number;
-  /** Axolotl: how much of its tail has grown back (0–1; left out: all of it). */
+  /** Axolotl: how much of its tail has grown back (0–1; left out: all of it).
+   *  Bakunawa: where the moon it swallowed is (1 in its neck – 0 in its belly; left out: it hasn't). */
   grow?: number;
 }
 
@@ -2328,7 +2334,458 @@ function mimic(s: Pose): Pix {
   return p.outline(k);
 }
 
-const DRAW: Record<PetKind, (s: Pose) => Pix> = { cat, dog, fox, dragon, redpanda, bunny, capybara, frog, kitsune, bird, owl, penguin, phoenix, unicorn, ghost, cerberus, duck, raccoon, axolotl, panda, otter, bat, baku, mimic };
+// ── The sea serpent, the thunder beast, the fire serpent and the winter spirit ──
+/** A snake's body: overlapping rounds along `at(t)`, from the tip of its tail (0) to its neck (1), `girth(t)` thick. */
+function snake(p: Pix, at: (t: number) => [number, number], girth: (t: number) => number, color: (t: number, i: number) => string, n = 34) {
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const [x, y] = at(t);
+    p.ell(x, y, girth(t), girth(t), color(t, i));
+  }
+}
+const mixTo = (a: number, b: number, u: number) => a + (b - a) * u;
+/** A point on a curve from a to c, pulled toward b. */
+const bend = (a: [number, number], b: [number, number], c: [number, number], u: number): [number, number] => [
+  (1 - u) ** 2 * a[0] + 2 * u * (1 - u) * b[0] + u * u * c[0],
+  (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * b[1] + u * u * c[1],
+];
+/** These take a step in eight drawings instead of four, so they flow: how many screen px each one covers. */
+const FLOWS: Partial<Record<PetKind, number>> = { bakunawa: 4, xiuhcoatl: 3.6, wendigo: 4.4 };
+/** Which step of its walk it's on after `dist` px, and how much it bobs (those that flow don't). */
+export function walkStep(kind: PetKind, dist: number): { step: number; bob: boolean } {
+  const px = FLOWS[kind];
+  if (px) return { step: Math.floor(dist / px) % 8, bob: false };
+  const step = Math.floor(dist / 6) % 4;
+  return { step, bob: step % 2 === 1 };
+}
+
+/** Where the bakunawa's open mouth is (pixels), in the air and coiled up. */
+export const BAKUNAWA_MOUTH = { fly: [29, 11] as XY, sit: [26, 9] as XY };
+/** Bakunawa: the moon-eating serpent of the Philippine seas. Deep blue, finned like a fish, a crescent on its brow. */
+function bakunawa(s: Pose): Pix {
+  const o = '#3d5fae', d = '#2a4385', b = '#bfe9ee', f = '#3fc6c4', fd = '#23939c', g = '#ffe08a', k = '#111c3d', e = '#0d1530';
+  const p = new Pix(9, 4, 3, 1);
+  const glow = s.grow; // where the moon is on its way down (1 neck – 0 belly); undefined: it hasn't got one
+  const st = s.step ?? 0;
+  /** Its head: (x, y) is the back of it. */
+  const head = (x: number, y: number, up = 0) => {
+    // Gill fins fanned out behind its jaw.
+    const flare = s.ear || s.fire ? 1 : 0;
+    p.line([x + 2, y + 3], [x - 2 - flare, y - 1 - flare], f).line([x + 2, y + 4], [x - 3 - flare, y + 2], f).line([x + 2, y + 5], [x - 2 - flare, y + 5 + flare], f);
+    p.line([x + 2, y + 2], [x, y - 1 - flare], fd).line([x + 2, y + 4], [x - 2, y + 3], fd).line([x + 2, y + 6], [x, y + 6 + flare], fd);
+    const wide = s.fire;
+    p.ell(x + 5, y + 3.4, 4.2, 3.7, o);
+    p.rect(x + 6, y + 2, 5, 3, o).rect(x + 10, y + 1, 2, 1, o).px(x + 11, y + 2, o); // a blunt muzzle, nostrils raised
+    if (wide) {
+      // The mouth that swallows moons.
+      p.rect(x + 7, y + 4, 5, 5, MOUTH).rect(x + 6, y + 5, 2, 4, MOUTH).rect(x + 8, y + 7, 3, 1, TONGUE);
+      p.rect(x + 4, y + 9, 8, 1, b).rect(x + 5, y + 10, 6, 1, b).rect(x + 4, y + 7, 2, 3, b).px(x + 11, y + 8, '#ffffff').px(x + 8, y + 4, '#ffffff').px(x + 11, y + 4, '#ffffff');
+    } else if (s.mouth) {
+      p.rect(x + 7, y + 5, 4, 1, MOUTH).rect(x + 4, y + 6, 7, 2, b).px(x + 10, y + 5, '#ffffff').px(x + 8, y + 6, TONGUE);
+    } else p.rect(x + 4, y + 5, 7, 2, b).px(x + 10, y + 4, d).px(x + 9, y + 5, d).px(x + 10, y + 5, '#ffffff');
+    // A crest of two small horns, and the crescent.
+    p.pts([[x + 2, y - 1], [x + 1, y - 2], [x + 4, y - 1], [x + 3, y - 2], [x + 3, y - 3 + up]], f);
+    p.pts([[x + 3, y + 1], [x + 2, y + 2], [x + 3, y + 3]], g);
+    const [ex, ey] = [x + 7, y + 2];
+    if (s.eyes === 'blink') p.rect(ex - 1, ey, 3, 1, g);
+    else if (s.eyes === 'happy') p.pts([[ex - 1, ey], [ex, ey - 1], [ex + 1, ey]], g);
+    else p.rect(ex - 1, ey - 1, 2, 2, g).rect(ex, ey - 1, 1, 2, e);
+  };
+  /** A whisker trailing off its nose. */
+  const whisker = (x: number, y: number, lag: number) => {
+    const w = Math.round(Math.sin((st / 8) * Math.PI * 2 + lag));
+    p.pts([[x, y], [x - 1, y + 1], [x - 2, y + 2], [x - 3, y + 2 + w], [x - 4, y + 2 + w]], g);
+  };
+  const lit = (t: number) => glow !== undefined && Math.abs(t - mixTo(0.5, 0.95, glow)) < 0.12;
+  const skin = (t: number, i: number) => (lit(t) ? '#b9ccff' : i % 6 < 2 ? d : o);
+  if (s.pose === 'sleep' || s.pose === 'sit') {
+    const nap = s.pose === 'sleep';
+    const tail = s.tail ?? 0;
+    // Coiled up: the tail curls out in front, flukes fanning.
+    const tip: [number, number] = [27.5, 18.4 - tail];
+    const out = (t: number) => bend(tip, [25, 22.5], [16, 20.4], t);
+    const [tx, ty] = tip;
+    p.poly([[tx - 1, ty + 1], [tx + 4, ty - 3], [tx + 2.4, ty], [tx + 4.6, ty + 2.4], [tx, ty + 2]], f);
+    snake(p, out, (t) => 1 + t * 1.6, skin, 16);
+    p.ell(14, 19.6, 10.4, 3.5, o).ell(14, 20.8, 9, 1.9, b);
+    for (const x of [6, 10, 14, 18, 22]) p.px(x, 18, d).px(x - 1, 19, d);
+    if (nap) {
+      p.ell(14, 16.2, 8, 2.8, o).ell(14, 17.6, 7, 1, d);
+      for (const x of [8, 11]) p.pts([[x, 13], [x + 1, 13], [x, 12]], f);
+      s = { ...s, eyes: 'blink', fire: false, mouth: false };
+      head(14, 11);
+      return p.outline(k);
+    }
+    p.ell(13.6, 15.6, 7.6, 2.9, glow !== undefined && glow < 0.5 ? '#b9ccff' : o).ell(13.6, 17, 6.6, 1.1, d);
+    // Neck rising in an S.
+    const neck = (t: number): [number, number] => (t < 0.5 ? bend([12, 15], [6.5, 13.5], [10, 10], t * 2) : bend([10, 10], [12.4, 7.6], [17, 8], t * 2 - 1));
+    for (const t of [0.2, 0.42, 0.6, 0.78]) {
+      const [x, y] = neck(t);
+      p.poly([[x - 1, y - 2], [x - 4.4, y - 3.4], [x - 2, y + 1.5]], f);
+    }
+    snake(p, neck, (t) => 2.9 - t * 0.3, (t, i) => (glow !== undefined && Math.abs(t - glow) < 0.14 ? '#b9ccff' : i % 6 < 2 ? d : o), 24);
+    for (const t of [0.12, 0.24, 0.36, 0.48, 0.6]) {
+      const [x, y] = neck(t);
+      p.rect(Math.round(x + 0.6), Math.round(y - 0.4), 2, 2, b);
+    }
+    head(14, 4);
+    p.outline(k);
+    whisker(25, 10, 0);
+    return p;
+  }
+  // Swimming through the air: a wave runs down its body from head to tail.
+  const leap = s.pose === 'jump';
+  const ph = (st / 8) * Math.PI * 2;
+  const at = (t: number): [number, number] => [mixTo(-7, 19, t), 13.4 + (leap ? (1 - t) * 4 - 1 : 0) + Math.sin(t * 7 + ph) * mixTo(4.2, 1.2, t)];
+  const girth = (t: number) => (t < 0.65 ? mixTo(0.9, 3.5, (t / 0.65) ** 0.8) : mixTo(3.5, 3, (t - 0.65) / 0.35));
+  // Flukes, and a ragged sail along its back.
+  const [tx, ty] = at(0);
+  const [nx, ny] = at(0.1);
+  const a = Math.atan2(ty - ny, tx - nx);
+  const fluke = (da: number, r: number): [number, number] => [tx + Math.cos(a + da) * r, ty + Math.sin(a + da) * r];
+  p.poly([[nx, ny], fluke(0.75, 5.4), fluke(0, 1.8), fluke(-0.75, 5.4)], f);
+  for (let i = 3; i < 13; i++) {
+    const t = i / 14;
+    const [x, y] = at(t);
+    const tall = i % 2 ? 2.8 : 1.6;
+    p.poly([[x - 1.6, y - girth(t) + 1], [x - 2.4, y - girth(t) - tall], [x + 1.6, y - girth(t) + 1]], i % 2 ? f : fd);
+  }
+  snake(p, at, girth, skin, 44);
+  for (let i = 8; i <= 40; i++) {
+    const t = i / 42;
+    const [x, y] = at(t);
+    p.ell(x, y + girth(t) * 0.55, girth(t) * 0.6, girth(t) * 0.45, lit(t) ? '#fff6d0' : b);
+  }
+  // Two fins to steer by, the near one sculling.
+  const [sx, sy] = at(0.7);
+  const down = Math.sin(ph) * 2;
+  p.poly([[sx + 1.5, sy + 0.5], [sx - 6, sy + 4.5 + down], [sx - 3.4, sy + 5.6 + down], [sx - 2, sy + 2.5]], f);
+  p.line([sx, sy + 1], [sx - 5, sy + 4 + down], fd);
+  const [hx, hy] = at(1);
+  head(Math.round(hx - 2), Math.round(hy - 4.4));
+  p.outline(k);
+  if (!s.fire) whisker(Math.round(hx + 9), Math.round(hy + 2), 1);
+  return p;
+}
+
+const RAIJU_HEAD = [
+  '..a..aa.....',
+  '.yaa.oaa....',
+  '..oaooooo...',
+  'yyooooooooo.',
+  '.yooooooooo.',
+  'yyowwoooooon',
+  '.yywwwwwwww.',
+  '...ywwwwww..',
+];
+/** Raiju: the beast that comes down with the lightning. Storm-grey fur, a bolt for a tail. */
+function raiju(s: Pose): Pix {
+  const pal: Palette = { o: '#8a9fdc', a: '#5d71b8', w: '#e8efff', y: '#ffe14d', n: '#232a4a' };
+  const { o, a, w, y } = pal;
+  const far = '#4f61a4', hot = '#fffbe0', k = '#1f2648', e = '#171d38';
+  const p = new Pix(7, 2, 3);
+  const tail = s.tail ?? 0;
+  const on = !!s.fire; // crackling: its fur stands on end
+  const head = (x: number, yy: number) => {
+    p.stamp(x, yy, RAIJU_HEAD, pal);
+    if (s.ear) p.px(x + 2, yy - 1, a);
+    const [ex, ey] = [x + 7, yy + 4];
+    if (s.eyes === 'blink') p.rect(ex - 1, ey, 2, 1, e);
+    else if (s.eyes === 'happy') p.pts([[ex - 1, ey], [ex, ey - 1], [ex + 1, ey]], e);
+    else p.rect(ex, ey - 1, 1, 2, e).px(ex - 1, ey - 1, y);
+    if (s.mouth) p.rect(x + 7, yy + 7, 3, 1, MOUTH).px(x + 8, yy + 8, TONGUE).px(x + 9, yy + 6, '#ffffff');
+  };
+  /** A bolt of lightning through these points: thick where it starts, sharp where it ends. */
+  const bolt = (list: [number, number][]) => {
+    const n = list.length - 1;
+    for (let i = 0; i < n; i++) {
+      const [x0, y0] = list[i];
+      const [x1, y1] = list[i + 1];
+      const l = Math.hypot(x1 - x0, y1 - y0) || 1;
+      const [nx, ny] = [-(y1 - y0) / l, (x1 - x0) / l];
+      const [r0, r1] = [1.9 * (1 - i / n) + 0.5, 1.9 * (1 - (i + 1) / n) + 0.3];
+      p.poly([[x0 + nx * r0, y0 + ny * r0], [x1 + nx * r1, y1 + ny * r1], [x1 - nx * r1, y1 - ny * r1], [x0 - nx * r0, y0 - ny * r0]], y).line([x0, y0], [x1, y1], y);
+    }
+  };
+  /** Hackles up along the back. */
+  const hackles = (list: [number, number][]) => list.forEach(([x, yy], i) => p.poly([[x - 1.5, yy + 1.5], [x - 2.5, yy - (on ? 3.5 : 1.6) - (i % 2)], [x + 1.5, yy + 1.5]], on ? y : a));
+  const sparks = (list: XY[]) => {
+    if (on) list.forEach(([x, yy], i) => (i + (s.step ?? 0) + tail) % 2 === 0 && p.pts([[x, yy], [x + 1, yy - 1], [x + 1, yy + 1]], i % 2 ? hot : y));
+  };
+  if (s.pose === 'sleep') {
+    // Curled round itself, tail over its nose. (They say it sleeps in people's navels.)
+    p.ell(15, 18, 9.2, 4.8, o).ell(14, 20.4, 7, 2, a);
+    hackles([[9, 14], [12, 13], [15, 13]]);
+    s = { ...s, eyes: 'blink', mouth: false };
+    head(15, 13);
+    bolt([[6, 19], [10, 21], [13, 19], [18, 21], [22, 20]]);
+    return p.outline(k);
+  }
+  const bolts: [number, number][][] = [
+    [[9, 17], [2, 14.5], [5.5, 10.5], [-1.5, 8], [1.5, 1.5]],
+    [[9, 17], [2, 13.5], [6, 10], [0, 6.5], [4, 0.5]],
+    [[9, 17], [1.5, 15.5], [4.5, 11.5], [-3, 9.5], [-1.5, 3]],
+  ];
+  if (s.pose === 'sit') {
+    bolt(bolts[tail]);
+    p.ell(12.6, 17.6, 5, 5, o); // haunches
+    p.poly([[10, 16], [15, 7], [21, 10], [21, 18], [14, 21]], o);
+    p.ell(19.4, 13.4, 2.3, 4, w);
+    leg(p, 20, 15, 0, false, far);
+    leg(p, 17, 15, 0, false, o);
+    p.rect(17, 22, 3, 1, w).rect(10, 21, 7, 2, a).rect(15, 22, 2, 1, w);
+    hackles([[9.5, 14], [11.5, 11], [13.5, 8.5]]);
+    p.pts([[11, 17], [12, 16], [13, 17], [14, 16], [15, 17]], y);
+    head(14, 2);
+    p.outline(k);
+    sparks([[6, 9], [23, 3], [12, 3], [25, 13], [3, 18]]);
+    return p;
+  }
+  if (s.pose === 'run') {
+    // Flat out: a streak, its tail cracking behind it.
+    const st = s.step ?? 0;
+    const g = running(p, s, SUPPLE, { hip: [9.4, 14.2], sh: [19, 14], r: [3.5, 3, 3.6], legs: [8, 7.4], reach: 0.95, flex: 1.1, rock: 1, coat: o, near: o, far, paw: w, farPaw: w });
+    const flick = st % 2 ? 2 : -1;
+    g.legs('far');
+    bolt([[g.hip[0] - 2, g.hip[1] - 1], [g.hip[0] - 6, g.hip[1] - 3 + flick], [g.hip[0] - 7, g.hip[1] + flick * 0.5], [g.hip[0] - 12, g.hip[1] - 2], [g.hip[0] - 15, g.hip[1] + flick]]);
+    g.body();
+    hackles([0.1, 0.35, 0.6, 0.85].map((t) => [g.back(t)[0], g.back(t)[1] - 3] as [number, number]));
+    g.marks([[0.1, -0.5], [0.22, 0.5], [0.34, -0.5], [0.46, 0.5], [0.58, -0.5]], y);
+    g.legs('near');
+    head(Math.round(18 + g.head[0]), Math.round(6 + g.head[1]));
+    p.outline(k);
+    feetAlight(p, g.feet, st, y, hot);
+    return p;
+  }
+  // Standing, walking, jumping.
+  const b: Build = { back: 9, front: 18, top: 15, near: o, far, paw: w, farPaw: w };
+  legs(p, s, b, 'far');
+  bolt(bolts[tail].map(([x, yy]) => [x, yy - 3]));
+  p.ell(11, 14, 4, 3.8, o).ell(15, 13.8, 5, 3.2, o).ell(19, 13.2, 4, 4.3, o);
+  p.ell(16, 16, 4, 1.2, w);
+  hackles([[9, 10.6], [12, 10.8], [15, 10.6], [18, 9]]);
+  p.pts([[10, 14], [11, 13], [12, 14], [13, 13], [14, 14]], y);
+  legs(p, s, b, 'near');
+  head(17, 4);
+  p.outline(k);
+  sparks([[4, 6], [27, 4], [14, 5], [28, 16], [2, 16]]);
+  return p;
+}
+
+/** Xiuhcoatl: the Aztec fire serpent that carries the sun. Turquoise, banded like a mosaic, its snout curled back over its brow. */
+function xiuhcoatl(s: Pose): Pix {
+  const o = '#2fbcae', d = '#1b8d8c', c = '#f7e6bd', r = '#e0503c', g = '#ffc23d', k = '#0d3639', e = '#0a2527';
+  const p = new Pix(8, 3, 4);
+  const st = s.step ?? 0;
+  const band = (_t: number, i: number) => (i % 9 === 0 ? c : i % 3 === 0 ? d : o);
+  const flames: [number, number, number][] = [];
+  /** Tongues of fire: where, and how tall (drawn last, so they glow). */
+  const fireUp = () => {
+    const pulse = Math.floor(st * 1.5) + (s.tail ?? 0);
+    flames.forEach(([x, y, h], i) => {
+      const lean = (pulse + i) % 2;
+      const X = Math.round(x), Y = Math.round(y);
+      for (let j = 0; j < h; j++) p.rect(X - (j < h - 2 ? 1 : 0) - (j === h - 1 ? lean : 0), Y - j, j < h - 2 ? 3 : 1, 1, j < h * 0.3 ? g : j < h * 0.65 ? '#ff8a2b' : r);
+      p.px(X, Y, '#fff3c4');
+    });
+  };
+  const head = (x: number, y: number) => {
+    // The snout: up, and curled right back, with stars along it.
+    p.thick(snap([[x + 8, y + 4], [x + 9, y + 3], [x + 10, y + 1], [x + 9, y - 1], [x + 7, y - 2], [x + 6, y - 1]]), r);
+    p.ell(x + 4.6, y + 4, 4.4, 3.6, o).rect(x + 5, y + 3, 5, 3, o);
+    p.pts([[x + 10, y + 2], [x + 10, y], [x + 8, y - 2]], c);
+    // A plumed ruff behind the jaw.
+    p.pts([[x - 1, y + 1], [x - 2, y], [x - 1, y + 3], [x - 2, y + 3], [x - 3, y + 3], [x - 1, y + 5], [x - 2, y + 6]], g);
+    p.pts([[x, y + 1], [x, y + 2], [x, y + 3], [x, y + 4], [x, y + 5]], r);
+    if (s.mouth || s.fire) {
+      p.rect(x + 5, y + 6, 5, 2, MOUTH).rect(x + 4, y + 8, 5, 1, c).px(x + 9, y + 6, '#ffffff').px(x + 6, y + 6, '#ffffff').px(x + 7, y + 7, TONGUE);
+    } else p.rect(x + 4, y + 6, 6, 1, c).rect(x + 5, y + 7, 3, 1, c).px(x + 9, y + 7, '#ffffff');
+    // A heavy brow over a round eye, the way the stone carvings have it.
+    const [ex, ey] = [x + 5, y + 4];
+    const brow = s.eyes === 'happy' ? 3 : 2; // (raised when it's pleased, so it doesn't look cross)
+    p.rect(ex - 2, ey - brow, 4, 1, g).px(ex + 2, ey - brow + 1, g);
+    if (s.eyes === 'blink') p.rect(ex - 1, ey, 3, 1, e);
+    else if (s.eyes === 'happy') p.pts([[ex - 1, ey], [ex, ey - 1], [ex + 1, ey]], e);
+    else p.rect(ex - 1, ey - 1, 2, 2, '#ffffff').rect(ex, ey - 1, 1, 2, e);
+  };
+  if (s.pose === 'sit' || s.pose === 'sleep') {
+    const nap = s.pose === 'sleep';
+    const tail = s.tail ?? 0;
+    const tip: [number, number] = [3.5 - tail * 0.5, nap ? 18 : 11 - tail];
+    // Tail up behind it like a torch.
+    snake(p, (t) => bend(tip, [0, 20], [10, 20], t), (t) => 1.1 + t * 1.4, band, 18);
+    p.ell(14.5, 19.8, 9.6, 3.2, o);
+    for (const x of [7, 12, 17, 22]) p.rect(x, 18, 1, 4, c).rect(x + 1, 18, 2, 4, d);
+    if (nap) {
+      p.ell(13.6, 16.6, 6.6, 2.4, o).rect(10, 15, 1, 3, c).rect(11, 15, 2, 3, d);
+      s = { ...s, eyes: 'blink', mouth: false, fire: false };
+      head(14, 12);
+      p.outline(k);
+      flames.push([tip[0], tip[1] - 2, 3]);
+      fireUp();
+      return p;
+    }
+    p.ell(13.6, 16, 6.8, 2.7, o).rect(9, 14, 1, 4, c).rect(10, 14, 2, 4, d).rect(16, 14, 1, 4, c);
+    const neck = (t: number) => bend([12, 15.5], [8, 8.5], [17, 8.4], t);
+    for (const t of [0.15, 0.4, 0.62]) {
+      const [x, y] = neck(t);
+      p.poly([[x, y - 2], [x - 4.6, y - 2.6], [x - 1.6, y + 1.6]], r);
+    }
+    snake(p, neck, (t) => 2.8 - t * 0.2, band, 20);
+    head(14, 4);
+    p.outline(k);
+    flames.push([tip[0], tip[1] - 2, s.fire ? 7 : 5]);
+    if (s.fire) flames.push([7, 12, 5], [11, 3, 4], [24, 17, 4]);
+    fireUp();
+    return p;
+  }
+  // Along the ground: the body ripples back from its neck in loops.
+  const fast = s.pose === 'run';
+  const leap = s.pose === 'jump';
+  const ph = (st / (fast ? RUN_FRAMES : 8)) * Math.PI * 2;
+  const nk: [number, number] = [fast ? 18 : 16.5, leap ? 15 : 18.6];
+  const top: [number, number] = fast ? [22, 13] : [20, 10.5];
+  const tall = fast ? 5.4 : leap ? 1.5 : 3.6;
+  const at = (t: number): [number, number] => {
+    if (t > 0.76) return bend(nk, [nk[0] + (fast ? 3.5 : 4.6), nk[1] - 0.6], top, (t - 0.76) / 0.24);
+    const u = t / 0.76;
+    const hump = (0.5 + 0.5 * Math.sin(u * 9.4 + ph)) * tall * Math.sin(Math.PI * Math.min(u * 0.9 + 0.1, 1)) ** 0.6;
+    return [mixTo(-5, nk[0], u), (leap ? mixTo(20, nk[1], u) : nk[1] + (1 - u) * 1.6) - hump];
+  };
+  const girth = (t: number) => mixTo(1.1, 2.9, Math.min(t / 0.55, 1));
+  for (let i = 2; i < 11; i++) {
+    const t = i / 12.5;
+    const [x, y] = at(t);
+    p.poly([[x + 1.2, y - girth(t) + 1], [x - 2.6, y - girth(t) - 2], [x - 1.6, y - girth(t) + 1]], r);
+  }
+  snake(p, at, girth, band, 44);
+  head(Math.round(top[0] - 3), Math.round(top[1] - 4.5));
+  p.outline(k);
+  const [tx, ty] = at(0);
+  flames.push([tx - 1, ty - 1, fast || s.fire ? 6 : 5]);
+  if (fast || s.fire) flames.push([at(0.3)[0], at(0.3)[1] - 4, 4], [at(0.58)[0], at(0.58)[1] - 4, 3]);
+  fireUp();
+  return p;
+}
+
+const WENDIGO_HEAD = [
+  '...i..i...',
+  '.i.i..i.i.',
+  '.ihihhihi.',
+  'ohhhhhhhh.',
+  'ohhhhhhhhh',
+  'dohhfhhhfh',
+  'dohfffffff',
+  'dohfffffff',
+  'dohhffffff',
+  '.dohhffffi',
+  '.doohiiiib',
+  '..doo.iib.',
+  '..d.o..i..',
+];
+/** Wendigo: a hungry spirit of the northern winter. Tall, thin and shaggy with frost, with a heart of ice. */
+function wendigo(s: Pose): Pix {
+  const o = '#b4c3d6', d = '#8496ae', v = '#6a7b94', face = '#3b485c', ice = '#e2f8ff', arm = '#d3deeb', glow = '#8ce9ff', k = '#222d3f';
+  const p = new Pix(4, 4, 6);
+  const st = s.step ?? 0;
+  const lights = [] as [XY, string][]; // (drawn after the outline)
+  /** Shards of ice growing out of its back: [x, y, which way, how long]. */
+  const shards = (list: [number, number, number, number][]) => {
+    for (const [x, y, a, n] of list) {
+      const [dx, dy] = [Math.cos(a), Math.sin(a)];
+      p.poly([[x - dy * 1.5, y + dx * 1.5], [x + dx * n, y + dy * n], [x + dy * 1.5, y - dx * 1.5]], ice);
+      p.line([x, y], [x + dx * n * 0.6, y + dy * n * 0.6], '#a9dcf0');
+    }
+  };
+  const head = (x: number, y: number) => {
+    // A shaggy hood of frosted hair round a shadowed face, a crown of ice, and a frozen beard.
+    p.stamp(x, y, WENDIGO_HEAD, { h: arm, o, d, f: face, i: ice, b: '#a9dcf0' });
+    if (s.ear) p.px(x + 4, y - 1, ice);
+    const ey = y + 6;
+    if (s.eyes === 'blink') p.rect(x + 4, ey + 1, 2, 1, v).rect(x + 7, ey + 1, 2, 1, v);
+    else if (s.eyes === 'happy') ([[x + 4, ey + 1], [x + 5, ey], [x + 7, ey], [x + 8, ey + 1]] as XY[]).forEach((q) => lights.push([q, glow]));
+    else ([[x + 5, ey], [x + 5, ey + 1], [x + 8, ey], [x + 8, ey + 1]] as XY[]).forEach((q) => lights.push([q, glow]));
+    if (s.fire) p.rect(x + 6, y + 9, 3, 2, '#141d2a');
+    else if (s.mouth) p.rect(x + 6, y + 9, 2, 1, '#141d2a');
+  };
+  const heart = (x: number, y: number) => {
+    p.ell(x + 1, y + 1, 2, 2, '#4d93b5');
+    lights.push([[x, y], '#ffffff'], [[x + 1, y], glow], [[x, y + 1], glow], [[x + 1, y + 1], glow]);
+  };
+  const done = () => {
+    p.outline(k);
+    for (const [[x, y], c] of lights) p.px(x, y, c);
+    return p;
+  };
+  /** Ragged ends of fur. */
+  const ragged = (x: number, y: number, n: number, c: string) => {
+    for (let i = 0; i < n; i++) p.rect(x + i, y, 1, 1 + ((i * 2 + 1) % 3), c);
+  };
+  if (s.pose === 'sleep') {
+    // Drifted over: just a mound of snow, two ice shards and a nose.
+    p.ell(14, 19.4, 11.4, 4, o).ell(13, 17.4, 7.6, 3.4, o);
+    shards([[9, 15, -2.1, 5], [13, 14, -1.6, 4]]);
+    p.ell(13, 16, 6, 1.8, '#f4fbff').ell(20, 18, 4.6, 1.4, '#f4fbff');
+    s = { ...s, eyes: 'blink', mouth: false, fire: false };
+    head(16, 10);
+    ragged(5, 21, 10, d);
+    return done();
+  }
+  if (s.pose === 'sit') {
+    // Hunkered down, knees up, long arms round them.
+    const breath = s.tail === 1 ? 0.4 : 0;
+    shards([[8.6, 14, -2.75, 4], [9, 9.6, -2.55, 5.5], [10.4, 5.4, -2.2, 7]]);
+    p.ell(11.6, 18, 4.4, 4.4, d); // haunches
+    for (let t = 0; t <= 1; t += 0.1) p.ell(mixTo(11.4, 14, t), mixTo(16, 7.4, t), mixTo(3.4, 4.4 + breath, t), 3.4, o);
+    ragged(8, 18, 7, d);
+    heart(15, 11);
+    limb(p, 12, 19, 18, 22, 9, 1, v, face); // far knee
+    limb(p, 12, 19, 16, 22, 11, 1, d, face);
+    limb(p, 10, 9, 18, 18, 13, -1, v, face);
+    limb(p, 11, 8, 19, 17, 13, -1, arm, face);
+    ragged(9, 9, 4, d);
+    head(12, -5);
+    return done();
+  }
+  if (s.pose === 'run') {
+    // Down on all fours, loping over the snow on those long arms.
+    const g = running(p, s, SUPPLE, { hip: [8.6, 13], sh: [18, 10.6], r: [2.5, 2.3, 3.8], legs: [10, 12.5], reach: 1.05, flex: 1, rock: 1.1, coat: o, near: arm, far: v, paw: face, farPaw: face });
+    g.legs('far');
+    const [bx, by] = g.back(0.8);
+    shards([[bx - 9, by - 0.5, -2.5, 4], [bx - 5, by - 1.5, -2.4, 5], [bx - 0.5, by - 3, -2.3, 6.5]]);
+    g.body();
+    for (const t of [0.05, 0.25, 0.45, 0.65]) {
+      const [x, y] = g.back(t);
+      ragged(Math.round(x - 1), Math.round(y + 2), 3, d);
+    }
+    g.legs('near');
+    head(Math.round(17.6 + g.head[0]), Math.round(0.4 + g.head[1]));
+    return done();
+  }
+  // On its hind legs, stooped, its long arms swinging.
+  const leap = s.pose === 'jump';
+  const ph = (st / 8) * Math.PI * 2;
+  const dip = leap ? 0 : Math.abs(Math.cos(ph)) * 1.1; // lower as its stride opens
+  const hip: [number, number] = [11, 12.4 + dip];
+  const sh: [number, number] = [13.6, 4.4 + dip];
+  const foot = (a: number): [number, number] => (leap ? (a ? [7, 20] : [13, 22]) : [10.6 + Math.cos(ph + a) * 4.4, GROUND - Math.max(-Math.sin(ph + a), 0) * 2.6]);
+  const hand = (a: number): [number, number] => (leap ? (a ? [22, -1] : [20, 2]) : [sh[0] + 1.6 - Math.cos(ph + a) * 3.4, 15 + dip + Math.abs(Math.cos(ph + a)) * -0.8]);
+  limb(p, sh[0] + 2, sh[1] + 1, ...hand(Math.PI), 11.5, -1, v, face);
+  limb(p, hip[0], hip[1], ...foot(Math.PI), 10.4, 1, v, face);
+  shards([[hip[0] - 1, hip[1] - 1.5, -2.8, 3.6], [sh[0] - 3.4, sh[1] + 3.4, -2.6, 5], [sh[0] - 3, sh[1] - 0.8, -2.25, 7]]);
+  for (let t = 0; t <= 1; t += 0.08) p.ell(mixTo(hip[0] + 0.6, sh[0], t), mixTo(hip[1], sh[1], t), mixTo(2, 4.2, t ** 0.8), mixTo(2, 3.4, t), o);
+  limb(p, hip[0] - 0.6, hip[1], ...foot(0), 10.4, 1, d, face);
+  ragged(Math.round(hip[0] - 2), Math.round(hip[1] + 1), 5, o);
+  heart(Math.round(sh[0] + 1), Math.round(sh[1] + 5));
+  const near = hand(0);
+  limb(p, sh[0] - 3, sh[1] + 1.2, near[0] - 1, near[1], 12, -1, v);
+  limb(p, sh[0] - 2, sh[1] + 0.6, ...near, 12, -1, arm, face);
+  ragged(Math.round(sh[0] - 4), Math.round(sh[1] + 1), 4, d);
+  head(Math.round(sh[0] - 1), Math.round(sh[1] - 8.6));
+  return done();
+}
+
+const DRAW: Record<PetKind, (s: Pose) => Pix> = { cat, dog, fox, dragon, redpanda, bunny, capybara, frog, kitsune, bird, owl, penguin, phoenix, unicorn, ghost, cerberus, duck, raccoon, axolotl, panda, otter, bat, baku, mimic, bakunawa, raiju, xiuhcoatl, wendigo };
 
 export interface PetInfo {
   id: PetKind;
@@ -2375,6 +2832,10 @@ export const PETS: PetInfo[] = [
   { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'A fiery sword; splits into three wolves', show: 'Finish an exam and it splits into three to howl', speed: 38, move: 'walk', awake: 'any' },
   { id: 'baku', name: 'Baku', sound: 'pfff~', hint: 'The dream eater: nibbles the z’s off sleeping friends', show: 'Finish your last overdue assignment and it swallows the nightmare whole', speed: 24, move: 'walk', awake: 'night' },
   { id: 'mimic', name: 'Mimic', sound: '*creak*', hint: 'Just a treasure chest. Go on, look inside', show: 'Export or print and it spits out the pages', speed: 38, move: 'hop', awake: 'any', climbs: true },
+  { id: 'bakunawa', name: 'Bakunawa', sound: 'ssshhh~', hint: 'Philippine sea serpent. Swims through the air and swallows the moon', show: 'Change the theme and it swallows the old moon, then gives you a new one', speed: 36, move: 'fly', awake: 'night', lands: true },
+  { id: 'raiju', name: 'Raiju', sound: 'krrr-KOW!', hint: 'Japanese thunder beast. Crackles, and calls the lightning down', show: 'Finish something two or more days early and it strikes like lightning', speed: 48, move: 'walk', awake: 'any', climbs: true },
+  { id: 'xiuhcoatl', name: 'Xiuhcoatl', sound: 'tssss!', hint: 'Aztec fire serpent. Its tail is always lit; coils up as warm as the sun', show: 'The first assignment you finish each day lights a new sun', speed: 30, move: 'walk', awake: 'day', climbs: true },
+  { id: 'wendigo', name: 'Wendigo', sound: 'hooo…', hint: 'Algonquian winter spirit, with a heart of ice. Brings its own snow', show: 'Change a block or break in your plan by hand and it freezes it in place', speed: 28, move: 'walk', awake: 'night', climbs: true },
 ];
 
 /** How each creature runs: its 6-frame stride, and what its feet kick up. (Fliers don't run; the penguin toboggans.) */
@@ -2388,7 +2849,7 @@ export interface Gait {
   floats?: boolean;
   /** Runs faster than its walking speed would suggest. */
   pace?: number;
-  kicks: 'dust' | 'foxfire' | 'embers' | 'sparkles' | 'bubbles';
+  kicks: 'dust' | 'foxfire' | 'embers' | 'sparkles' | 'bubbles' | 'bolts' | 'snow';
 }
 export const GAITS: Partial<Record<PetKind, Gait>> = {
   cat: { stride: 56, lift: 6, air: 2, pace: 1.35, kicks: 'dust' },
@@ -2406,6 +2867,9 @@ export const GAITS: Partial<Record<PetKind, Gait>> = {
   kitsune: { stride: 200, lift: 9, air: 2, floats: true, pace: 1.1, kicks: 'foxfire' },
   unicorn: { stride: 78, lift: 8, air: 1, pace: 1.15, kicks: 'sparkles' },
   cerberus: { stride: 66, lift: 7, air: 2, pace: 1.1, kicks: 'embers' },
+  raiju: { stride: 78, lift: 5, air: 2, pace: 1.35, kicks: 'bolts' },
+  xiuhcoatl: { stride: 58, lift: 0, air: 0, floats: true, pace: 1.25, kicks: 'embers' },
+  wendigo: { stride: 84, lift: 8, air: 2, pace: 1.35, kicks: 'snow' },
 };
 /** Which frame to draw, `u` (0–1) of the way through its stride. */
 export const runFrame = ({ floats }: Gait, u: number) => (floats ? Math.floor(u * RUN_FRAMES * 6) / 6 : Math.floor(u * RUN_FRAMES));

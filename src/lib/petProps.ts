@@ -152,7 +152,75 @@ const nightmare = (() => {
   return make(outline(g, '#17102b'));
 })();
 
-const STILL = { page, calendar, ball, crate, box, snow, pebble, yuzu, marshmallow, toasted, bubble, wisp, clam, clamopen, pearl, splash, zed, nightmare };
+/** A moon for the bakunawa to swallow… and the one it gives back, in the theme's own color. */
+const moonIn = (w: string, d: string, k: string) => {
+  const g = grid(15, 15);
+  oval(g, 7.5, 7.5, 6.5, 6.5, d);
+  oval(g, 6.6, 6.8, 5.4, 5.5, w);
+  for (const [x, y] of [[5, 4], [9, 6], [8, 6], [9, 7], [4, 8], [5, 9], [8, 10]]) put(g, x, y, d);
+  return make(outline(g, k));
+};
+const moon = moonIn('#fff6d0', '#e8d28e', '#6b5a2c');
+const newmoon = moonIn('color-mix(in srgb, var(--sky) 45%, #ffffff)', 'var(--sky)', '#2b3440');
+/** The xiuhcoatl's sun, with its rays at two lengths. */
+const sunWith = (long: boolean) => {
+  const g = grid(23, 23);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + (long ? 0 : Math.PI / 8);
+    for (let r = 7; r < (i % 2 === 0 ? 11 : 10); r += 0.5) put(g, Math.floor(11.5 + Math.cos(a) * r), Math.floor(11.5 + Math.sin(a) * r), r > 9 ? '#e0503c' : '#ff8a2b');
+  }
+  oval(g, 11.5, 11.5, 6.4, 6.4, '#ff8a2b');
+  oval(g, 11.5, 11.5, 5.2, 5.2, '#ffc23d');
+  oval(g, 10.8, 10.6, 3, 3, '#fff3c4');
+  return make(g);
+};
+const sun = sunWith(true);
+const sun2 = sunWith(false);
+/** A thundercloud. */
+const cloud = (() => {
+  const g = grid(30, 14);
+  for (const [x, y, r] of [[7, 9, 4.5], [13, 6, 5.5], [20, 7, 5], [24, 10, 3.8], [15, 10, 5]]) oval(g, x, y, r, Math.min(r, 13 - y), '#6d7aa6');
+  for (const [x, y, r] of [[7, 8, 3], [12, 5, 3.6], [19, 6, 3]]) oval(g, x, y, r, r * 0.7, '#97a5d0');
+  return make(outline(g, '#2a3154'));
+})();
+const flake = make(rows(['...w...', '.w.w.w.', '..wbw..', 'wwbwbww', '..wbw..', '.w.w.w.', '...w...'], { w: '#ffffff', b: '#8fd6f2' }));
+/** Today's plan, frozen solid. */
+const icepage = (() => {
+  const g = grid(17, 17);
+  for (let y = 1; y < 16; y++) for (let x = 1; x < 16; x++) if (!((x < 3 || x > 13) && (y < 3 || y > 14))) put(g, x, y, (x + y) % 9 < 2 ? '#e9fbff' : '#a9e1f5');
+  rows(['rrrrrrrrr', 'rrrrrrrrr', 'wwwwwwwww', 'wllwllwww', 'wwwwwwwww', 'wllwrrwww', 'wwwwrrwww', 'wwwwwwwww', 'wwwwwwwww'], { r: '#b98fae', w: '#d5f1fb', l: '#8fb6cc' }).forEach((row, y) => row.forEach((c, x) => put(g, x + 4, y + 4, c)));
+  for (const [x, y] of [[3, 3], [4, 2], [3, 4], [5, 2], [12, 13], [13, 12]]) put(g, x, y, '#ffffff');
+  return make(outline(g, '#3f7f9c'));
+})();
+/** For making a racket with. */
+const pot = make(rows(['.kkkkkkkkk.', 'kaaaaaaaaak', 'kwaaaaaaadk', 'kwaaaaaaadk', 'kaaaaaaaddk', '.kaaaaaddk.', '..kkkkkkk..'], { k: '#2f3843', a: '#a7b2bf', w: '#eef2f6', d: '#76828f' }));
+const spoon = make(rows(['.kk........', 'kookkkkkkk.', 'koooooooook', 'kookkkkkkk.', '.kk........'], { k: '#4a3018', o: '#cf9a5b' }));
+
+/** A bolt of lightning, `w` by `h` px, from the middle of the top to the middle of the bottom. Never the same twice. */
+export function boltSvg(w: number, h: number): string {
+  const cells = { hot: '', glow: '' };
+  const [W, H] = [Math.ceil(w / 2), Math.ceil(h / 2)];
+  const n = Math.max(Math.round(H / 10), 3);
+  // (Uneven jogs, or it looks like a spring.)
+  const cuts = Array.from({ length: n }, () => 0.5 + Math.random());
+  const all = cuts.reduce((a, b) => a + b, 0);
+  let gone = 0;
+  let [x, y] = [W / 2, 0];
+  for (let i = 1; i <= n; i++) {
+    const tx = i === n ? W / 2 : W / 2 + (i % 2 ? 1 : -1) * (0.08 + Math.random() * 0.34) * W;
+    const ty = (H * (gone += cuts[i - 1])) / all;
+    const steps = Math.ceil(Math.max(Math.abs(tx - x), Math.abs(ty - y)));
+    for (let j = 0; j < steps; j++) {
+      const [px, py] = [Math.round(x + ((tx - x) * j) / steps), Math.round(y + ((ty - y) * j) / steps)];
+      cells.glow += `M${px - 1} ${py}h3v1h-3z`;
+      cells.hot += `M${px} ${py}h1v1h-1z`;
+    }
+    [x, y] = [tx, ty];
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><path fill="#ffe14d" d="${cells.glow}"/><path fill="#ffffff" d="${cells.hot}"/></svg>`;
+}
+
+const STILL = { moon, newmoon, sun, sun2, cloud, flake, icepage, pot, spoon, page, calendar, ball, crate, box, snow, pebble, yuzu, marshmallow, toasted, bubble, wisp, clam, clamopen, pearl, splash, zed, nightmare };
 export type PropName = keyof typeof STILL | `nest${number}` | `bamboo${number}` | 'poolback' | 'poolfront';
 const cache = new Map<string, Drawing>();
 export function drawing(name: PropName): Drawing {

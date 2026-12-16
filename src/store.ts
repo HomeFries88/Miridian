@@ -1,4 +1,4 @@
-import { blockStars, emitMoment, finishStars, partStars } from './lib/moments';
+import { EDIT_STARS, THEME_STARS, blockStars, emitMoment, finishStars, partStars } from './lib/moments';
 import { MAX_STEPS, applyStep, makeStep, type Step, type StepKind } from './lib/history';
 import { useSyncExternalStore } from 'react';
 import type { Assignment, AssignmentType, DailyPlan, PersistedState, PlanBlock, PlanSegment, Settings, Tombstone } from './types';
@@ -146,6 +146,7 @@ function commitBlock(plan: DailyPlan, block: PlanBlock, added?: string) {
   const a = added ? state.assignments.find((x) => x.id === added) : undefined;
   const picks = a && !isFinished(a) && plan.picks?.length && !plan.picks.includes(a.id) ? [...plan.picks, a.id] : plan.picks;
   set(syncPlan({ ...state, plan: { ...plan, picks, blocks: plan.blocks.map((b) => (b.id === block.id ? next : b)) } }, true));
+  emitMoment(EDIT_STARS);
 }
 
 function syncPlan(s: AppState, force = false, since?: number): AppState {
@@ -512,6 +513,7 @@ export const actions = {
     const was = plan;
     const blocks = plan.blocks.map((b, j) => (j === i - 1 ? { ...b, breakAfter: m } : b));
     set(syncPlan({ ...state, plan: { ...plan, blocks } }, true));
+    emitMoment(EDIT_STARS);
     const label = m === 0 ? 'No break' : `${m}m break`;
     actions.toast(`${label} after the ${fmt12(before.start)} block — the rest of the plan moved to fit`, () => set({ ...state, plan: was }));
   },
@@ -533,7 +535,9 @@ export const actions = {
     // (the block running now has already used some of its time).
     const st = patch.studyStartTime;
     const since = st && st !== state.settings.studyStartTime && hhmmToMin(st) < nowMinutes() ? hhmmToMin(st) : undefined;
+    const recolored = !!patch.theme && patch.theme !== state.settings.theme;
     set(syncPlan({ ...state, settings: { ...state.settings, ...patch } }, !!state.plan?.locked, since));
+    if (recolored) emitMoment(THEME_STARS);
   },
   /** The kitsune grew a tail: remember it. (Not through setSettings, which would rebuild today's plan.) */
   setPetTails(petTails: number) {

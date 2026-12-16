@@ -8,7 +8,7 @@
  * if the dot isn't in view, the pets do their usual moves (petActs).
  */
 import { ART_H, ART_W, type PetKind } from './petArt';
-import { ACTS, SCALE, arc, at, clamp, digest, ease, faceRoom, go, hop, once, trunk, wag, type Frame, type Stage } from './petActs';
+import { ACTS, newSun, SCALE, arc, at, clamp, digest, ease, faceRoom, go, hop, once, trunk, wag, type Frame, type Stage } from './petActs';
 
 const W = ART_W * SCALE;
 const H = ART_H * SCALE;
@@ -27,6 +27,8 @@ const ABOUT: Partial<Record<PetKind, { what: 'gone' | 'moved' | 'new' | 'seen'; 
   raccoon: { what: 'new', dim: 0, max: 8 },
   ghost: { what: 'new', dim: 0.25, max: 5 },
   baku: { what: 'gone', max: 1 },
+  raiju: { what: 'gone', max: 1 },
+  xiuhcoatl: { what: 'gone', max: 1 },
   bat: { what: 'seen', max: 24 },
 };
 
@@ -102,12 +104,15 @@ interface At {
   rot?: number;
   opacity?: number;
   glow?: boolean;
+  /** …like the sun, not the moon. */
+  sun?: boolean;
 }
 function put(wrap: HTMLElement, ref: DotRef, x: number, y: number, o: At = {}) {
   const el = stand(wrap, ref);
   el.style.transform = `translate(${(x - ref.from.r).toFixed(1)}px, ${(ref.from.r - y).toFixed(1)}px) rotate(${(o.rot ?? 0).toFixed(0)}deg) scale(${(o.sx ?? 1).toFixed(2)}, ${(o.sy ?? o.sx ?? 1).toFixed(2)})`;
   el.style.opacity = `${o.opacity ?? 1}`;
   el.classList.toggle('moon', !!o.glow);
+  el.classList.toggle('sun', !!o.sun);
 }
 
 /**
@@ -562,6 +567,81 @@ export const DOT_ACTS: Partial<Record<PetKind, DotAct>> = {
     if (once(c, 'suck', s > IN)) c.say('*SLUUURP*', 1200);
     if (once(c, 'gulp', s > GULP)) c.say('*gulp*', 800);
     return digest(c, s, IN, GULP);
+  },
+
+  /** Done (the first one today): it catches light, swells, and climbs into the sky as today's sun. */
+  xiuhcoatl(c) {
+    const { p, t, mem: m, dots: [dot] } = c;
+    const goal = clamp(dot.from.x - W / 2 - 60, c.lo, c.hi);
+    if (!m.there) {
+      put(c.wrap, dot, dot.from.x, dot.from.y);
+      const f = dash(c, goal);
+      if (f) return f;
+      m.there = t + 0.001;
+      p.dir = dot.from.x > p.x + W / 2 ? 1 : -1;
+    }
+    const s = t - m.there;
+    const lit = ease((s - 1) / 1.3);
+    const set = ease((s - 4.4) / 0.8);
+    if (once(c, 'lit', s > 1)) ring(c, dot.from.x, dot.from.y, '#ffc23d');
+    put(c.wrap, dot, dot.from.x, dot.from.y + lit * 34 + set * 30, { sx: lerp(1, 20 / dot.from.r, lit) * (1 + (s > 2 ? 0.04 * Math.sin(s * 6) : 0)), opacity: 1 - set, sun: s > 1, rot: s * 30 });
+    return newSun({ ...c, t: s }, false);
+  },
+
+  /** Done (early): turns into lightning, goes straight through it, and comes down the other side. */
+  raiju(c) {
+    const { p, t, mem: m, dots: [dot] } = c;
+    if (!m.there) {
+      m.side ??= dot.from.x > p.x + W / 2 ? 1 : -1;
+      if (m.side === 1 ? dot.from.x - 90 < c.lo : dot.from.x + 90 - W > c.hi) m.side = -m.side;
+      put(c.wrap, dot, dot.from.x, dot.from.y);
+      const f = dash(c, m.side === 1 ? dot.from.x - 90 : dot.from.x + 90 - W);
+      if (f) return f;
+      m.there = t + 0.001;
+      m.x = p.x;
+      c.say('krrr…', 700);
+    }
+    p.dir = m.side as 1 | -1;
+    const s = t - m.there;
+    const CHARGE = 0.7, UP = 0.1, HANG = 0.42, DOWN = 0.1;
+    const top = Math.max(dot.from.y - H * 0.45, 0);
+    const over = clamp(dot.from.x - W / 2, c.lo, c.hi);
+    const far = clamp(m.x + m.side * 150, c.lo, c.hi);
+    const crackling = { pose: 'jump', eyes: 'open', mouth: true, fire: true, tail: wag(c, 50) } as const;
+    if (s < CHARGE) {
+      p.y = 0;
+      put(c.wrap, dot, dot.from.x, dot.from.y);
+      return { pose: { pose: 'walk', step: 0, tail: wag(c, 50), eyes: 'open', fire: s > 0.15 }, sx: 1 + 0.1 * ease(s / CHARGE) + Math.sin(t * 60) * 0.02, sy: 1 - 0.16 * ease(s / CHARGE) };
+    }
+    if (once(c, 'up', true)) c.bolt(m.x + W / 2, 20, dot.from.x, dot.from.y), c.kick(m.x + W / 2, 8, '#ffe14d');
+    if (s < CHARGE + UP) {
+      const u = (s - CHARGE) / UP;
+      (p.x = lerp(m.x, over, u)), (p.y = top * u);
+      return { pose: crackling, rot: -60, origin: '50% 60%', sx: 1.3, sy: 0.6 };
+    }
+    if (once(c, 'hit', true)) {
+      ring(c, dot.from.x, dot.from.y, '#ffe14d');
+      for (let i = 0; i < 4; i++) c.kick(dot.from.x, dot.from.y, i % 2 ? '#ffffff' : '#ffe14d');
+      dot.stand?.remove();
+      dot.stand = null;
+      c.say('KRA-KOOM!', 1100);
+    }
+    const h = s - CHARGE - UP;
+    if (h < HANG) {
+      (p.x = over), (p.y = top + arc(h / HANG) * 14);
+      return { pose: crackling, rot: 360 * ease(h / HANG), origin: '50% 60%' };
+    }
+    if (once(c, 'down', true)) c.bolt(over + W / 2, top + 20, far + W / 2, 4);
+    const d = (h - HANG) / DOWN;
+    if (d < 1) {
+      (p.x = lerp(over, far, d)), (p.y = top * (1 - d));
+      return { pose: crackling, rot: 60, origin: '50% 60%', sx: 1.3, sy: 0.6 };
+    }
+    (p.x = far), (p.y = 0);
+    const e = h - HANG - DOWN;
+    if (once(c, 'land', true)) for (const x of [-14, 0, 14]) c.kick(far + W / 2 + x, 3, '#ffe14d');
+    if (once(c, 'early', e > 0.6)) c.say(`${c.n} days early!`, 1900), c.float('pet-spark', '✦'), c.float('pet-spark', '✦');
+    return e > 2.6 ? null : { pose: { pose: 'sit', tail: wag(c, 80), eyes: e > 0.4 ? 'happy' : 'open', mouth: true, fire: e < 1.1 }, sx: e < 0.2 ? 1.2 : 1, sy: e < 0.2 ? 0.8 : 1 };
   },
 
   /** Done (Quick Wins): catches it on its nose and bounces it through its binkies. */

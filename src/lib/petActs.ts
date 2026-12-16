@@ -5,7 +5,7 @@
  * Three use the engine's own big moves instead (dragon's swoop, phoenix's rebirth, duck's ducklings),
  * and the capybara's hot spring is part of the breaks: see Pets.tsx.
  */
-import { ART_H, ART_W, BAKU_TRUNK, GAITS, runFrame, runHeight, type PetInfo, type PetKind, type Pose } from './petArt';
+import { ART_H, ART_W, BAKUNAWA_MOUTH, BAKU_TRUNK, GAITS, runFrame, runHeight, walkStep, type PetInfo, type PetKind, type Pose } from './petArt';
 import { drawing, type PropName } from './petProps';
 
 export const SCALE = 2;
@@ -69,6 +69,12 @@ export interface Stage {
   addPebble(): void;
   tails(): number;
   growTail(): void;
+  /** Raiju: lightning from (x0, height y0) to (x1, y1). */
+  bolt(x0: number, y0: number, x1: number, y1: number): void;
+  /** Wendigo: a snowflake coming down at x, from height y. */
+  flake(x: number, y: number): void;
+  /** In a habit: anyone near may react now (see petReacts). */
+  notice(power: 'thunder' | 'moon' | 'sunfire' | 'snow'): void;
 }
 export interface Frame {
   pose: Pose;
@@ -114,8 +120,8 @@ export function go(c: Stage, goal: number, speed: number, extra: Partial<Pose> =
     p.y = runHeight(gait, u);
     return { pose: { pose: 'run', step: runFrame(gait, u), eyes: 'happy', mouth: true, ...extra } };
   }
-  const s = Math.floor(p.dist / 6) % 4;
-  return { pose: { pose: 'walk', step: s, eyes: 'open', ...extra }, bob: s % 2 ? SCALE : 0, rot: p.info.move === 'waddle' ? (s === 1 ? 7 : s === 3 ? -7 : 0) : 0 };
+  const { step: s, bob } = walkStep(p.kind, p.dist);
+  return { pose: { pose: 'walk', step: s, eyes: 'open', ...extra }, bob: bob ? SCALE : 0, rot: p.info.move === 'waddle' ? (s === 1 ? 7 : s === 3 ? -7 : 0) : 0 };
 }
 export const wag = (c: Stage, ms = 130) => [0, 1, 2, 1][Math.floor(c.now / ms) % 4];
 /** A happy little hop on the spot. */
@@ -614,6 +620,67 @@ export const ACTS: Partial<Record<PetKind, Act>> = {
     return gone >= 1 ? null : { pose: { pose: 'sit', eyes: 'happy', mouth: Math.floor(t * 6) % 2 === 0 } };
   },
 
+  /** You changed the theme: that's one moon gone, and a new one in its place. */
+  bakunawa: (c) => eatMoon(c, 3.1, 'newmoon', 'a new moon!'),
+
+  /** Finished with days to spare: there and gone in a flash. */
+  raiju(c) {
+    const { p, t, mem: m } = c;
+    const GO = 0.75, FAR = 190, DASH = 0.34;
+    if (once(c, 'go', true)) faceRoom(c, FAR + 60), (m.x = p.x), (m.way = p.dir), c.say('krrr…', 700);
+    const px = m.x + W / 2 + m.way * FAR * 0.55;
+    const hit = GO + DASH * 0.55;
+    // The assignment hasn't a chance.
+    if (t < hit) c.prop('page', 'page', px, 0, { sx: ease(t / 0.25), sy: ease(t / 0.25) });
+    else if (t < hit + 0.7) {
+      const u = (t - hit) / 0.7;
+      c.prop('page', 'page', px + m.way * 26 * u, arc(u * 0.9) * 74, { rot: m.way * 900 * u, opacity: 1 - u * u });
+    } else c.drop('page');
+    if (once(c, 'zap', t > hit)) c.bolt(px, 150, px, 4), c.kick(px, 8, '#ffe14d'), c.kick(px, 8, '#ffffff'), c.say('KRA-KOOM!', 1100);
+    p.y = 0;
+    if (t < GO) return { pose: { pose: 'walk', step: 0, tail: wag(c, 50), eyes: 'open', fire: t > 0.2 }, sx: 1 + 0.1 * ease(t / GO) + Math.sin(t * 60) * 0.02, sy: 1 - 0.16 * ease(t / GO) };
+    const u = (t - GO) / DASH;
+    if (u < 1) {
+      p.x = m.x + m.way * FAR * u;
+      c.kick(p.x + W / 2 - m.way * 24, 12, Math.random() < 0.5 ? '#ffe14d' : '#fffbe0');
+      return { pose: { pose: 'run', step: 3, eyes: 'open', mouth: true }, sx: 1.3, sy: 0.8 };
+    }
+    if (once(c, 'skid', true)) p.dir = -m.way as 1 | -1;
+    if (once(c, 'early', t > GO + DASH + 0.6)) c.say(`${c.n} days early!`, 1900), c.float('pet-spark', '✦'), c.float('pet-spark', '✦');
+    const skid = t - GO - DASH;
+    p.x = m.x + m.way * (FAR + 26 * ease(skid / 0.35));
+    return skid > 2.6 ? null : skid < 0.35 ? { pose: { pose: 'walk', step: 0, eyes: 'open', fire: true }, rot: 10 * (1 - skid / 0.35) } : { pose: { pose: 'sit', tail: wag(c, 80), eyes: 'happy', mouth: true, fire: skid < 1.1 } };
+  },
+
+  /** The first thing you've finished today: kindles the new fire, and up comes the sun. */
+  xiuhcoatl: (c) => newSun(c, true),
+
+  /** You changed the plan by hand: now it's set in ice. */
+  wendigo(c) {
+    const { p, t, mem: m } = c;
+    const BLOW = 0.9, SET = 2.2, END = 4.9;
+    p.y = 0;
+    if (once(c, 'go', true)) faceRoom(c, 120), c.say('this way?', 1000);
+    const x = p.x + W / 2 + p.dir * 66;
+    const cold = ease((t - BLOW) / (SET - BLOW));
+    const gone = ease((t - END + 0.6) / 0.6);
+    if (t < SET) c.prop('plan', 'calendar', x + (cold > 0 ? Math.sin(t * 44) * 1.4 * cold : 0), arc(t / 0.4) * 10, { sx: ease(t / 0.3), sy: ease(t / 0.3) });
+    else {
+      const pop = Math.exp(-7 * (t - SET));
+      c.prop('plan', 'icepage', x, 0, { sx: 1 + 0.18 * pop, sy: 1 + 0.18 * pop, opacity: 1 - gone });
+    }
+    const blow = t > BLOW && t < SET;
+    if (blow) {
+      const [mx, my] = at(p, 24, 5);
+      if (Math.random() < c.dt * 22) c.kick(mx + p.dir * 8, my, '#a9dcf0');
+      if (Math.random() < c.dt * 22) c.kick(x - p.dir * 8, 10 + Math.random() * 18, '#ffffff');
+      if (once(c, 'hoo', true)) c.say('hoooo…', 1200);
+    }
+    if (once(c, 'set', t > SET)) (m.set = t), c.say('there. it stays.', 1900), c.kick(x, 8, '#a9e1f5'), c.kick(x, 20, '#ffffff');
+    if (m.set && t < END - 0.6 && Math.random() < c.dt * 4) c.flake(x + (Math.random() - 0.5) * 60, 80);
+    return t > END ? null : { pose: { pose: 'sit', tail: wag(c, 420), eyes: t > SET + 0.3 ? 'happy' : 'open', fire: blow }, rot: blow ? 8 : t > SET && t < SET + 0.5 ? -5 * arc((t - SET) / 0.5) : 0, origin: '50% 92%' };
+  },
+
   /** First look at Miridian today: sings what's due. */
   bird(c) {
     const { p, t, mem: m } = c;
@@ -634,9 +701,148 @@ export const ACTS: Partial<Record<PetKind, Act>> = {
   },
 };
 
+/** Bakunawa: swallows the moon, and gives it back (or a new one). `back`: when it starts to bring it up again (s). */
+function eatMoon(c: Stage, back: number, gives: 'moon' | 'newmoon', words: string): Frame | null {
+  const { p, t, mem: m } = c;
+  const SEEN = 0.9, GULP = 1.55;
+  if (once(c, 'go', true)) {
+    faceRoom(c, 170);
+    m.x0 = p.x;
+    m.y0 = p.y;
+    m.y = Math.max(p.y, 34);
+    m.x = p.x + p.dir * 54; // where it'll be when it gets there
+    c.say('the moon…', 1000);
+  }
+  // Up off the ground, eyeing it; then a lunge.
+  const lunge = ease((t - SEEN) / (GULP - SEEN));
+  p.y = mixed(m.y0, m.y, ease(t / SEEN)) + Math.sin(t * 2.4) * 2 * ease(t) + arc((t - SEEN) / 0.9) * 10;
+  p.x = mixed(m.x0, m.x, lunge);
+  const [jx, jy] = at(p, ...BAKUNAWA_MOUTH.fly);
+  const [mx, my] = [m.x + W / 2 + p.dir * 46, m.y + 22];
+  if (t < GULP) {
+    const u = ease((t - GULP + 0.16) / 0.16);
+    c.prop('moon', 'moon', mixed(mx, jx, u), mixed(my + Math.sin(t * 3) * 2, jy - 12, u), { opacity: ease(t / 0.5), sx: 1 - 0.5 * u, sy: 1 - 0.5 * u });
+  } else if (once(c, 'gulp', true)) {
+    c.drop('moon');
+    c.say('*GULP*', 900);
+    for (let i = 0; i < 3; i++) c.kick(jx, jy, '#ffe9a8');
+    m.on = 1;
+    c.notice('moon');
+  }
+  const s = t - back;
+  if (s < 0) {
+    const open = t > SEEN && t < GULP + 0.05;
+    const down = clamp((t - GULP) / 1.1, 0, 1);
+    return { pose: { pose: 'walk', eyes: t > GULP + 0.2 ? 'happy' : 'open', fire: open, ear: open, ...(t > GULP && { grow: 1 - Math.round(down * 8) / 8 }) }, rot: t > SEEN && t < GULP ? -10 * arc((t - SEEN) / (GULP - SEEN)) : 0, origin: '50% 50%' };
+  }
+  // Up it comes…
+  const UP = 0.6, RISE = 1.5;
+  if (s < UP) return { pose: { pose: 'walk', eyes: 'blink', grow: Math.round((s / UP) * 8) / 8 }, sx: 1 + Math.sin(s * 40) * 0.03 };
+  if (once(c, 'out', true)) (m.on = 0), c.say(words, 1700), c.kick(jx, jy, '#ffffff');
+  const u = (s - UP) / RISE;
+  if (u < 1) {
+    if (once(c, 'mouth', true)) (m.bx = jx), (m.by = jy);
+    c.prop('moon', gives, m.bx + p.dir * (10 + 62 * ease(u)), m.by - 14 + 58 * u * u, { sx: 0.5 + 0.6 * ease(u * 2), sy: 0.5 + 0.6 * ease(u * 2), opacity: clamp((1 - u) / 0.25, 0, 1) });
+    if (Math.random() < c.dt * 7) c.float('pet-spark', '✦', gives === 'moon' ? '#ffe9a8' : 'var(--sky)');
+  } else c.drop('moon');
+  return u > 1.25 ? null : { pose: { pose: 'walk', eyes: u > 0.2 ? 'happy' : 'open', fire: u < 0.18, mouth: u >= 0.18 } };
+}
+const mixed = (a: number, b: number, u: number) => a + (b - a) * u;
+
+/**
+ * What some of them do now and then just because: the bakunawa, raiju, xiuhcoatl and wendigo.
+ * (`mem.on` is 1 while the thing others react to is going on.)
+ */
+export const HABITS: Partial<Record<PetKind, (c: Stage) => Frame | null>> = {
+  /** Swallows the moon. If anybody makes enough noise about it, it lets go sooner (`mem.noise`). */
+  bakunawa(c) {
+    const { t, mem: m } = c;
+    m.back ??= 6.5;
+    if (m.noise && m.back > 6) (m.back = Math.max(t + 0.9, 3.6)), (m.told = 1);
+    return eatMoon(c, m.back, 'moon', m.told ? 'alright, alright!' : 'still delicious');
+  },
+
+  /** A cloud gathers, its fur stands up, and down comes the lightning. */
+  raiju(c) {
+    const { p, t, mem: m } = c;
+    const HIT = 1.25, END = 3.4;
+    p.y = 0;
+    const x = p.x + W / 2;
+    const top = p.base + 128;
+    if (once(c, 'go', true)) c.say('*crackle*', 1000);
+    const there = ease(t / 0.8) * (1 - ease((t - 2.1) / 0.8));
+    if (t < 2.95) c.prop('cloud', 'cloud', x + (1 - ease(t / 0.8)) * -p.dir * 30 + (t > HIT - 0.3 && t < HIT ? Math.sin(t * 70) * 2 : 0), top, { opacity: there, behind: true });
+    else c.drop('cloud');
+    if (once(c, 'hit', t > HIT)) {
+      c.bolt(x, top + 4, x, p.base + 34);
+      c.say('KRA-KOOM!', 1300);
+      for (const d of [-14, 0, 14]) c.kick(x + d, p.base + 3, '#ffe14d');
+      m.on = 1;
+      c.notice('thunder');
+    }
+    if (once(c, 'again', t > HIT + 0.2)) c.bolt(x + p.dir * 4, top + 4, x, p.base + 34);
+    if (t > HIT + 1.1) m.on = 0;
+    const s = t - HIT;
+    if (s < 0) return { pose: { pose: 'walk', step: 0, tail: wag(c, 70), eyes: 'open', fire: t > 0.35 }, sy: 1 - 0.08 * ease(t / HIT), sx: 1 + 0.06 * ease(t / HIT) + (t > 0.6 ? Math.sin(t * 60) * 0.02 : 0) };
+    if (s < 0.5) return { pose: { pose: 'sit', tail: wag(c, 50), eyes: 'open', fire: true, mouth: true }, sx: 1 + Math.sin(t * 70) * 0.05, sy: 1.08 };
+    return t > END ? null : { pose: { pose: 'sit', tail: wag(c, 90), eyes: 'happy', fire: t < HIT + 1.3, mouth: true } };
+  },
+
+  /** Coils up and blazes like a little sun, for anyone who's cold. */
+  xiuhcoatl(c) {
+    const { p, t, mem: m } = c;
+    const LIT = 0.8, OUT = 5;
+    p.y = 0;
+    if (once(c, 'go', true)) c.say('tsss…', 1000);
+    if (once(c, 'lit', t > LIT)) c.say('warm yourselves', 1700), (m.on = m.blaze = 1), c.notice('sunfire');
+    if (t > OUT) m.on = m.blaze = 0;
+    if (m.on && Math.random() < c.dt * 7) c.float('pet-bub', '▪', ['#ffc23d', '#ff8a2b', '#e0503c'][Math.floor(Math.random() * 3)]);
+    const beat = Math.sin(t * 2.6);
+    return t > OUT + 0.8 ? null : { pose: { pose: 'sit', tail: wag(c, m.on ? 120 : 260), eyes: m.on ? 'blink' : 'open', fire: !!m.on }, sx: 1 + (m.on ? 0.025 * beat : 0), sy: 1 + (m.on ? 0.035 * beat : 0) };
+  },
+
+  /** A long cold breath, and it starts to snow. */
+  wendigo(c) {
+    const { p, t, mem: m } = c;
+    const END = 6;
+    p.y = 0;
+    if (once(c, 'go', true)) c.say('hoooo…', 1700);
+    const blow = t > 0.5 && t < 2.1;
+    if (blow && Math.random() < c.dt * 16) c.kick(...at(p, 24, 5), '#a9dcf0');
+    if (once(c, 'snow', t > 1)) (m.on = 1), c.notice('snow');
+    if (t > END - 1) m.on = 0;
+    if (m.on && Math.random() < c.dt * 11) c.flake(p.x + W / 2 + (Math.random() - 0.5) * 250, p.base + 90 + Math.random() * 40);
+    if (once(c, 'hm', t > 3)) c.say('…quiet.', 1500);
+    return t > END ? null : { pose: { pose: 'sit', tail: wag(c, 420), eyes: t > 2.1 && t % 2.4 < 1.5 ? 'happy' : 'open', fire: blow }, rot: blow ? -5 : 0, origin: '50% 92%' };
+  },
+};
+
+/** Xiuhcoatl: strikes sparks off its own tail, and a sun climbs out of them. `own`: with a sun of its own (otherwise the dot is it). */
+export function newSun(c: Stage, own: boolean): Frame | null {
+  const { p, t, mem: m } = c;
+  const CATCH = 1, RISE = 2.4, END = 5.2;
+  p.y = 0;
+  if (once(c, 'go', true)) c.say('*strike* *strike*', 1000);
+  const [tx, ty] = at(p, 3, 8);
+  for (const a of [0.25, 0.55, 0.85]) if (once(c, `s${a}`, t > a)) c.kick(tx, ty, '#ffc23d'), c.kick(tx, ty, '#ff8a2b');
+  if (once(c, 'catch', t > CATCH)) (m.blaze = 1);
+  if (own && t > CATCH) {
+    const u = ease((t - CATCH) / RISE);
+    const gone = ease((t - END + 0.7) / 0.7);
+    const size = 0.2 + 0.9 * ease((t - CATCH) / 1.6);
+    const a = Math.PI * (0.5 - u * 0.5);
+    c.prop('sun', Math.floor(t * 3.2) % 2 ? 'sun' : 'sun2', mixed(tx, p.x + W / 2, 1 - Math.sin(a)), mixed(ty, p.base + 92, u) - 23 * size + gone * 26, { sx: size, sy: size, opacity: 1 - gone, behind: true });
+  }
+  if (t > CATCH && t < END - 0.8 && Math.random() < c.dt * 6) c.float('pet-bub', '▪', '#ffc23d');
+  if (once(c, 'first', t > CATCH + RISE - 0.5)) c.say('first one today!', 1900); // (once the sun's clear of it)
+  if (t > END - 0.5) m.blaze = 0;
+  const hit = t < CATCH && [0.25, 0.55, 0.85].some((a) => t > a && t < a + 0.12);
+  return t > END ? null : { pose: { pose: 'sit', tail: t < CATCH ? (hit ? 2 : 0) : wag(c, 130), eyes: t > CATCH + 0.5 ? 'happy' : 'open', mouth: t > CATCH, fire: t > CATCH && t < END - 0.5 }, sx: hit ? 1.06 : 1, rot: t > CATCH ? -5 * ease((t - CATCH) / 0.8) * (1 - ease((t - END + 0.6) / 0.6)) : 0, origin: '50% 92%' };
+}
+
 /** For anyone who prefers less motion: the same moment, in words. */
 export const WORDS: Partial<Record<PetKind, string>> = {
   dog: 'good dog!', bunny: 'quick win!', redpanda: 'TA-DAAA!', dragon: 'RAWR! done!', cerberus: 'AWOOOO!', phoenix: 'a fresh start!', unicorn: 'all done today!', kitsune: 'a new tail!', penguin: 'a pebble!',
-  fox: 'got it!', raccoon: 'new things!', duck: 'quack! (x4)', cat: '…oops.', frog: '*gulp*', ghost: 'it lives!', axolotl: 'new tail!', bird: '♪ tweet ♪', otter: 'a pearl!', bat: 'found it!', baku: 'sweet dreams ♥', mimic: '*ptoo* pages!',
+  fox: 'got it!', raccoon: 'new things!', duck: 'quack! (x4)', cat: '…oops.', frog: '*gulp*', ghost: 'it lives!', axolotl: 'new tail!', bird: '♪ tweet ♪', otter: 'a pearl!', bat: 'found it!', baku: 'sweet dreams ♥', mimic: '*ptoo* pages!', bakunawa: 'a new moon!', raiju: 'early! KRA-KOOM!', xiuhcoatl: 'a new sun!', wendigo: 'there. it stays.',
 };
 export { drawing };

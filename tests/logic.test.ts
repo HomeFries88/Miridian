@@ -498,9 +498,10 @@ console.log('scheduler: example plan and overload (230) match');
 {
   const settings = { dailyStudyMinutes: DEFAULT_SETTINGS.dailyStudyMinutes };
   const NOW = new Date(`${today}T10:00`).getTime();
-  const finish = (a: Assignment, plan?: PersistedState['plan'], planAfter = plan) => {
-    const before = { assignments: [a], plan, today, settings };
-    const after = { ...before, assignments: [{ ...a, completed: true }], plan: planAfter };
+  const earlier = (iso: string): Assignment => ({ ...mk('earlier', 'task', 10, 0), completed: true, completedAt: new Date(`${iso}T08:00`).toISOString() });
+  const finish = (a: Assignment, plan?: PersistedState['plan'], planAfter = plan, rest = [earlier(today)]) => {
+    const before = { assignments: [a, ...rest], plan, today, settings };
+    const after = { ...before, assignments: [{ ...a, completed: true }, ...rest], plan: planAfter };
     return finishStars(before, after, a.id, NOW).map((g) => g.map((m) => m.pet).join('+'));
   };
   assert.deepEqual(finish(mk('bio', 'exam', 240, -1)), ['cerberus', 'baku', 'phoenix', 'dragon']); // rarest first
@@ -508,6 +509,12 @@ console.log('scheduler: example plan and overload (230) match');
   assert.deepEqual(finish(mk('spanish', 'daily', 20, 0)), ['bunny+dog']); // they take turns
   assert.deepEqual(finish({ ...mk('bio', 'exam', 240, 1), completed: true }), []); // un-checking isn't a moment
   assert.deepEqual(finish(mk('lab', 'event', 60, 0)), []);
+  // The first one finished today is the xiuhcoatl's, whatever was finished yesterday.
+  assert.deepEqual(finish(mk('spanish', 'daily', 20, 0), undefined, undefined, [earlier(addDays(today, -1))]), ['xiuhcoatl', 'bunny+dog']);
+  assert.deepEqual(finish(mk('spanish', 'daily', 20, 0), undefined, undefined, []), ['xiuhcoatl', 'bunny+dog']);
+  // Two or more days early is the raiju's.
+  const early = (days: number) => finish(mk('essay', 'quiz', 30, days)).join().includes('raiju');
+  assert.deepEqual([-1, 0, 1, 2, 9].map(early), [false, false, false, true, true]);
 
   const block = (id: string, start: string, end: string, done: boolean) => ({ id, kind: 'study', start, end, done, segments: [{ assignmentId: id, label: id, minutes: 60, done }] });
   const planOf = (...done: boolean[]) => ({ date: today, locked: true, blocks: done.map((d, i) => block(`b${i}`, `${10 + i}:00`, `${11 + i}:00`, d)) }) as unknown as NonNullable<PersistedState['plan']>;
@@ -591,6 +598,8 @@ console.log('scheduler: example plan and overload (230) match');
   }
   // Nobody but the dragon is left standing in the fire without a thought (the fliers are above it).
   assert.deepEqual([...known].filter((k) => !(k in REACTS.fire)).sort(), ['bat', 'bird', 'dragon', 'owl']);
+  // When the moon goes, somebody has to make a fuss.
+  assert.ok(Object.keys(REACTS.moon).length > 8);
   console.log('pets: the reaction table makes sense');
 }
 
