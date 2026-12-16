@@ -73,6 +73,8 @@ export interface Stage {
   bolt(x0: number, y0: number, x1: number, y1: number): void;
   /** Wendigo: a snowflake coming down at x, from height y. */
   flake(x: number, y: number): void;
+  /** Wendigo: a puff of its cold breath from (x, height y), going `reach` px the way it's facing and `rise` px up. */
+  mist(x: number, y: number, reach: number, rise: number): void;
   /** In a habit: anyone near may react now (see petReacts). */
   notice(power: 'thunder' | 'moon' | 'sunfire' | 'snow'): void;
 }
@@ -95,6 +97,12 @@ export const arc = (u: number) => Math.sin(Math.PI * clamp(u, 0, 1));
 export const once = (c: Stage, key: string, when: boolean) => when && !c.mem[key] && !!(c.mem[key] = 1);
 /** Where pixel (cx, cy) of its picture is on screen: x, and height. */
 export const at = (p: Actor, cx: number, cy: number): [number, number] => [p.dir === 1 ? p.x + cx * SCALE : p.x + W - cx * SCALE, p.base + p.y + H - cy * SCALE];
+/** The tip of the wendigo's nose as it sits, its head tipped `tilt`° down (it leans from its feet). */
+const muzzle = (p: Actor, tilt: number) => {
+  const a = (tilt * Math.PI) / 180;
+  const [dx, dy] = [16, -24.5]; // from (16, 22), where it leans from
+  return at(p, 16 + dx * Math.cos(a) - dy * Math.sin(a), 22 + dx * Math.sin(a) + dy * Math.cos(a));
+};
 /** Turn to face whichever way has more room, if there isn't `need` px ahead. */
 export const faceRoom = (c: Stage, need: number) => {
   const ahead = c.p.dir === 1 ? c.hi - c.p.x : c.p.x - c.lo;
@@ -671,9 +679,9 @@ export const ACTS: Partial<Record<PetKind, Act>> = {
     }
     const blow = t > BLOW && t < SET;
     if (blow) {
-      const [mx, my] = at(p, 33, 0);
-      if (Math.random() < c.dt * 22) c.kick(mx + p.dir * 8, my, '#a9dcf0');
-      if (Math.random() < c.dt * 22) c.kick(x - p.dir * 8, 10 + Math.random() * 18, '#ffffff');
+      // Down its nose and onto the page.
+      const [nx, ny] = muzzle(p, 8);
+      if (Math.random() < c.dt * 34) c.mist(nx, ny, Math.abs(x - nx), 16 - ny);
       if (once(c, 'hoo', true)) c.say('hoooo…', 1200);
     }
     if (once(c, 'set', t > SET)) (m.set = t), c.say('there. it stays.', 1900), c.kick(x, 8, '#a9e1f5'), c.kick(x, 20, '#ffffff');
@@ -808,7 +816,7 @@ export const HABITS: Partial<Record<PetKind, (c: Stage) => Frame | null>> = {
     p.y = 0;
     if (once(c, 'go', true)) c.say('hoooo…', 1700);
     const blow = t > 0.5 && t < 2.1;
-    if (blow && Math.random() < c.dt * 16) c.kick(...at(p, 33, 0), '#a9dcf0');
+    if (blow && Math.random() < c.dt * 30) c.mist(...muzzle(p, -5), 62, 12);
     if (once(c, 'snow', t > 1)) (m.on = 1), c.notice('snow');
     if (t > END - 1) m.on = 0;
     if (m.on && Math.random() < c.dt * 11) c.flake(p.x + W / 2 + (Math.random() - 0.5) * 250, p.base + 105 + Math.random() * 35);

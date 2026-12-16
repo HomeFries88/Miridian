@@ -428,6 +428,22 @@ function strike(wrap: HTMLElement | null, x0: number, y0: number, x1: number, y1
   wrap.appendChild(el);
   setTimeout(() => el.remove(), 430);
 }
+/** A puff of frosty breath from (x, height y), going `reach` px ahead and `rise` px up as it spreads out and fades. */
+function frostBreath(wrap: HTMLElement | null, x: number, y: number, dir: 1 | -1, reach: number, rise: number) {
+  if (!wrap) return;
+  const el = document.createElement('div');
+  const size = pick([4, 4, 6]);
+  const far = rand(0.75, 1.1);
+  el.className = 'pet-mist';
+  el.style.left = `${Math.round(x - size / 2)}px`;
+  el.style.bottom = `${Math.round(y - size / 2)}px`;
+  el.style.width = el.style.height = `${size}px`;
+  el.style.setProperty('--reach', `${Math.round(dir * reach * far)}px`);
+  el.style.setProperty('--rise', `${-Math.round(rise * far + rand(-9, 9))}px`);
+  if (Math.random() < 0.35) el.classList.add('ice');
+  wrap.appendChild(el);
+  setTimeout(() => el.remove(), 950);
+}
 /** A snowflake drifting down to height `floor`. */
 function snowflake(wrap: HTMLElement | null, x: number, y: number, floor: number) {
   if (!wrap) return;
@@ -1184,6 +1200,7 @@ export function Pets({ page }: { page: string }) {
           growTail: () => growTail(1),
           bolt: (x0, y0, x1, y1) => strike(wrap.current, x0, y0, x1, y1),
           flake: (x, y) => snowflake(wrap.current, x, y, p.base),
+          mist: (x, y, reach, rise) => frostBreath(wrap.current, x, y, p.dir, reach, rise),
           notice: (power) => notice(p, power, p.x + W / 2),
         };
       };
