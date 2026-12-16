@@ -903,7 +903,7 @@ export const PETS: PetInfo[] = [
   { id: 'bunny', name: 'Bunny', sound: '*thump*', hint: 'Hops in little bursts', speed: 44, move: 'hop', awake: 'day', climbs: true },
   { id: 'frog', name: 'Frog', sound: 'ribbit', hint: 'Big leaps; snaps at flies', speed: 54, move: 'hop', awake: 'any', climbs: true },
   { id: 'penguin', name: 'Penguin', sound: 'squawk!', hint: 'Waddles, belly-slides when excited', speed: 22, move: 'waddle', awake: 'day' },
-  { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'A fox spirit. Glows at night', speed: 40, move: 'walk', awake: 'night', climbs: true },
+  { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'Fox fire and disguises. Glows at night', speed: 40, move: 'walk', awake: 'night', climbs: true },
   { id: 'bird', name: 'Little Bird', sound: 'tweet!', hint: 'Flutters about, perches on friends', speed: 50, move: 'fly', awake: 'day', lands: true },
   { id: 'owl', name: 'Owl', sound: 'hoo hoo', hint: 'Sleeps by day, flies at night', speed: 34, move: 'fly', awake: 'night', lands: true },
   { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Flies overhead, lands to nap', speed: 36, move: 'fly', awake: 'any' },
@@ -953,4 +953,24 @@ export function poofSvg(i: number): string {
   if (i === 3) p.ell(5.2, 17.1, 3.8, 3, c).ell(26.8, 17.1, 3.8, 3, c).ell(11.1, 7.2, 3.5, 3, c).ell(21.2, 6.9, 3.2, 2.7, c).ell(16, 18.6, 3.2, 2.4, s);
   if (i === 4) p.ell(3.5, 18.6, 2.3, 2, c).ell(28.5, 18.6, 2.3, 2, c).ell(16, 3.9, 2.3, 2, c);
   return (poofCache[i] = toSvg(p.outline(k)));
+}
+
+// ── Fox fire: the blue flames the kitsune conjures (three flickering frames) ──
+const FLAMES = [
+  ['...m...', '..mm...', '..mlm..', '.mllm..', '.mlwlm.', 'dmlwwmd', 'dmlwlmd', '.ddmdd.'],
+  ['..m....', '..mm...', '.mllm..', '.mllmm.', '.mlwlm.', 'dmwwlmd', 'dmlwlmd', '.ddmdd.'],
+  ['....m..', '...mm..', '..mllm.', '.mmllm.', '.mlwlm.', 'dmlwwmd', 'dmlwlmd', '.ddmdd.'],
+];
+export const FLAME_COUNT = FLAMES.length;
+export const FLAME_W = 7;
+export const FLAME_H = 8;
+export function flameSvg(i: number): string {
+  const pal: Record<string, string> = { d: '#2f7fe0', m: '#4fb8ff', l: '#a5e6ff', w: '#ffffff' };
+  let out = '';
+  FLAMES[i % FLAMES.length].forEach((row, y) =>
+    [...row].forEach((c, x) => {
+      if (pal[c]) out += `<rect x="${x}" y="${y}" width="1" height="1" fill="${pal[c]}"/>`;
+    }),
+  );
+  return `<svg viewBox="0 0 ${FLAME_W} ${FLAME_H}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${out}</svg>`;
 }
