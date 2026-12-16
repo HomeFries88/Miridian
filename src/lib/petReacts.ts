@@ -26,6 +26,11 @@ export interface ReactStage extends Stage {
   gobble(x: number): void;
   /** Breathe some fire of its own from (x, y); `out` and `gone` say how far each end of it has got (0–1). */
   flame(x: number, y: number, dir: 1 | -1, size: number, tilt: number, out: number, gone: number): void;
+  /** The window the other one is up on (its height, and where this one could stand on it), and getting onto it. */
+  window(): { y: number; lo: number; hi: number } | null;
+  mount(): void;
+  /** Dragon: keeps breathing in until this one's ready. */
+  hold(): void;
   /** The other one turns to it, and (if it has nothing better to do) stays a while. */
   answer(text: string, heart?: boolean): void;
 }
@@ -38,6 +43,8 @@ export interface Reaction {
   range?: number;
   /** Even wakes up for it. */
   wakes?: boolean;
+  /** Jumps up onto a window to get to it. (Otherwise, pets only notice what's about level with them.) */
+  climbs?: boolean;
 }
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
@@ -128,6 +135,29 @@ const feast: Move = (c) => {
     }
     // It's breathing fire: gets right in front, and drinks it in.
     const [x, y] = c.spot();
+    const up = c.window();
+    if (up && !m.there && p.base < up.y - 1) {
+      // The dragon's up on a window: runs underneath, and jumps up to join it.
+      m.to ||= clamp(x + c.from.dir * 22 - W / 2, up.lo, up.hi);
+      const to = m.to;
+      if (t < 3.5) c.hold();
+      if (!m.jump) {
+        const f = Math.abs(to - p.x) > 24 ? hurry(c, 'run', to + W / 2 - Math.sign(to - p.x) * 20, 0.5) : null;
+        if (f) return f;
+        m.jump = t;
+        m.x = p.x;
+      }
+      const u = (t - m.jump) / (0.35 + Math.sqrt(up.y) / 36);
+      if (u < 1) {
+        p.x = lerp(m.x, to, u);
+        p.y = up.y * Math.sin((u * Math.PI) / 2) + arc(u) * Math.max(22, up.y * 0.17);
+        p.dir = to >= m.x ? 1 : -1;
+        return { pose: { pose: 'jump', eyes: 'happy', mouth: true }, sx: 0.95, sy: 1.07 };
+      }
+      p.x = to;
+      c.mount();
+      m.there = t;
+    } else if (m.jump && !up) return null; // (the window went away)
     if (!m.there) {
       const f = hurry(c, 'run', x + c.from.dir * 22, 0.6);
       if (f) return f;
@@ -137,14 +167,14 @@ const feast: Move = (c) => {
     if (c.on()) {
       m.ate = 1;
       if (once(c, 'nom', true)) c.say('*nom nom nom*', 1500);
-      const high = clamp(y - 36, 0, 64);
+      const high = clamp(y - p.base - 36, 0, 64);
       p.y = high > 8 ? high * Math.abs(Math.sin((t - m.there) * 5)) : 0; // up in the air: leaps at it
       const [jx, jy] = jaws(p);
       if (Math.random() < c.dt * 22) c.kick(jx, jy, Math.random() < 0.5 ? '#ffa63d' : '#ff6a2b');
       return { pose: { pose: p.y > 5 ? 'jump' : 'sit', tail: wag(c, 70), eyes: 'happy', mouth: Math.floor(t * 12) % 3 !== 0 }, sx: 1 + 0.03 * Math.sin(t * 26) };
     }
     if (m.ate) m.full = t;
-    else if (t > 3.4) return null; // (it never came)
+    else if (t - m.there > 2.8) return null; // (it never came)
     p.y = 0;
     return hop(c, t, 5);
   }
@@ -339,7 +369,7 @@ const puff: Move = (c) => {
 const dance: Move = (c) => {
   const { p, t } = c;
   const a = t * 2.6;
-  drift(c, mid(c.from) + Math.cos(a) * 62, 44 + Math.sin(a) * 14);
+  drift(c, mid(c.from) + Math.cos(a) * 62, c.from.base + 44 + Math.sin(a) * 14);
   p.dir = Math.sin(a) > 0 ? -1 : 1;
   if (once(c, 'hi', t > 0.5)) c.say('friends!', 1500);
   return t > 3.4 ? null : { pose: { pose: 'walk', step: Math.floor(t * 8) % 4, eyes: 'happy', mouth: true }, bob: Math.sin(t * 6) * 3 };
@@ -489,7 +519,7 @@ const binky: Move = (c) => {
 export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
   /** Dragon: breathing fire, or setting the ground alight in a swoop. */
   fire: {
-    cerberus: { does: 'runs into the fire, eats it, and breathes some back', move: feast, range: 520, wakes: true },
+    cerberus: { does: 'runs into the fire, eats it, and breathes some back', move: feast, range: 520, wakes: true, climbs: true },
     phoenix: { does: 'bathes in the flames', move: bathe, range: 420 },
     raccoon: { does: 'toasts a marshmallow', move: toast, range: 260 },
     kitsune: { does: 'answers with blue fox fire', move: answerFire, range: 300 },

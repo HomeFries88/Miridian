@@ -816,14 +816,22 @@ export function Pets({ page }: { page: string }) {
        */
       const notice = (from: Pet, power: Power, x: number, { only, fixed, within }: { only?: Pet; fixed?: boolean; within?: number } = {}) => {
         if (still || breakNow || modal) return;
+        const high = fixed ? 0 : from.base + from.y;
+        const top = !fixed && from.ledge ? ledgeOf(from.ledge, ceiling) : null;
         let n = 0; // (so they don't all sit in the same place)
         for (const q of only ? [only] : seen) {
           const how = REACTS[power][q.kind];
-          if (!how || q === from || now < q.reactAt || q.cue || q.act || q.split || q.shift || q.breath || q.napOnBreak || (q.ledge && q.info.move !== 'fly')) continue;
+          if (!how || q === from || now < q.reactAt || q.cue || q.act || q.split || q.shift || q.breath || q.napOnBreak) continue;
           if (!['idle', 'walk', 'visit', 'zoom', 'play'].includes(q.mode) && !(how.wakes && q.mode === 'sleep')) continue;
           if (Math.abs(q.x + W / 2 - x) > (how.range ?? within ?? NEAR)) continue;
+          // It has to be about level with them, unless it's a sound, or they can get to it: the phoenix and the ghost fly over, and some jump up.
+          const beside = !!top && q.ledge === from.ledge;
+          const joins = !!how.climbs && !!top && (beside || !q.ledge) && top.y < window.innerHeight * 0.7 && top.right - top.left > 110;
+          if (q.ledge && q.info.move !== 'fly' && !joins) continue;
+          if (!joins && power !== 'howl' && q.kind !== 'phoenix' && q.kind !== 'ghost' && Math.abs(q.base + q.y - high) > 90) continue;
           for (const o of all) if (o.target === q && ['visit', 'perch'].includes(o.mode)) start(o, 'walk', rand(2000, 4000));
-          q.ledge = q.goalLedge = null;
+          if (!joins) q.ledge = null;
+          q.goalLedge = null;
           q.reactAt = now + rand(12_000, 18_000);
           q.socialAt = Math.max(q.socialAt, now + 6000);
           q.act = { at: now, n: n++, mem: {}, props: new Map(), react: { how, power, from, x: fixed ? x : null } };
@@ -841,7 +849,10 @@ export function Pets({ page }: { page: string }) {
       const breathe = (p: Pet) => {
         const reach = BREATH_W * SCALE;
         start(p, 'cast', (INHALE + FIRE) * 1000);
-        if (p.x + W + reach > bounds.right) p.dir = -1;
+        // (Up on a window: along it, the way there's more of it.)
+        const l = p.ledge && ledgeOf(p.ledge, ceiling);
+        if (l) p.dir = l.right - p.x > p.x - l.left ? 1 : -1;
+        else if (p.x + W + reach > bounds.right) p.dir = -1;
         else if (p.x - reach < bounds.left) p.dir = 1;
         notice(p, 'fire', fireTip(p)[0], { within: W * 1.1 });
       };
@@ -958,9 +969,23 @@ export function Pets({ page }: { page: string }) {
           const all = burning().map((el) => Number(el.dataset.x)).filter((b) => Math.abs(b - near) < 260);
           return all.length ? all.reduce((m, b) => (Math.abs(b - near) < Math.abs(m - near) ? b : m)) : null;
         };
+        const own = p.ledge && p.info.move !== 'fly' ? ledgeOf(p.ledge, ceiling) : null;
         return {
           ...stageFor(p, dt),
+          ...(own && { lo: own.left, hi: own.right }),
           from,
+          window: () => {
+            const l = from.ledge && ledgeOf(from.ledge, ceiling);
+            return l ? { y: l.y, lo: l.left, hi: l.right } : null;
+          },
+          hold: () => {
+            if (from.mode === 'cast' && !from.breath) from.until = Math.max(from.until, now + FIRE * 1000 + 200);
+          },
+          mount: () => {
+            p.ledge = from.ledge;
+            p.base = own?.y ?? ledgeOf(from.ledge!, ceiling)!.y;
+            p.y = 0;
+          },
           spot: () => (x !== null ? [x, 8] : power === 'fire' ? fireTip(from) : [from.x + W / 2, from.base + from.y + 20]),
           on: () => (power === 'fire' ? (x !== null ? patch(x) !== null : !!from.breath) : power === 'rebirth' ? from.mode === 'rebirth' : power === 'howl' ? !!from.split : true),
           patch,
@@ -991,7 +1016,7 @@ export function Pets({ page }: { page: string }) {
           answer: (text, heart) => {
             if (from.hidden || !all.includes(from)) return;
             if ((['idle', 'walk', 'land', 'sleep'].includes(from.mode) || power === 'boo') && !from.act && !from.cue) {
-              from.ledge = from.goalLedge = null;
+              from.goalLedge = null;
               start(from, 'idle', 3600, p);
               from.dir = p.x > from.x ? 1 : -1;
             }
@@ -1264,6 +1289,8 @@ export function Pets({ page }: { page: string }) {
               start(p, 'idle', rand(3000, 6000), q);
               if (q.mode === 'greet') start(q, 'idle', rand(3000, 6000), p);
             }
+          } else if (p.mode === 'cast' && others.some((o) => o.act?.react?.from === p && o.act.react.how.climbs)) {
+            start(p, 'idle', 4000); // it has company: stays to see what the pup does with that
           } else if (p.mode === 'swoop') {
             start(p, 'walk', rand(3000, 6000)); // flies on
           } else if (sleepy && (p.mode === 'sleep' ? r < 0.65 : r < 0.45)) {
