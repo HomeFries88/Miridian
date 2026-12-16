@@ -99,6 +99,7 @@ export function App() {
   const remindersEnabled = useStore((s) => s.settings.remindersEnabled);
   const today = useStore((s) => s.today);
   const assignmentCount = useStore((s) => s.assignments.length);
+  const lastStep = useStore((s) => s.past.at(-1)?.label);
   // null = no overlay; 'cover' = holding the screen before data loads;
   // 'reveal' = sweeping away to show the (new) workspace.
   const [wipePhase, setWipePhase] = useState<'cover' | 'reveal' | null>(() => (signInIncoming() ? 'cover' : null));
@@ -195,9 +196,15 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
       // Not while typing (a checkbox that was just clicked doesn't count).
-      if (t.closest('input:not([type="checkbox"], [type="radio"]), select, textarea, [contenteditable="true"]') || document.querySelector('.scrim, .tour')) return;
+      const typing = t.closest('input:not([type="checkbox"], [type="radio"]), select, textarea, [contenteditable="true"]') || document.querySelector('.scrim, .tour');
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && !typing) {
+        e.preventDefault();
+        if (e.shiftKey) actions.redo();
+        else actions.undo();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || typing) return;
       const n = Number(e.key);
       if (n >= 1 && n <= WINS.length) setWin(WINS[n - 1]);
       else if (e.key === 'n' || e.key === 'N') newAssignment();
@@ -321,6 +328,15 @@ export function App() {
               {saveStatus === 'cloud' ? '● synced' : saveStatus === 'local' ? '● saved' : '▲ not saved'}
             </span>
           )}
+          <button
+            className="btn undo-btn"
+            onClick={() => actions.undo()}
+            disabled={!lastStep}
+            aria-label={lastStep ? `Undo: ${lastStep}` : 'Undo'}
+            title={lastStep ? `Undo: ${lastStep} (${/Mac|iP/.test(navigator.platform) ? '⌘' : 'Ctrl+'}Z)` : 'Nothing to undo yet: this takes back adding, deleting and checking off assignments'}
+          >
+            ↶<span className="undo-word"> Undo</span>
+          </button>
           <div className="export">
             <button className="btn export-btn" aria-haspopup="menu" aria-expanded={exportOpen} aria-label="Export or print" onClick={() => setExportOpen((o) => !o)}>
               {phone ? '⋯' : 'Export ▾'}
@@ -422,7 +438,7 @@ export function App() {
           <span>{toast.text}</span>
           {toast.undo && (
             <button className="linkish" onClick={toast.undo}>
-              Undo
+              {toast.action ?? 'Undo'}
             </button>
           )}
           <button className="x" onClick={() => actions.dismissToast()} aria-label="Dismiss">

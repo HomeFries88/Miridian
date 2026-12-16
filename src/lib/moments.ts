@@ -17,13 +17,15 @@ export interface Moment {
 /** Rarest first. The first group with a pet that's out gets the stage; within a group they take turns. */
 export type Stars = Moment[][];
 
-const subs = new Set<(stars: Stars) => void>();
-export const onMoment = (fn: (stars: Stars) => void) => {
+/** (With the assignments it's about, when there are any.) */
+type Listener = (stars: Stars, ids: string[]) => void;
+const subs = new Set<Listener>();
+export const onMoment = (fn: Listener) => {
   subs.add(fn);
   return () => void subs.delete(fn);
 };
-export const emitMoment = (stars: Stars) => {
-  if (stars.length) subs.forEach((fn) => fn(stars));
+export const emitMoment = (stars: Stars, ids: string[] = []) => {
+  if (stars.length) subs.forEach((fn) => fn(stars, ids));
 };
 
 interface Snapshot {

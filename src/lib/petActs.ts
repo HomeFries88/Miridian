@@ -77,23 +77,23 @@ export interface Frame {
   bob?: number;
 }
 
-const clamp = (x: number, a: number, b: number) => Math.min(Math.max(x, a), b);
-const ease = (u: number) => {
+export const clamp = (x: number, a: number, b: number) => Math.min(Math.max(x, a), b);
+export const ease = (u: number) => {
   const v = clamp(u, 0, 1);
   return v * v * (3 - 2 * v);
 };
-const arc = (u: number) => Math.sin(Math.PI * clamp(u, 0, 1));
+export const arc = (u: number) => Math.sin(Math.PI * clamp(u, 0, 1));
 /** True once, the first time it's asked after `when`. */
-const once = (c: Stage, key: string, when: boolean) => when && !c.mem[key] && !!(c.mem[key] = 1);
+export const once = (c: Stage, key: string, when: boolean) => when && !c.mem[key] && !!(c.mem[key] = 1);
 /** Where pixel (cx, cy) of its picture is on screen: x, and height. */
-const at = (p: Actor, cx: number, cy: number): [number, number] => [p.dir === 1 ? p.x + cx * SCALE : p.x + W - cx * SCALE, p.base + p.y + H - cy * SCALE];
+export const at = (p: Actor, cx: number, cy: number): [number, number] => [p.dir === 1 ? p.x + cx * SCALE : p.x + W - cx * SCALE, p.base + p.y + H - cy * SCALE];
 /** Turn to face whichever way has more room, if there isn't `need` px ahead. */
-const faceRoom = (c: Stage, need: number) => {
+export const faceRoom = (c: Stage, need: number) => {
   const ahead = c.p.dir === 1 ? c.hi - c.p.x : c.p.x - c.lo;
   if (ahead < need) c.p.dir = c.hi - c.p.x > c.p.x - c.lo ? 1 : -1;
 };
 /** Run (or, for those that don't, waddle) toward x = goal. Null once it's there. */
-function go(c: Stage, goal: number, speed: number, extra: Partial<Pose> = {}): Frame | null {
+export function go(c: Stage, goal: number, speed: number, extra: Partial<Pose> = {}): Frame | null {
   const { p } = c;
   const to = clamp(goal, c.lo, c.hi);
   const dx = to - p.x;
@@ -115,9 +115,9 @@ function go(c: Stage, goal: number, speed: number, extra: Partial<Pose> = {}): F
   const s = Math.floor(p.dist / 6) % 4;
   return { pose: { pose: 'walk', step: s, eyes: 'open', ...extra }, bob: s % 2 ? SCALE : 0, rot: p.info.move === 'waddle' ? (s === 1 ? 7 : s === 3 ? -7 : 0) : 0 };
 }
-const wag = (c: Stage, ms = 130) => [0, 1, 2, 1][Math.floor(c.now / ms) % 4];
+export const wag = (c: Stage, ms = 130) => [0, 1, 2, 1][Math.floor(c.now / ms) % 4];
 /** A happy little hop on the spot. */
-const hop = (c: Stage, t: number, high = 12): Frame => {
+export const hop = (c: Stage, t: number, high = 12): Frame => {
   const h = Math.abs(Math.sin(t * 6));
   c.p.y = h * high;
   return { pose: { pose: c.p.y > 3 ? 'jump' : 'sit', tail: wag(c), eyes: 'happy', mouth: true }, sx: h < 0.15 ? 1.12 : 0.96, sy: h < 0.15 ? 0.88 : 1.05 };

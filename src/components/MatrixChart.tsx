@@ -275,6 +275,12 @@ export function MatrixChart({
   const inX = (d: number) => d >= vx0 - 1e-9 && d <= vx1 + 1e-9;
   const inY = (v: number) => v >= vy0 - 1e-9 && v <= vy1 + 1e-9;
 
+  /** Lets the pets find a dot that's in view (see petDots). */
+  const forPets = (x: number, y: number, r: number, items: Node[]) =>
+    x >= M.l - edgePad && x <= W - M.r + edgePad && y >= M.t - edgePad && y <= H - M.b + edgePad
+      ? { 'data-dots': items.map((n) => n.a.id).join(' '), 'data-at': `${x.toFixed(1)} ${y.toFixed(1)} ${r.toFixed(1)}` }
+      : {};
+
   const closePicker = () => {
     setPicker(null);
     setPickHover(null);
@@ -409,6 +415,7 @@ export function MatrixChart({
               <g
                 key={n.a.id}
                 className={`node ${n.a.completed ? 'node-done' : ''} ${isHot ? 'is-hot' : ''}`}
+                {...forPets(n.x, n.y, r, [n])}
                 role="button"
                 tabIndex={0}
                 aria-label={label}
@@ -460,6 +467,7 @@ export function MatrixChart({
               <g
                 key={c.key}
                 className={`node pie ${isHot ? 'is-hot' : ''}`}
+                {...forPets(c.x, c.y, R, c.items)}
                 role="button"
                 tabIndex={0}
                 aria-label={`${n} items at the same time`}

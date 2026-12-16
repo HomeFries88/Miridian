@@ -2007,7 +2007,7 @@ export const PETS: PetInfo[] = [
   { id: 'phoenix', name: 'Phoenix', sound: 'kreee!', hint: 'Trails embers; reborn from ash', show: 'Finish something overdue and it’s reborn: a fresh start', speed: 40, move: 'fly', awake: 'any', lands: true },
   { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'Fox fire and disguises. Glows at night', show: 'Finished work earns it more tails, all the way up to nine', speed: 40, move: 'walk', awake: 'night', climbs: true },
   { id: 'unicorn', name: 'Unicorn', sound: 'neigh~', hint: 'Leaves sparkles; its horn glows', show: 'Finish everything planned for today and it trails a rainbow', speed: 42, move: 'walk', awake: 'day' },
-  { id: 'ghost', name: 'Ghost', sound: 'boo!', hint: 'Fades in and out, spooks friends', show: 'Undo a delete and it brings it back from the dead', speed: 24, move: 'fly', awake: 'night' },
+  { id: 'ghost', name: 'Ghost', sound: 'boo!', hint: 'Fades in and out, spooks friends', show: 'Undo a delete or a check-off and it brings it back from the dead', speed: 24, move: 'fly', awake: 'night' },
   { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'A fiery sword; splits into three wolves', show: 'Finish an exam and it splits into three to howl', speed: 38, move: 'walk', awake: 'any' },
 ];
 

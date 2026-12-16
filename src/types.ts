@@ -48,6 +48,8 @@ export interface Settings {
   petsOn?: boolean;
   /** Pets: which ones come out (defaults to the cat). */
   pets?: import('./lib/petArt').PetKind[];
+  /** Pets: on the Matrix, their special moves happen to the real dots, not to little pages. */
+  petDots?: boolean;
   /** Pets: how many tails the kitsune has grown (never goes down). */
   petTails?: number;
 }

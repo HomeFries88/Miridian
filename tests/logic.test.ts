@@ -5,6 +5,7 @@ import { generatePlan, rebuildPlan, segDone, splitEven } from '../src/lib/schedu
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
 import { blockStars, finishStars, pebbles, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
+import { applyStep, makeStep } from '../src/lib/history';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
 const today = '2026-11-25';
@@ -525,4 +526,37 @@ console.log('scheduler: example plan and overload (230) match');
   assert.equal(toNextTail(done('exam', 1), 3), 5);
   assert.equal(toNextTail(done('exam', 60), 9), 0);
   console.log('moments: the rarest one gets the stage; pebbles and tails add up');
+}
+
+// ── Undo: each step takes back only what it did ──
+{
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => mk(id, 'quiz', 30, 2));
+  const ids = (l: Assignment[]) => l.map((x) => x.id).join('');
+  // Delete, then undo: back in the same place, whatever else changed meanwhile.
+  const del = makeStep('delete', '', [a, b, c], [a, c]);
+  const back = applyStep([a, { ...c, title: 'edited since' }], del, 'undo');
+  assert.equal(ids(back.list), 'abc');
+  assert.equal(back.list[2].title, 'edited since');
+  assert.equal(ids(applyStep(back.list, back.step, 'redo').list), 'ac');
+  assert.equal(applyStep(back.list, del, 'undo').ids.length, 0); // already back: nothing to do
+  // Complete, then edit, then undo: un-checked, but the edit stays.
+  const done = { ...a, completed: true, completedAt: 'now' };
+  const chk = makeStep('complete', '', [a, b], [done, b], ['a']);
+  const open = applyStep([{ ...done, title: 'renamed' }, b], chk, 'undo').list[0];
+  assert.deepEqual([open.completed, open.completedAt, open.title], [false, undefined, 'renamed']);
+  assert.equal(applyStep([b], chk, 'undo').ids.length, 0); // deleted since
+  // Add, edit, undo, redo: comes back with the edit. A repeating one goes with occurrences made since.
+  const add = makeStep('add', '', [a], [a, b]);
+  const un = applyStep([a, { ...b, title: 'edited' }], add, 'undo');
+  assert.equal(ids(un.list), 'a');
+  assert.equal(applyStep(un.list, un.step, 'redo').list[1].title, 'edited');
+  const [r1x, r2x] = [{ ...b, recurrenceId: 'r' }, { ...c, recurrenceId: 'r' }];
+  const rep = applyStep([a, r1x, r2x], makeStep('add', '', [a], [a, r1x]), 'undo');
+  assert.equal(ids(rep.list), 'a');
+  assert.equal(ids(applyStep(rep.list, rep.step, 'redo').list), 'abc');
+  // Stopped a series: the later ones return, and so does the repeat.
+  const was = { ...r1x, repeat: 'weekly' as const };
+  const stop = applyStep([r1x], makeStep('delete', '', [was, r2x], [r1x]), 'undo').list;
+  assert.deepEqual([ids(stop), stop[0].repeat], ['bc', 'weekly']);
+  console.log('undo: takes back adding, deleting and completing, and nothing else');
 }

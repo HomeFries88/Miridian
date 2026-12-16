@@ -1,4 +1,5 @@
 import { blockStars, emitMoment, finishStars } from './lib/moments';
+import { MAX_STEPS, applyStep, makeStep, type Step, type StepKind } from './lib/history';
 import { useSyncExternalStore } from 'react';
 import type { Assignment, AssignmentType, DailyPlan, PersistedState, PlanBlock, PlanSegment, Settings, Tombstone } from './types';
 import { DEFAULT_SETTINGS } from './types';
@@ -15,6 +16,7 @@ export interface Toast {
   id: number;
   text: string;
   undo?: () => void;
+  action?: string; // what its button says (Undo, unless given)
 }
 
 export interface AppState {
@@ -30,6 +32,8 @@ export interface AppState {
   gmailAccounts: InboxSource[]; // connected Gmail inboxes (read-only, in-memory tokens)
   saveStatus: SaveStatus;
   wipe: number; // bumped on account switch to trigger the sign-in screen wipe
+  past: Step[]; // what Undo steps back through, oldest first (this session only)
+  future: Step[]; // …and what was undone, for Redo
   hoverId: string | null; // assignment the user is hovering (list ↔ matrix cross-highlight)
   toast?: Toast;
 }
@@ -99,6 +103,8 @@ let state: AppState = {
   gmailAccounts: [],
   saveStatus: 'local',
   wipe: 0,
+  past: [],
+  future: [],
   hoverId: null,
 };
 
@@ -258,16 +264,51 @@ function commitImported(cands: ImportCand[], sourceLabel: string, noun: string):
     actions.toast(`Nothing new to import — those ${noun}s are already in your list.`);
     return 0;
   }
-  set(syncPlan({ ...state, assignments: [...state.assignments, ...toAdd] }));
-  emitMoment([[{ pet: 'raccoon', n: toAdd.length }]]);
-  actions.toast(`Imported ${toAdd.length} ${noun}${toAdd.length > 1 ? 's' : ''} from ${sourceLabel}`);
+  const before = state.assignments;
+  set(syncPlan({ ...state, assignments: [...before, ...toAdd] }));
+  const what = `${toAdd.length} ${noun}${toAdd.length > 1 ? 's' : ''} from ${sourceLabel}`;
+  const step = remember('add', `imported ${what}`, before);
+  emitMoment([[{ pet: 'raccoon', n: toAdd.length }]], toAdd.map((a) => a.id));
+  actions.toast(`Imported ${what}`, () => travel(step, 'undo'), 6000);
   return toAdd.length;
 }
 
+/** Remember what just happened, so it can be undone. */
+function remember(kind: StepKind, label: string, before: Assignment[], only?: string[]): Step {
+  const step = makeStep(kind, label, before, state.assignments, only);
+  if (step.changes.length) set({ ...state, past: [...state.past, step].slice(-MAX_STEPS), future: [] }, { persist: false });
+  return step;
+}
+/** Take a step back or forward; false if there was nothing left of it to change. */
+function travel(step: Step, way: 'undo' | 'redo'): boolean {
+  const [past, future] = [state.past.filter((x) => x.key !== step.key), state.future.filter((x) => x.key !== step.key)];
+  const res = applyStep(state.assignments, step, way);
+  if (!res.ids.length) {
+    set({ ...state, past, future }, { persist: false });
+    return false;
+  }
+  (way === 'undo' ? future : past).push(res.step);
+  set(syncPlan({ ...state, assignments: res.list, past, future, toast: undefined }, !!state.plan?.locked));
+  const n = res.ids.length;
+  // Something came back (the ghost's), or went away again (the frog's).
+  if (way === 'undo' ? step.kind === 'delete' || step.kind === 'complete' : step.kind === 'add') emitMoment([[{ pet: 'ghost', n }]], res.ids);
+  else if (way === 'undo' ? step.kind === 'add' : step.kind === 'delete') emitMoment([[{ pet: 'frog', n }]], res.ids);
+  return true;
+}
+
 export const actions = {
-  toast(text: string, undo?: () => void, ms = 4000) {
+  /** Undo the last add, delete or check-off. */
+  undo() {
+    for (let step = state.past.at(-1); step; step = state.past.at(-1))
+      if (travel(step, 'undo')) return actions.toast(`Undone: ${step.label}`, () => actions.redo(), 5000, 'Redo');
+    actions.toast('Nothing to undo');
+  },
+  redo() {
+    for (let step = state.future.at(-1); step; step = state.future.at(-1)) if (travel(step, 'redo')) return actions.toast(`Redone: ${step.label}`, () => actions.undo());
+  },
+  toast(text: string, undo?: () => void, ms = 4000, action?: string) {
     clearTimeout(toastTimer);
-    const t = { id: ++toastSeq, text, undo };
+    const t = { id: ++toastSeq, text, undo, action };
     set({ ...state, toast: t }, { persist: false });
     toastTimer = setTimeout(() => {
       if (state.toast?.id === t.id) set({ ...state, toast: undefined }, { persist: false });
@@ -283,30 +324,32 @@ export const actions = {
   },
   add(input: { title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number }) {
     const a: Assignment = { id: uid(), ...input, minutesLogged: 0, completed: false, createdAt: new Date().toISOString() };
-    set(syncPlan({ ...state, assignments: [...state.assignments, a] }));
-    emitMoment([[{ pet: 'fox' }]]);
+    const before = state.assignments;
+    set(syncPlan({ ...state, assignments: [...before, a] }));
+    remember('add', `added “${a.title}”`, before);
+    emitMoment([[{ pet: 'fox' }]], [a.id]);
   },
   /** Add several assignments at once (e.g. the occurrences of a recurring entry). */
   addMany(inputs: Array<{ title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number; recurrenceId?: string; repeat?: RecurFreq }>) {
     if (!inputs.length) return;
     const now = new Date().toISOString();
     const toAdd: Assignment[] = inputs.map((i) => ({ id: uid(), ...i, repeat: asRepeat(i.repeat), minutesLogged: 0, completed: false, createdAt: now }));
-    set(syncPlan({ ...state, assignments: [...state.assignments, ...toAdd] }));
+    const before = state.assignments;
+    set(syncPlan({ ...state, assignments: [...before, ...toAdd] }));
+    remember('add', `added “${toAdd[0].title}”${toAdd[0].recurrenceId ? ' (repeating)' : ''}`, before);
     // A repeating one is the duck's (a series without an end counts as a few).
     const repeats = toAdd.some((a) => a.recurrenceId);
-    emitMoment([...(repeats ? [[{ pet: 'duck' as const, n: toAdd.some((a) => a.repeat) ? 4 : toAdd.length }]] : []), [{ pet: 'fox' }]]);
+    emitMoment([...(repeats ? [[{ pet: 'duck' as const, n: toAdd.some((a) => a.repeat) ? 4 : toAdd.length }]] : []), [{ pet: 'fox' }]], toAdd.map((a) => a.id));
   },
   /** Delete every occurrence sharing a recurrenceId (with undo). */
   removeSeries(recurrenceId: string) {
     const members = state.assignments.filter((a) => a.recurrenceId === recurrenceId);
     if (!members.length) return;
-    const assignments = state.assignments.filter((a) => a.recurrenceId !== recurrenceId);
-    set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
-    emitMoment([[{ pet: 'frog', n: members.length }]]);
-    actions.toast(`Deleted ${members.length} occurrences`, () => {
-      set(syncPlan({ ...state, assignments: [...state.assignments, ...members], toast: undefined }, !!state.plan?.locked));
-      emitMoment([[{ pet: 'ghost', n: members.length }]]);
-    }, 6000);
+    const before = state.assignments;
+    set(syncPlan({ ...state, assignments: before.filter((a) => a.recurrenceId !== recurrenceId) }, !!state.plan?.locked));
+    const step = remember('delete', `deleted ${members.length} of “${members[0].title}”`, before);
+    emitMoment([[{ pet: 'frog', n: members.length }]], members.map((a) => a.id));
+    actions.toast(`Deleted ${members.length} occurrences`, () => travel(step, 'undo'), 6000);
   },
   /** End a forever series after occurrence `id`: no new ones, and the open ones after it go (with undo). */
   stopRepeating(id: string) {
@@ -324,31 +367,24 @@ export const actions = {
       });
     const gone = before.length - assignments.length;
     set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
-    if (gone) emitMoment([[{ pet: 'frog', n: gone }]]);
-    actions.toast(`“${at.title}” won’t repeat after ${parseLocal(at.dueDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${gone ? ` (${gone} later removed)` : ''}`, () => {
-      set(syncPlan({ ...state, assignments: before, toast: undefined }, !!state.plan?.locked));
-      if (gone) emitMoment([[{ pet: 'ghost', n: gone }]]);
-    }, 6000);
+    const step = remember('delete', `stopped “${at.title}” repeating`, before);
+    if (gone) emitMoment([[{ pet: 'frog', n: gone }]], before.filter(later).map((a) => a.id));
+    actions.toast(`“${at.title}” won’t repeat after ${parseLocal(at.dueDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${gone ? ` (${gone} later removed)` : ''}`, () => travel(step, 'undo'), 6000);
   },
   update(id: string, patch: Partial<Assignment>) {
     const was = state.assignments.find((a) => a.id === id);
     const assignments = state.assignments.map((a) => (a.id === id ? { ...a, ...patch } : a));
     set(syncPlan({ ...state, assignments }));
-    if (was && patch.dueDate && patch.dueDate !== was.dueDate) emitMoment([[{ pet: 'cat' }]]);
+    if (was && patch.dueDate && patch.dueDate !== was.dueDate) emitMoment([[{ pet: 'cat' }]], [id]);
   },
   remove(id: string) {
-    const idx = state.assignments.findIndex((a) => a.id === id);
-    if (idx < 0) return;
-    const removed = state.assignments[idx];
-    const assignments = state.assignments.filter((a) => a.id !== id);
-    set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
-    emitMoment([[{ pet: 'frog' }]]);
-    actions.toast(`Deleted “${removed.title}”`, () => {
-      const list = [...state.assignments];
-      list.splice(Math.min(idx, list.length), 0, removed);
-      set(syncPlan({ ...state, assignments: list, toast: undefined }, !!state.plan?.locked));
-      emitMoment([[{ pet: 'ghost' }]]);
-    }, 6000);
+    const before = state.assignments;
+    const removed = before.find((a) => a.id === id);
+    if (!removed) return;
+    set(syncPlan({ ...state, assignments: before.filter((a) => a.id !== id) }, !!state.plan?.locked));
+    const step = remember('delete', `deleted “${removed.title}”`, before);
+    emitMoment([[{ pet: 'frog' }]], [id]);
+    actions.toast(`Deleted “${removed.title}”`, () => travel(step, 'undo'), 6000);
   },
   toggleComplete(id: string) {
     const before = state;
@@ -356,7 +392,9 @@ export const actions = {
       a.id === id ? { ...a, completed: !a.completed, completedAt: !a.completed ? new Date().toISOString() : undefined } : a,
     );
     set(syncPlan({ ...state, assignments }, !!state.plan?.locked));
-    emitMoment(finishStars(before, state, id, Date.now()));
+    const a = before.assignments.find((x) => x.id === id);
+    if (a) remember(a.completed ? 'reopen' : 'complete', `${a.completed ? 'reopened' : 'completed'} “${a.title}”`, before.assignments, [id]);
+    emitMoment(finishStars(before, state, id, Date.now()), [id]);
   },
   toggleBlock(blockId: string) {
     const before = state;
@@ -544,13 +582,15 @@ export const actions = {
   clearSamples() {
     markSamplesDone();
     set(syncPlan({ ...state, assignments: state.assignments.filter((a) => !a.id.startsWith('sample-')) }, !!state.plan?.locked));
+    const real = (x: Step) => x.changes.some((c) => !c.id.startsWith('sample-'));
+    set({ ...state, past: state.past.filter(real), future: state.future.filter(real) }, { persist: false });
   },
   clearAll() {
     markSamplesDone();
-    set(syncPlan({ ...state, assignments: [], plan: undefined }));
+    set(syncPlan({ ...state, assignments: [], plan: undefined, past: [], future: [] }));
   },
   replaceAll(data: PersistedState) {
-    set(syncPlan({ ...state, assignments: data.assignments, settings: { ...DEFAULT_SETTINGS, ...data.settings }, plan: data.plan }));
+    set(syncPlan({ ...state, assignments: data.assignments, settings: { ...DEFAULT_SETTINGS, ...data.settings }, plan: data.plan, past: [], future: [] }));
   },
   /** Take in data that arrived from another device (saved here, but not echoed back up). */
   applyRemote(data: PersistedState) {
@@ -665,13 +705,15 @@ async function handleSignedIn(user: AuthUser) {
         settingsAt: res.remote.settingsAt ?? 0,
         user,
         saveStatus: 'cloud',
+        past: [], // (someone else's data now: nothing of the old to undo)
+        future: [],
         wipe: state.wipe + 1,
       }),
       { persist: false },
     );
   } else {
     // First sign-in: push whatever they have locally up into their new account.
-    set({ ...state, user, saveStatus: 'cloud', wipe: state.wipe + 1 });
+    set({ ...state, user, saveStatus: 'cloud', past: [], future: [], wipe: state.wipe + 1 });
   }
 }
 
@@ -699,6 +741,8 @@ function handleSignedOut() {
       settingsAt: local?.settingsAt ?? 0,
       saveStatus: 'local',
       gmailAccounts: [],
+      past: [],
+      future: [],
       wipe: wasSignedIn ? state.wipe + 1 : state.wipe,
     }),
     { persist: false },

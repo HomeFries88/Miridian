@@ -242,6 +242,12 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 <p className="dim small">
                   Each one also has a special move that only you can set off: look for the ✦ below. If one thing suits several pets, the rarest moment gets the stage.
                 </p>
+                <label className="toggle">
+                  <input type="checkbox" checked={!!settings.petDots} onChange={(e) => actions.setSettings({ petDots: e.target.checked })} /> Let pets play with the dots on the Matrix
+                </label>
+                <p className="dim small">
+                  While the Matrix is open, special moves happen to the assignment's real dot: the frog snaps a deleted one off the chart, the fox leaps up at a new one. Everywhere else (and with this off), they use a little page along the bottom.
+                </p>
               </fieldset>
               <fieldset>
                 <legend>Who comes out</legend>
@@ -407,6 +413,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Home · Matrix · Plan · Calendar · Feedback</dd>
                 <dt><kbd>N</kbd></dt><dd>New assignment</dd>
                 <dt><kbd>T</kbd></dt><dd>Open or close the pop-out timer</dd>
+                <dt><kbd>⌘/Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo adding, deleting or checking off (add <kbd>Shift</kbd> to redo)</dd>
                 <dt><kbd>/</kbd></dt><dd>Search assignments</dd>
                 <dt><kbd>Esc</kbd></dt><dd>Close a window like this one</dd>
               </dl>

@@ -6,6 +6,7 @@ import { FIRST_TAILS, dueNow, onMoment, pebbles, studyLeft, tailsFor } from '../
 import { ACTS, WORDS, drawing, type Frame, type PropAt, type Stage } from '../lib/petActs';
 import type { PropName } from '../lib/petProps';
 import { popoutOpen } from '../lib/popout';
+import { DOT_ACTS, catchDots, dropDots, keepDots, readyDots, type DotRef, type DotStage } from '../lib/petDots';
 import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, breathSvg, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseKey, runFrame, runHeight, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
@@ -120,11 +121,11 @@ interface Pet {
   barks: number; // cerberus: how many heads have barked
   kids: { el: HTMLElement; x: number; dist: number; dir: 1 | -1; frame: string; born: number }[]; // the duck's ducklings
   /** Its moment has come: start its special move as soon as it's free (until this time, ms). */
-  cue: { n: number; until: number } | null;
+  cue: { n: number; until: number; dots?: DotRef[] | null } | null;
   /** The special move it's in the middle of. */
-  act: { at: number; n: number; mem: Record<string, number>; props: Map<string, { el: HTMLElement; name: PropName }> } | null;
+  act: { at: number; n: number; mem: Record<string, number>; props: Map<string, { el: HTMLElement; name: PropName }>; dots?: DotRef[] | null } | null;
   starredAt: number; // last time it got the stage (so they take turns)
-  prey: { el: HTMLElement; x: number } | null; // dragon: the assignment it's about to burn up
+  prey: { el: HTMLElement; x: number; y?: number } | null; // dragon: the assignment it's about to burn up
   brood: number; // duck: extra ducklings in tow…
   broodUntil: number; // …until this time
   fresh: boolean; // phoenix: reborn for something overdue you finished
@@ -253,9 +254,15 @@ function place(wrap: HTMLElement | null, had: { el: HTMLElement; name: PropName 
 /** Sweep up after a special move. */
 function endAct(p: Pet) {
   for (const { el } of p.act?.props.values() ?? []) el.remove();
+  dropDots(p.act?.dots);
   p.act = null;
   p.prey?.el.remove();
   p.prey = null;
+}
+/** Its moment has passed (or there's a newer one). */
+function endCue(p: Pet) {
+  dropDots(p.cue?.dots);
+  p.cue = null;
 }
 /** The dragon's fire reached it: it flares up and is gone. */
 function char(wrap: HTMLElement | null, p: Pet) {
@@ -263,7 +270,8 @@ function char(wrap: HTMLElement | null, p: Pet) {
   if (!q) return;
   p.prey = null;
   q.el.classList.add('charred');
-  burn(wrap, q.x);
+  if (q.y === undefined) burn(wrap, q.x);
+  else poof(wrap, q.x - W / 2, q.y - H / 2, true); // up on the chart
   setTimeout(() => q.el.remove(), 900);
 }
 
@@ -452,7 +460,7 @@ export function Pets({ page }: { page: string }) {
   // New ones arrive in a poof.
   if (pets.current.map((p) => p.kind).join(',') !== kinds.join(',')) {
     const old = new Map(pets.current.map((p) => [p.kind, p]));
-    for (const p of pets.current) if (!kinds.includes(p.kind)) endAct(p);
+    for (const p of pets.current) if (!kinds.includes(p.kind)) endAct(p), endCue(p);
     const now = performance.now();
     pets.current = kinds.map((kind, i) => {
       const keep = old.get(kind);
@@ -591,6 +599,7 @@ export function Pets({ page }: { page: string }) {
       if (p.hidden) return;
       p.hidden = true;
       endAct(p);
+      if (p.cue?.dots) dropDots(p.cue.dots), (p.cue.dots = null); // (that chart is gone)
       if (p.el) p.el.style.opacity = '0';
       p.arriveAt = now + 80 + i * 110;
     });
@@ -599,7 +608,7 @@ export function Pets({ page }: { page: string }) {
   // You did something that's one pet's moment: the rarest one that's out gets the stage.
   useEffect(
     () =>
-      onMoment((stars) => {
+      onMoment((stars, ids) => {
         const out = pets.current;
         if (!out.length || performance.now() - mountedAt.current < 1500 || onBreak()) return;
         for (const group of stars) {
@@ -609,7 +618,11 @@ export function Pets({ page }: { page: string }) {
           if (!able.length) continue;
           const now = performance.now();
           able[0].p.starredAt = now;
-          able[0].p.cue = { n: able[0].n, until: now + 12_000 };
+          const star = able[0].p;
+          endCue(star);
+          const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          const dots = getState().settings.petDots && !calm && !star.hidden ? catchDots(wrap.current, star.kind, ids) : null;
+          star.cue = { n: able[0].n, until: now + (dots ? 8000 : 12_000), dots };
           return;
         }
       }),
@@ -800,6 +813,9 @@ export function Pets({ page }: { page: string }) {
       /** Off it goes: its special move. */
       const beginAct = (p: Pet, others: Pet[]) => {
         const n = p.cue!.n;
+        const caught = p.cue!.dots;
+        const dots = caught && readyDots(p.kind, caught);
+        if (!dots) dropDots(caught);
         p.cue = null;
         if (p.kind === 'bird') birdDay(getState().today);
         if (still) {
@@ -815,7 +831,12 @@ export function Pets({ page }: { page: string }) {
         if (p.target) p.target = undefined;
         for (const q of others) if (q.target === p && ['chase', 'flee', 'visit', 'perch'].includes(q.mode)) start(q, 'walk', rand(2000, 4000));
         p.powerAt = Math.max(p.powerAt, now + 12_000);
-        if (p.kind === 'dragon') {
+        if (dots) {
+          // On the Matrix: it happens to the real dots.
+          p.act = { at: now, n, mem: {}, props: new Map(), dots };
+          if (p.info.move === 'fly') p.ledge = null;
+          start(p, 'act', 1e9);
+        } else if (p.kind === 'dragon') {
           // Burns it up: in a swoop if there's room, or from where it is.
           const swooped = swoop(p);
           if (!swooped) breathe(p);
@@ -891,7 +912,42 @@ export function Pets({ page }: { page: string }) {
           growTail: () => growTail(1),
         };
       };
+      const dotStageFor = (p: Pet, dt: number): DotStage => {
+        /** It's leaving for one of the engine's own big moves. */
+        const leave = (ref: DotRef) => {
+          const el = ref.stand!;
+          ref.stand = null;
+          endAct(p);
+          p.prey = { el, x: ref.from.x, y: ref.from.y };
+        };
+        return {
+          ...stageFor(p, dt),
+          wrap: wrap.current!,
+          dots: p.act!.dots!,
+          aimAt: (x, y, dir) => {
+            const [mx, my] = DRAGON_MOUTH.fly;
+            const far = BREATH_W * SCALE * 0.62;
+            const tilt = (14 * Math.PI) / 180;
+            const mouth = x - dir * far * Math.cos(tilt);
+            return [dir === 1 ? mouth - mx * SCALE : mouth - W + mx * SCALE, y + far * Math.sin(tilt) - H + my * SCALE];
+          },
+          breathe: (ref) => {
+            leave(ref);
+            p.alt = p.y; // holds its height while it breathes
+            p.aloft = true;
+            start(p, 'cast', (INHALE + FIRE) * 1000);
+          },
+          reborn: (ref) => {
+            leave(ref);
+            char(wrap.current, p);
+            p.ashAt = p.burst = 0;
+            p.fresh = true;
+            start(p, 'rebirth', 1e9);
+          },
+        };
+      };
 
+      keepDots();
       for (const p of all) {
         const info = p.info;
         const fly = info.move === 'fly';
@@ -965,7 +1021,7 @@ export function Pets({ page }: { page: string }) {
         if (p.cue && !p.act) {
           if (modal) p.cue.until = Math.max(p.cue.until, now + 4000); // (waits for a dialog to close)
           const busy = modal || breakNow || p.napOnBreak || !!p.split || !!p.shift || p.mode === 'spawn' || p.mode === 'leap' || p.mode === 'rebirth' || p.mode === 'swoop' || !!p.breath;
-          if (now > p.cue.until) p.cue = null;
+          if (now > p.cue.until) endCue(p);
           else if (!busy && p.ledge && !fly) descend(p);
           else if (!busy) beginAct(p, others);
         }
@@ -1294,11 +1350,11 @@ export function Pets({ page }: { page: string }) {
         /** Its special move says where it is and how to draw it, until it's finished. */
         let shot: Frame | null = null;
         if (p.mode === 'act') {
-          shot = p.act && ACTS[p.kind]!(stageFor(p, dt));
+          shot = p.act && (p.act.dots ? DOT_ACTS[p.kind]!(dotStageFor(p, dt)) : ACTS[p.kind]!(stageFor(p, dt)));
           if (shot) {
             (sx = shot.sx ?? 1), (sy = shot.sy ?? 1), (rot = shot.rot ?? 0), (bob = shot.bob ?? 0);
             p.x = clampX(p.x);
-          } else {
+          } else if (p.act) {
             endAct(p);
             if (!fly) p.y = 0;
             start(p, fly && !info.lands ? 'walk' : 'idle', rand(1500, 3500));
@@ -1607,6 +1663,7 @@ export function Pets({ page }: { page: string }) {
             if (p.breath) {
               letFly(wrap.current, p.breath, p.el, swooping && p.swoop ? ((p.swoop.x1 - p.swoop.x0) * 0.4) / SPRAY : 0);
               p.breath = null;
+              if (p.alt > 70) p.alt = rand(24, 52); // back down from the chart
               for (let i = 0; i < 3; i++) float(p, 'pet-bub', '▪', pick(['#9aa3ad', '#c3c9d0'])); // a little smoke
             }
           } else {
@@ -1751,6 +1808,7 @@ const extra = p.kids.length - DUCKLINGS;
     return () => {
       cancelAnimationFrame(raf);
       for (const { el } of world.values()) el.remove();
+      for (const p of pets.current) endAct(p), endCue(p);
       world.clear();
     };
   }, [kinds.join(',')]);
