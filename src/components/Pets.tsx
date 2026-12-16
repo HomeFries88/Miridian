@@ -308,12 +308,11 @@ function letFly(wrap: HTMLElement | null, fire: HTMLElement, pet: HTMLElement, v
   frame();
 }
 
-/** Cerberus, just fused: it swells up with the other two inside it, then settles (`t`: seconds since). */
-function fuseScale(t: number): number {
-  if (t < 0.35) return 0.88 + 0.42 * smooth(t / 0.35);
-  if (t < 0.6) return 1.3;
-  return 1 + 0.3 * (1 - smooth((t - 0.6) / 0.55));
-}
+/** Cerberus is this much bigger as one three-headed pup than the other pets; each wolf on its own is WOLF. */
+const FUSED = 1.2;
+const WOLF = 0.88;
+/** Its size `t` seconds after the three fuse: swells from one wolf's size to its full size, and stays there. */
+const fuseScale = (t: number) => WOLF + (FUSED - WOLF) * smooth(Math.min(t / 0.5, 1));
 
 /** Pop-in scale for a pet arriving in a poof: hidden while the cloud swells, then springs up. */
 function popScale(t: number): number {
@@ -346,8 +345,9 @@ function ledgeOf(el: Element, ceiling: number): Ledge | null {
 function perchSpot(host: Pet): { x: number; y: number } {
   const pose = host.pose === 'jump' || host.pose === 'run' ? 'walk' : host.pose;
   const t = headTop(host.as ?? host.kind, pose, SCALE);
-  const hx = host.dir === 1 ? t.x : W - t.x;
-  return { x: host.x + hx - BIRD_FEET, y: host.base + host.y + t.y };
+  const size = (host.as ?? host.kind) === 'cerberus' ? (host.split && performance.now() >= host.split.at ? WOLF : FUSED) : 1;
+  const hx = W / 2 + ((host.dir === 1 ? t.x : W - t.x) - W / 2) * size;
+  return { x: host.x + hx - BIRD_FEET, y: host.base + host.y + t.y * size };
 }
 
 export function Pets({ page }: { page: string }) {
@@ -1248,15 +1248,11 @@ export function Pets({ page }: { page: string }) {
           pose = { pose: 'walk', step: s, tail, eyes, mouth: RUNNING.includes(p.mode), fire };
         } else if (bouncy && p.y > 3) pose = { pose: 'jump', tail, eyes, mouth: true, fire };
         else pose = { pose: 'sit', tail, eyes, mouth: happyFace, ear, fire };
-        if (p.fusedAt) {
-          const t = (now - p.fusedAt) / 1000;
-          if (t < 1.15) (sx *= fuseScale(t)), (sy *= fuseScale(t));
-          else p.fusedAt = 0;
-        }
-        if (three) {
-          pose.solo = 1; // just the one with the sword
-          sx *= 0.88;
-          sy *= 0.88;
+        if (three) pose.solo = 1; // just the one with the sword
+        if (look === 'cerberus') {
+          const size = three ? WOLF : p.fusedAt ? fuseScale((now - p.fusedAt) / 1000) : FUSED;
+          sx *= size;
+          sy *= size;
         }
         p.pose = pose.pose;
 
@@ -1273,6 +1269,7 @@ export function Pets({ page }: { page: string }) {
         if (p.el) {
           p.el.classList.toggle('glow', glowing || !!p.fireAt);
           p.el.classList.toggle('cinder', look === 'cerberus');
+          p.el.classList.toggle('big', look === 'cerberus' && !three);
           p.el.classList.toggle('blaze', p.mode === 'rebirth' && !!p.ashAt && p.burst === 0);
         }
 
@@ -1373,7 +1370,7 @@ export function Pets({ page }: { page: string }) {
               w.frame = key;
             }
             w.el.style.transformOrigin = '50% 100%';
-            w.el.style.transform = `translate(${Math.round(w.x - Math.round(p.x))}px, ${up - Math.round(bound)}px) scale(${(w.dir * 0.88).toFixed(2)}, 0.88)`;
+            w.el.style.transform = `translate(${Math.round(w.x - Math.round(p.x))}px, ${up - Math.round(bound)}px) scale(${w.dir * WOLF}, ${WOLF})`;
           }
         }
 
