@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getState, useStore } from '../store';
 import { hhmmToMin, nowMinutes } from '../lib/dates';
 import { segDone } from '../lib/scheduler';
-import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, breathSvg, ducklingSvg, flameSvg, gustSvg, headTop, petSvg, poofSvg, poseKey, runHeight, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, breathSvg, ducklingSvg, flameSvg, gustSvg, headTop, petSvg, poofSvg, poseKey, runFrame, runHeight, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
 /*
@@ -1196,7 +1196,7 @@ export function Pets({ page }: { page: string }) {
         else if (p.mode === 'sleep') pose = { pose: 'sleep', fire };
         else if (p.mode === 'roll') pose = { pose: 'roll' };
         else if (p.mode === 'munch') pose = { pose: 'sit', tail, eyes, ear, mouth: Math.floor((now + p.seed) / 230) % 2 === 0, fire: true };
-        else if (run) pose = { pose: 'run', step: Math.floor(stride * RUN_FRAMES), eyes, mouth: true, fire: fire && look === 'cerberus' };
+        else if (run) pose = { pose: 'run', step: runFrame(run, stride), eyes, mouth: true, fire: fire && look === 'cerberus' };
         else if (look === 'frog' && RUNNING.includes(p.mode) && hopH > 0)
           pose = { pose: 'run', step: Math.min(Math.floor(((p.phase % 1) / 0.6) * 4), 3), eyes }; // launch · stretch · arms out · landing
         else if (gait === 'hop' && (moving || bouncy))

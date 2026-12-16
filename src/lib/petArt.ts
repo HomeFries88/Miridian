@@ -59,9 +59,13 @@ type XY = [number, number];
 type Palette = Record<string, string>;
 
 class Pix {
-  g: Grid = Array.from({ length: ART_H }, () => Array<string | null>(ART_W).fill(null));
+  g: Grid;
+  /** `pad`: extra columns to the left of the sprite, for things that trail out behind it. */
+  constructor(readonly pad = 0) {
+    this.g = Array.from({ length: ART_H }, () => Array<string | null>(ART_W + pad).fill(null));
+  }
   px(x: number, y: number, c: string) {
-    if (x >= 0 && y >= 0 && x < ART_W && y < ART_H) this.g[y][x] = c;
+    if (x >= -this.pad && y >= 0 && x < ART_W && y < ART_H) this.g[y][x + this.pad] = c;
     return this;
   }
   rect(x: number, y: number, w: number, h: number, c: string) {
@@ -71,7 +75,7 @@ class Pix {
   /** Filled ellipse: every pixel whose center falls inside. */
   ell(cx: number, cy: number, rx: number, ry: number, c: string) {
     for (let y = 0; y < ART_H; y++)
-      for (let x = 0; x < ART_W; x++) {
+      for (let x = -this.pad; x < ART_W; x++) {
         const dx = (x + 0.5 - cx) / rx;
         const dy = (y + 0.5 - cy) / ry;
         if (dx * dx + dy * dy <= 1) this.px(x, y, c);
@@ -121,7 +125,7 @@ class Pix {
   outline(c: string) {
     const src = this.g.map((r) => [...r]);
     for (let y = 0; y < ART_H; y++)
-      for (let x = 0; x < ART_W; x++) {
+      for (let x = 0; x < src[y].length; x++) {
         if (src[y][x]) continue;
         const near = [
           [x - 1, y],
@@ -142,13 +146,13 @@ function toSvg(p: Pix, w = ART_W, h = ART_H): string {
     row.forEach((c, x) => {
       if (!c) return;
       if (!byColor.has(c)) byColor.set(c, []);
-      byColor.get(c)!.push(`M${x} ${y}h1v1h-1z`);
+      byColor.get(c)!.push(`M${x - p.pad} ${y}h1v1h-1z`);
     }),
   );
   const paths = [...byColor]
     .map(([c, d]) => (c.startsWith('var(') ? `<path style="fill:${c}" d="${d.join('')}"/>` : `<path fill="${c}" d="${d.join('')}"/>`))
     .join('');
-  return `<svg viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${paths}</svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}"${p.pad ? ' style="overflow:visible"' : ''} shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${paths}</svg>`;
 }
 
 const MOUTH = '#7a2230';
@@ -276,9 +280,24 @@ function limb(p: Pix, hx: number, hy: number, fx: number, fy: number, len: numbe
   seg(joint, [fx, ty]);
   if (paw) p.rect(Math.round(fx), Math.round(ty) + 1, 2, 1, paw);
 }
+function between(a: Stride, b: Stride, u: number): Stride {
+  if (!u) return a;
+  const n = (x: number, y: number) => x + (y - x) * u;
+  const pt = (x: [number, number], y: [number, number]): [number, number] => [n(x[0], y[0]), n(x[1], y[1])];
+  return {
+    hip: pt(a.hip, b.hip),
+    sh: pt(a.sh, b.sh),
+    arch: n(a.arch, b.arch),
+    head: pt(a.head, b.head),
+    hind: [pt(a.hind[0], b.hind[0]), pt(a.hind[1], b.hind[1])],
+    fore: [pt(a.fore[0], b.fore[0]), pt(a.fore[1], b.fore[1])],
+  };
+}
 /** Work out one frame of an animal's run, ready to draw a layer at a time. */
 function running(p: Pix, s: Pose, table: Stride[], b: Runner) {
-  const f = table[(s.step ?? 0) % RUN_FRAMES];
+  // A step between two frames (2.5) is drawn halfway between them.
+  const at = (s.step ?? 0) % RUN_FRAMES;
+  const f = between(table[Math.floor(at)], table[(Math.floor(at) + 1) % RUN_FRAMES], at % 1);
   const hip: [number, number] = [b.hip[0] + f.hip[0] * b.flex, b.hip[1] + f.hip[1] * b.rock];
   const sh: [number, number] = [b.sh[0] + f.sh[0] * b.flex, b.sh[1] + f.sh[1] * b.rock];
   const foot = ([x, up]: [number, number], from: number): [number, number] => [Math.round(from + x * b.reach), GROUND - Math.round(up * Math.min(b.reach, 1))];
@@ -325,9 +344,9 @@ const snap = (list: [number, number][]): XY[] => list.map(([x, y]) => [Math.roun
 /** Little flames or sparks around the feet (drawn after the outline, so they glow). */
 function feetAlight(p: Pix, feet: { hind: [number, number][]; fore: [number, number][] }, step: number, a: string, b: string) {
   [...feet.hind, ...feet.fore].forEach(([x, y], i) => {
-    const t = (step + i) % 2;
+    const t = (Math.floor(step * 2) + i) % 2;
     const spots: [XY, string][] = [[[x - 1, y + (t ? 0 : 1)], a], [[x - 2, y - t], b], [[x - 3, y - 1 + t], a]];
-    for (const [[px, py], c] of spots) if (py < ART_H && py >= 0 && px >= 0 && p.g[py][px] !== undefined) p.px(px, py, c);
+    for (const [[px, py], c] of spots) p.px(px, py, c);
   });
 }
 
@@ -605,7 +624,7 @@ function kitsune(s: Pose): Pix {
   const pal: Palette = { o: '#f3ebe0', w: '#ffffff', D: '#d8434a', e: '#3a1020' };
   const { o, w, D } = pal;
   const sh = '#d3c3b1', back = '#c2ae99', mid = '#ddd0c1', k = '#5e2a34';
-  const p = new Pix();
+  let p = new Pix();
   const sway = [0, 1, -1][s.tail ?? 0];
   const head = (x: number, y: number, asleep = false) => {
     foxHead(p, x, y, s, pal, asleep);
@@ -641,20 +660,21 @@ function kitsune(s: Pose): Pix {
     return p.outline(k);
   }
   if (s.pose === 'run') {
-    // A spirit's run: long floating bounds that barely touch the ground, three tails streaming
-    // like banners and fox fire trailing from its paws.
+    // The fox's run, but weightless: the same long, low body, floating from bound to bound, with
+    // three silky tails trailing level behind it and fox fire at its paws.
     const st = s.step ?? 0;
-    const g = running(p, s, SUPPLE, { hip: [10.6, 13.6], sh: [18, 13], r: [2.7, 2.6, 2.7], legs: [9, 8.5], reach: 0.95, flex: 0.75, rock: 1, coat: o, near: o, far: sh, paw: sh, farPaw: sh });
-    const from: [number, number] = [g.hip[0] - 2.4, g.hip[1] - 1.4];
-    spiritTail(p, stream([from[0], from[1] - 1], 5, 1.7, 1.5, 3, st + 2, 0.8), back, D);
-    spiritTail(p, stream([from[0], from[1] + 1], 5, 1.7, -0.5, 3, st + 4, 0.8), mid, D);
-    spiritTail(p, stream(from, 5, 1.8, 0.4, 3, st, 0.8), o, D);
+    p = new Pix(12);
+    const g = running(p, s, SUPPLE, { hip: [9.6, 14.2], sh: [18, 13.8], r: [2.7, 2.5, 2.6], legs: [8.5, 8], reach: 1.05, flex: 0.8, rock: 0.7, coat: o, near: o, far: sh, paw: sh, farPaw: sh });
+    const [tx, ty] = [g.hip[0] - 2.6, g.hip[1] - 1];
+    spiritTail(p, stream([tx, ty - 0.6], 6, 2.5, 0.95, 2.4, st + 1, 0.75), back, D);
+    spiritTail(p, stream([tx, ty + 0.6], 6, 2.5, -0.55, 2.4, st + 3, 0.75), mid, D);
+    spiritTail(p, stream([tx, ty], 6, 2.8, 0.2, 2.4, st, 0.75), o, D);
     g.legs('far');
     g.body();
-    p.ell(g.sh[0] + 0.6, g.sh[1] + 1, 2.2, 1.7, w); // chest ruff
+    p.ell(g.sh[0], g.sh[1] + 1.6, 2.4, 1.1, w); // white chest
     g.legs('near');
-    p.ell(g.sh[0] + 2.2, g.sh[1] - 1.8, 2.4, 2.6, o); // neck
-    head(18 + g.head[0], 4 + g.head[1]);
+    p.ell(g.sh[0] + 2, g.sh[1] - 1.4, 2.4, 2.4, o); // neck held low
+    head(19 + g.head[0], 6 + g.head[1]);
     p.outline(k);
     feetAlight(p, g.feet, st, WISP[0], WISP[1]);
     return p;
@@ -1876,6 +1896,8 @@ export interface Gait {
   lift: number;
   /** Times it's off the ground each stride: 2 for a supple back (gathered and stretched), 1 for a stiff one. 0: it swims or sprints. */
   air: 0 | 1 | 2;
+  /** Floats: it hangs in the air and only brushes the ground, and is drawn with twice the frames. */
+  floats?: boolean;
   /** Runs faster than its walking speed would suggest. */
   pace?: number;
   kicks: 'dust' | 'foxfire' | 'embers' | 'sparkles' | 'bubbles';
@@ -1891,13 +1913,16 @@ export const GAITS: Partial<Record<PetKind, Gait>> = {
   capybara: { stride: 42, lift: 4, air: 1, pace: 1.5, kicks: 'dust' },
   duck: { stride: 30, lift: 0, air: 0, pace: 1.3, kicks: 'dust' },
   axolotl: { stride: 36, lift: 0, air: 0, pace: 1.5, kicks: 'bubbles' },
-  kitsune: { stride: 84, lift: 14, air: 2, pace: 1.15, kicks: 'foxfire' },
+  kitsune: { stride: 112, lift: 22, air: 2, floats: true, pace: 1.2, kicks: 'foxfire' },
   unicorn: { stride: 78, lift: 8, air: 1, pace: 1.15, kicks: 'sparkles' },
   cerberus: { stride: 66, lift: 7, air: 2, pace: 1.1, kicks: 'embers' },
 };
+/** Which frame to draw, `u` (0–1) of the way through its stride. */
+export const runFrame = ({ floats }: Gait, u: number) => (floats ? Math.floor(u * RUN_FRAMES * 2) / 2 : Math.floor(u * RUN_FRAMES));
 /** How high a runner is, `u` (0–1) of the way through its stride. */
-export function runHeight({ lift, air }: Gait, u: number): number {
+export function runHeight({ lift, air, floats }: Gait, u: number): number {
   const v = u - 0.5 / RUN_FRAMES; // gathered in the middle of frame 0, stretched in the middle of frame 3
+  if (floats) return (0.5 + 0.5 * Math.cos(v * Math.PI * 4)) * lift * (u > 1 / 3 && u < 5 / 6 ? 1 : 0.6);
   if (air === 1) return Math.max(Math.cos(v * Math.PI * 2), 0) * lift;
   if (air === 2) return Math.max(Math.cos(v * Math.PI * 4), 0) * lift * (u > 0.33 && u < 0.83 ? 1 : 0.6);
   return 0;
