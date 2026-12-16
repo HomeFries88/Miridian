@@ -1,0 +1,315 @@
+/**
+ * How the pets on the ground get up onto a window, and back down again. Each one goes about it its own way:
+ * cats, raccoons, red pandas and Cerberus claw their way up the front and haul themselves over the edge; the
+ * fox kicks off it from side to side; the frog sticks to it between leaps; the kitsune bounds up steps of fox
+ * fire; the bunny does it in one. (Fliers use their wings: see Pets.tsx.)
+ */
+import { arc, clamp, ease, type Frame } from './petActs';
+import type { PetKind, Pose } from './petArt';
+
+/** A trip from (x0, height y0) to (x1, height y1). */
+export interface Trip {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** The window went from under it: no time to look, it just falls. */
+  fall?: boolean;
+  /** What's already happened (dust kicked up, and so on). */
+  mem: Record<string, number>;
+}
+export interface JumpFx {
+  /** Dust (or sparks, in a colour) flying off its paws at (x, height y). */
+  kick(x: number, y: number, color?: string): void;
+  /** Something heavy landing. */
+  thud(x: number, y: number): void;
+}
+export interface JumpFrame extends Frame {
+  x: number;
+  y: number;
+  dir?: 1 | -1;
+}
+
+const MID = 32; // from the left edge of a sprite to its middle
+/** Turning round the middle of the body. */
+const ORIGIN = '50% 62%';
+/** Nose to the sky. */
+const UP = -84;
+/** How far below the edge its feet are while it hangs on by its front paws. */
+const HANG = 42;
+const EMBERS = ['#ff6a2b', '#ffa63d'];
+const FOXFIRE = ['#7fd6ff', '#c9f1ff'];
+
+interface Climber {
+  up: 'claw' | 'kick' | 'stick' | 'steps' | 'bound';
+  down: 'drop' | 'dive' | 'headfirst' | 'slide' | 'float';
+  /** Seconds spent crouching before the jump. */
+  wind: number;
+  /** claw: how high the first spring goes. Then px per pull, and seconds each takes. */
+  spring: number;
+  step: number;
+  beat: number;
+}
+const bounder: Climber = { up: 'bound', down: 'drop', wind: 0.34, spring: 0, step: 0, beat: 0 };
+const CLIMBERS: Partial<Record<PetKind, Climber>> = {
+  cat: { up: 'claw', down: 'drop', wind: 0.6, spring: 170, step: 50, beat: 0.23 },
+  raccoon: { up: 'claw', down: 'slide', wind: 0.36, spring: 80, step: 36, beat: 0.24 },
+  redpanda: { up: 'claw', down: 'headfirst', wind: 0.36, spring: 64, step: 34, beat: 0.25 },
+  cerberus: { up: 'claw', down: 'drop', wind: 0.4, spring: 190, step: 62, beat: 0.3 },
+  fox: { up: 'kick', down: 'dive', wind: 0.36, spring: 0, step: 92, beat: 0.06 },
+  frog: { up: 'stick', down: 'drop', wind: 0.42, spring: 0, step: 130, beat: 0.26 },
+  kitsune: { up: 'steps', down: 'float', wind: 0.3, spring: 0, step: 76, beat: 0.03 },
+  bunny: { ...bounder, wind: 0.55 },
+};
+
+const mix = (a: number, b: number, u: number) => a + (b - a) * u;
+const first = (trip: Trip, key: string) => !trip.mem[key] && !!(trip.mem[key] = 1);
+
+/** A real jump: rises `h`, going `over` px higher on the way, under gravity `g`. How long it takes, where it is at `t`, and how fast it's rising (1 as it leaves the ground). */
+function toss(h: number, over: number, g: number) {
+  const top = Math.max(h, 0) + over;
+  const v = Math.sqrt(2 * g * top);
+  return {
+    time: v / g + Math.sqrt((2 * (top - h)) / g),
+    y: (t: number) => v * t - (g * t * t) / 2,
+    speed: (t: number) => (v - g * t) / v,
+  };
+}
+
+/** Down on its haunches, gathering itself. `u` 0–1. */
+function crouch(kind: PetKind, u: number, t: number): Frame {
+  const k = ease(u * 2.2);
+  return {
+    pose: { pose: 'sit', tail: Math.floor(t * 9) % 3, eyes: 'open' },
+    sx: 1 + 0.16 * k,
+    sy: 1 - 0.22 * k,
+    rot: -5 * k + (kind === 'cat' && u > 0.35 ? Math.sin(t * 42) * 3 : 0), // (the cat's wiggle)
+  };
+}
+/** Landing: squashed, then springing back up. Null once it's over. */
+function settle(s: number, hard: number): Frame | null {
+  const u = s / 0.26;
+  if (u >= 1) return null;
+  const k = (1 - ease(u)) * hard;
+  return { pose: { pose: 'sit', tail: 1, eyes: u < 0.5 ? 'blink' : 'open' }, sx: 1 + 0.24 * k, sy: 1 - 0.28 * k };
+}
+
+/** One frame of the way up, `t` seconds in. Null when it's there. */
+function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | null {
+  const who = CLIMBERS[kind] ?? bounder;
+  const { x0, y0, x1 } = trip;
+  const H = trip.y1 - y0;
+  const put = (f: Frame, x: number, up: number, dir?: 1 | -1): JumpFrame => ({ ...f, x, y: y0 + up, ...(dir && { dir }) });
+  const sparks = kind === 'cerberus' ? EMBERS : undefined;
+  const kick = (x: number, up: number) => fx.kick(x, y0 + up, sparks?.[Math.floor(t * 50) % 2]);
+
+  if (t < who.wind) {
+    // The bunny thumps the ground twice first.
+    if (kind === 'bunny') for (const k of [1, 2]) if (t > k * 0.17 && first(trip, `thump${k}`)) fx.kick(x0 + MID, y0 + 2);
+    return put(crouch(kind, t / who.wind, t), x0, 0);
+  }
+  let s = t - who.wind;
+  if (first(trip, 'push')) kick(x0 + MID, 2), kick(x0 + MID - 8, 2);
+
+  if (who.up === 'claw' && H > HANG + 46) {
+    // Springs as high as it can…
+    const h1 = Math.min(H - HANG, who.spring);
+    const T = Math.sqrt((2 * h1) / 1700);
+    if (s < T) {
+      const u = s / T;
+      return put({ pose: { pose: 'jump', eyes: 'open', tail: 0 }, rot: mix(-24, UP, ease(u * 2)), origin: ORIGIN, sx: 1 - 0.1 * (1 - u), sy: 1 + 0.14 * (1 - u) }, x0, h1 * (1 - (1 - u) ** 2));
+    }
+    s -= T;
+    // …digs its claws in and goes paw over paw: stretches up, then brings its back legs up under it…
+    const rest = H - HANG - h1;
+    const n = rest < 10 ? 0 : Math.max(Math.round(rest / who.step), 1);
+    if (s < n * who.beat) {
+      const i = Math.floor(s / who.beat);
+      const v = s / who.beat - i;
+      const side = i % 2 ? 1 : -1;
+      const up = h1 + (rest * (i + ease(v / 0.7))) / n;
+      if (first(trip, `grip${i}`)) kick(x0 + MID + side * 6, up + 40);
+      const step = v < 0.7 ? Math.floor((v / 0.7) * 3) : v < 0.86 ? 3 : 5;
+      return put({ pose: { pose: 'run', step, eyes: 'open' }, rot: UP + side * 7 * arc(v), origin: ORIGIN }, x0 + side * 2.5 * arc(v), up);
+    }
+    s -= n * who.beat;
+    // …hangs from the edge a moment, back legs scrabbling…
+    const DANGLE = kind === 'cerberus' ? 0.34 : 0.42;
+    if (s < DANGLE) {
+      if (first(trip, 'edge')) kick(x0 + MID, H);
+      return put({ pose: { pose: 'walk', step: Math.floor(s * 14) % 4, eyes: 'open', tail: Math.floor(s * 8) % 3 }, rot: UP + 9 * Math.sin(s * 15), origin: ORIGIN }, x0, H - HANG - 4 * arc(s / DANGLE));
+    }
+    s -= DANGLE;
+    // …and hauls itself over.
+    const HAUL = 0.46;
+    if (s < HAUL) {
+      const u = s / HAUL;
+      return put({ pose: { pose: 'walk', step: Math.floor(u * 7) % 4, eyes: u < 0.6 ? 'blink' : 'open' }, rot: UP * (1 - ease((u - 0.3) / 0.7)), origin: ORIGIN }, mix(x0, x1, ease(u)), H - HANG + HANG * ease(u / 0.8) + 7 * arc(u));
+    }
+    s -= HAUL;
+    const f = settle(s, 0.45);
+    return f && put(f, x1, H);
+  }
+
+  // In leaps: one, or as many as it takes.
+  const hops = who.step ? Math.max(Math.round(H / who.step), 1) : 1;
+  const swing = { kick: 21, steps: 17, stick: 7, claw: 0, bound: 0 }[who.up];
+  const way = x1 >= x0 ? 1 : -1;
+  const spot = (i: number) => (i <= 0 ? x0 : i >= hops ? x1 : mix(x0, x1, i / hops) + (i % 2 ? way : -way) * swing);
+  for (let i = 0; i < hops; i++) {
+    const last = i === hops - 1;
+    const from = (H * i) / hops;
+    const j = toss(H / hops, last ? 24 : who.up === 'steps' ? 14 : 7, who.up === 'steps' ? 1050 : 1750);
+    const dir: 1 | -1 = spot(i + 1) >= spot(i) ? 1 : -1;
+    if (s < j.time) {
+      const u = s / j.time;
+      const v = j.speed(s);
+      const x = mix(spot(i), spot(i + 1), u);
+      const up = from + j.y(s);
+      if (who.up === 'steps') {
+        if (first(trip, `step${i}`)) for (let k = 0; k < 2; k++) fx.kick(x + MID, y0 + from + 3, FOXFIRE[k]);
+        if (Math.floor(s * 22) % 2 && first(trip, `trail${i}.${Math.floor(s * 22)}`)) fx.kick(x + MID - dir * 16, y0 + up + 10, FOXFIRE[i % 2]);
+        return put({ pose: { pose: 'run', step: Math.min(Math.floor(u * 24) / 6, 3.8), eyes: 'happy' }, rot: -34 * v, origin: ORIGIN }, x, up, dir);
+      }
+      const pose: Pose = { pose: 'jump', eyes: v > 0.2 ? 'open' : 'happy', mouth: true, tail: 0 };
+      if (who.up === 'bound' && kind === 'bunny' && H > 130) {
+        // Straight up, then over backwards at the top and down onto the edge.
+        const turn = ease((u - 0.5) / 0.46);
+        return put({ pose, rot: mix(-74 * ease(u * 6), -360, turn), origin: ORIGIN, sx: 1 - 0.1 * Math.max(v, 0), sy: 1 + 0.14 * Math.max(v, 0) }, mix(x0, x1, ease((u - 0.4) / 0.6)), up, way);
+      }
+      const steep = who.up === 'stick' && !last ? UP : clamp(-72 * v, -72, 16);
+      return put({ pose, rot: last && u > 0.75 ? steep * (1 - ease((u - 0.75) / 0.2)) : steep, origin: ORIGIN, sx: 1 - 0.08 * Math.max(v, 0), sy: 1 + 0.1 * Math.max(v, 0) }, x, up, dir);
+    }
+    s -= j.time;
+    if (!last && s < who.beat) {
+      // Touching the wall: the fox kicks off again at once, the frog sticks there.
+      const at = (H * (i + 1)) / hops;
+      if (first(trip, `touch${i}`) && who.up !== 'steps') fx.kick(spot(i + 1) + MID + dir * 14, y0 + at + 12);
+      if (who.up === 'stick') {
+        const k = 1 - ease(s / 0.14);
+        return put({ pose: { pose: 'sit', eyes: s > 0.12 && s < 0.2 ? 'blink' : 'open' }, rot: UP, origin: ORIGIN, sx: 1 - 0.26 * k, sy: 1 + 0.2 * k }, spot(i + 1), at - 5 * ease(s / who.beat)); // (slipping a little)
+      }
+      return put({ pose: { pose: who.up === 'steps' ? 'run' : 'sit', step: 0, eyes: 'open' }, rot: -20, origin: ORIGIN, sx: 0.88, sy: 1.08 }, spot(i + 1), at, who.up === 'kick' ? ((-dir) as 1 | -1) : dir);
+    }
+    if (!last) s -= who.beat;
+  }
+  if (first(trip, 'land')) kick(x1 + MID, H + 2);
+  const f = settle(s, 0.8);
+  return f && put(f, x1, H, way);
+}
+
+/** One frame of the way down. Null when it's on its feet. */
+function dropDown(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | null {
+  const who = CLIMBERS[kind] ?? bounder;
+  const { x0, x1, y1 } = trip;
+  const H = trip.y0 - y1;
+  const way = x1 >= x0 ? 1 : -1;
+  const back = (-way) as 1 | -1;
+  const put = (f: Frame, x: number, up: number, dir: 1 | -1 = way): JumpFrame => ({ ...f, x, y: y1 + up, dir });
+  const style = trip.fall ? 'drop' : H < 110 && who.down !== 'float' ? 'drop' : who.down;
+  let s = t;
+
+  // Leans out and looks before it goes.
+  const PEEK = 0.5;
+  if (!trip.fall) {
+    if (s < PEEK) {
+      const k = ease((s / PEEK) * 1.6);
+      return put({ pose: { pose: 'sit', tail: Math.floor(t * 7) % 3, eyes: 'open' }, rot: 13 * k, origin: '70% 92%', sx: 1 + 0.06 * k, sy: 1 - 0.1 * k }, x0 + way * 4 * k, H);
+    }
+    s -= PEEK;
+  }
+  const from = trip.fall ? x0 : x0 + way * 4;
+  const land = (hard: number) => {
+    if (first(trip, 'land')) {
+      for (const d of [-12, 12]) fx.kick(x1 + MID + d, y1 + 2);
+      if (kind === 'cerberus' && H > 60) {
+        fx.thud(x1 + MID, y1);
+        for (const c of EMBERS) fx.kick(x1 + MID, y1 + 4, c);
+      }
+    }
+    const f = settle(s, hard);
+    return f && put(f, x1, 0);
+  };
+
+  if (style === 'float') {
+    // Drifts down like a leaf, with little blue flames falling away behind it.
+    const T = 0.5 + H / 215;
+    if (s < T) {
+      const u = s / T;
+      const sway = Math.sin(s * 3.6) * 15 * arc(u);
+      if (first(trip, `trail${Math.floor(s * 9)}`)) fx.kick(mix(from, x1, u) + sway + MID, y1 + H * (1 - u) + 14, FOXFIRE[Math.floor(s * 9) % 2]);
+const V = 1 / 0.825; // gathers speed, drifts steadily, and slows before it lands
+      const y = H * (1 - (u < 0.15 ? (V * u * u) / 0.3 : u < 0.8 ? V * (u - 0.075) : 1 - (V * (1 - u) ** 2) / 0.4));
+      return put({ pose: { pose: 'jump', tail: Math.floor(s * 5) % 3, eyes: 'happy' }, rot: Math.cos(s * 3.6) * 9 * arc(u), origin: ORIGIN }, mix(from, x1, u) + sway, Math.max(y, 0));
+    }
+    s -= T;
+    return land(0.35);
+  }
+
+  let h = H; // how high it lets go from
+  let rot0 = 0;
+  if (style === 'headfirst') {
+    // Red pandas can turn their ankles right round, so they climb down trees nose first.
+    const TIP = 0.4, OFF = 46;
+    if (s < TIP) {
+      const u = ease(s / TIP);
+      return put({ pose: { pose: 'walk', step: Math.floor(s * 12) % 4, eyes: 'open' }, rot: mix(13, -UP, u), origin: ORIGIN }, from, H - 34 * u);
+    }
+    s -= TIP;
+    const rest = H - 34 - OFF;
+    const n = Math.max(Math.round(rest / Math.max(30, rest / 12)), 1);
+    const beat = 0.19;
+    if (s < n * beat) {
+      const i = Math.floor(s / beat);
+      const v = s / beat - i;
+      const side = i % 2 ? 1 : -1;
+      if (first(trip, `grip${i}`)) fx.kick(from + MID + side * 5, y1 + H - 34 - (rest * i) / n);
+      return put({ pose: { pose: 'walk', step: i % 4, eyes: 'open', tail: i % 3 }, rot: -UP + side * 6 * arc(v), origin: ORIGIN }, from + side * 2 * arc(v), H - 34 - (rest * (i + ease(v))) / n);
+    }
+    s -= n * beat;
+    (h = OFF), (rot0 = -UP);
+  } else if (style === 'slide') {
+    // The raccoon turns round, lets itself down over the edge… and slides, claws scraping.
+    const OVER = 0.5, OFF = 34;
+    if (s < OVER) {
+      const u = s / OVER;
+      return put({ pose: { pose: 'walk', step: Math.floor(u * 6) % 4, eyes: 'open' }, rot: UP * ease(u), origin: ORIGIN }, from, H - HANG * ease(u), back);
+    }
+    s -= OVER;
+    const rest = H - HANG - OFF;
+    const T = 0.3 + rest / 300;
+    if (s < T) {
+      const u = s / T;
+      const y = H - HANG - rest * u * (0.45 + 0.55 * u);
+      if (first(trip, `scrape${Math.floor(s * 14)}`)) fx.kick(from + MID + back * 10, y1 + y + 40);
+      return put({ pose: { pose: 'jump', eyes: u > 0.25 ? 'happy' : 'open', mouth: u > 0.25, tail: 0 }, rot: UP + Math.sin(s * 44) * 2.5, origin: ORIGIN }, from + Math.sin(s * 37), y, back);
+    }
+    s -= T;
+    (h = OFF), (rot0 = UP);
+  }
+
+  const j = toss(-h, trip.fall ? 2 : rot0 ? 4 : style === 'dive' ? 30 : 15, 1450);
+  if (s < j.time) {
+    const u = s / j.time;
+    const left = j.time - s; // brings its feet round under it just before it lands
+    const level = ease(1 - left / 0.15);
+    const x = mix(from, x1, u);
+    const up = h + j.y(s);
+    if (!trip.fall && !rot0 && first(trip, 'push')) fx.kick(from + MID - way * 8, y1 + H + 2);
+    let pose: Pose = { pose: 'jump', eyes: 'open', mouth: !!trip.fall, tail: 2 };
+    let rot = rot0 ? rot0 : mix(-18, 34, ease(u * 1.5));
+    if (trip.fall) rot = Math.sin(s * 16) * 24; // whoa!
+    else if (style === 'dive') {
+      // Up, over, and nose first: the way a fox pounces on something under the snow.
+      rot = mix(-30, 62, ease(u * 1.6));
+      if (u > 0.35) pose = { pose: 'reach', eyes: 'open' };
+    } else if (kind === 'frog') (pose = { pose: 'run', step: 2, eyes: 'open' }), (rot = mix(-14, 12, u) + Math.sin(s * 11) * 6); // arms and legs out
+    const fast = clamp(u, 0, 1);
+    return put({ pose, rot: rot * (1 - level), origin: ORIGIN, sx: 1 - 0.07 * fast, sy: 1 + 0.09 * fast }, x, Math.max(up, 0), rot0 === UP ? back : way);
+  }
+  s -= j.time;
+  return land(Math.min(0.45 + H / 400, 1) * (kind === 'frog' ? 1.25 : 1));
+}
+
+/** One frame of a trip up onto a window or down off it, `t` seconds in. Null when it's done. */
+export const jump = (kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | null => (trip.y1 > trip.y0 ? climb : dropDown)(kind, t, trip, fx);

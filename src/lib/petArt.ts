@@ -29,8 +29,9 @@ export type PetKind =
 
 export interface Pose {
   /** run: flat out (see GAITS). slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from.
-   *  glide: the dragon, swooping. stand: the red panda, up on its hind legs with its arms in the air. reach, tuck: the fox, front paws stretched out to tag something, and curled up mid-flip. */
-  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide' | 'stand' | 'reach' | 'tuck';
+   *  glide: the dragon, swooping. stand: the red panda, up on its hind legs with its arms in the air. reach, tuck: the fox, front paws stretched out to tag something, and curled up mid-flip.
+   *  rise: the dragon, climbing hard (step 0–7: a great stroke down, then its wings half folded on the way back up). */
+  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide' | 'stand' | 'reach' | 'tuck' | 'rise';
   /** Run: which of the 6 frames of the stride. Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
   step?: number;
   /** Tail position, 0–2. */
@@ -68,15 +69,17 @@ type Palette = Record<string, string>;
 
 class Pix {
   g: Grid;
-  /** `pad`: extra columns to the left of the sprite, for things that trail out behind it. `more`: the same, in front. */
+  /** `pad`: extra columns to the left of the sprite, for things that trail out behind it. `more`: the same, in front. `over`, `under`: extra rows above and below. */
   constructor(
     readonly pad = 0,
     readonly more = 0,
+    readonly over = 0,
+    readonly under = 0,
   ) {
-    this.g = Array.from({ length: ART_H }, () => Array<string | null>(ART_W + pad + more).fill(null));
+    this.g = Array.from({ length: ART_H + over + under }, () => Array<string | null>(ART_W + pad + more).fill(null));
   }
   px(x: number, y: number, c: string) {
-    if (x >= -this.pad && y >= 0 && x < ART_W + this.more && y < ART_H) this.g[y][x + this.pad] = c;
+    if (x >= -this.pad && y >= -this.over && x < ART_W + this.more && y < ART_H + this.under) this.g[y + this.over][x + this.pad] = c;
     return this;
   }
   rect(x: number, y: number, w: number, h: number, c: string) {
@@ -85,7 +88,7 @@ class Pix {
   }
   /** Filled ellipse: every pixel whose center falls inside. */
   ell(cx: number, cy: number, rx: number, ry: number, c: string) {
-    for (let y = 0; y < ART_H; y++)
+    for (let y = -this.over; y < ART_H + this.under; y++)
       for (let x = -this.pad; x < ART_W + this.more; x++) {
         const dx = (x + 0.5 - cx) / rx;
         const dy = (y + 0.5 - cy) / ry;
@@ -109,7 +112,7 @@ class Pix {
   }
   /** Filled polygon: every pixel whose center falls inside. */
   poly(pts: [number, number][], c: string) {
-    for (let y = 0; y < ART_H; y++)
+    for (let y = -this.over; y < ART_H + this.under; y++)
       for (let x = -this.pad; x < ART_W + this.more; x++) {
         let inside = false;
         for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
@@ -135,7 +138,7 @@ class Pix {
   /** Ring every shape with a 1px outline (empty pixels touching a filled one, sideways or up/down). */
   outline(c: string) {
     const src = this.g.map((r) => [...r]);
-    for (let y = 0; y < ART_H; y++)
+    for (let y = 0; y < src.length; y++)
       for (let x = 0; x < src[y].length; x++) {
         if (src[y][x]) continue;
         const near = [
@@ -157,7 +160,7 @@ function toSvg(p: Pix, w = ART_W, h = ART_H): string {
     row.forEach((c, x) => {
       if (!c) return;
       if (!byColor.has(c)) byColor.set(c, []);
-      byColor.get(c)!.push(`M${x - p.pad} ${y}h1v1h-1z`);
+      byColor.get(c)!.push(`M${x - p.pad} ${y - p.over}h1v1h-1z`);
     }),
   );
   const paths = [...byColor]
@@ -1230,6 +1233,17 @@ const BEATS: [Pt, Pt[]][] = [
   [[9.5, 6], [[0.5, 5], [0.5, 10], [5, 13]]],
   [[11, 19], [[3.5, 22.5], [1.5, 18.5], [4.5, 15]]],
 ];
+/** Climbing hard: wings thrown right up, swept all the way down, then brought back up half folded. */
+const STROKES: [Pt, Pt[]][] = [
+  [[13.5, 0], [[6.5, -7.5], [1, -3.5], [4, 5.5]]],
+  [[9.5, 2.5], [[-2.5, -3.5], [-5, 3.5], [2, 9.5]]],
+  [[7.5, 8.5], [[-8, 7], [-6, 12.5], [2.5, 14]]],
+  [[9, 16.5], [[-4, 20.5], [-1.5, 23.5], [5, 18.5]]],
+  [[12.5, 20.5], [[6.5, 27.5], [2.5, 24.5], [6, 18]]],
+  [[9.5, 17], [[4, 25], [2, 21], [6.5, 16.5]]],
+  [[8, 10.5], [[2.5, 18], [1, 14], [6, 14]]],
+  [[10.5, 3.5], [[2, 8.5], [1.5, 4], [6, 11.5]]],
+];
 /** Wings spread to glide, riding the air: [near wrist, near tips, far wrist, far tips], rising a touch and settling. */
 const GLIDES: [Pt, Pt[], Pt, Pt[]][] = [
   [[9.5, 6], [[-7.5, 5], [-7, 8.5], [-1, 11.5]], [21, 5], [[8, 2], [8.5, 5.5], [12, 9]]],
@@ -1273,12 +1287,14 @@ function dragon(s: Pose): Pix {
   const glide = s.pose === 'glide';
   const out = glide ? (s.neck ?? 1) : 0;
   const down = (s.down ?? 0) * out;
+  const rise = s.pose === 'rise';
   if (glide) p = new Pix(8, 8);
+  if (rise) p = new Pix(10, 6, 9, 6);
   const step = s.step ?? 0;
   const spread = glide && step >= 4 ? GLIDES[step % 2] : null;
   const wing = step % 4; // 0 up · 1 level · 2 down · 3 level
-  const [wrist, tips] = spread ?? BEATS[wing === 3 ? 1 : wing];
-  const shift = ([x, yy]: Pt): Pt => [x + 4, yy + (wing === 2 ? -1 : 0.5)];
+  const [wrist, tips] = spread ?? (rise ? STROKES[step % 8] : BEATS[wing === 3 ? 1 : wing]);
+  const shift = ([x, yy]: Pt): Pt => [x + 4, yy + (!rise && wing === 2 ? -1 : 0.5)];
   if (spread) batWing(p, [18.5, 12], spread[2], spread[3], [13, 13], farBone, farSkin);
   else batWing(p, [18, 12], shift(wrist), tips.map(shift), [14, 13], farBone, farSkin); // far wing
   // A long tail, tapering to a barb.

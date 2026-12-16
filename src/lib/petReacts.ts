@@ -6,6 +6,7 @@
  */
 import { ART_H, ART_W, type PetKind, type Pose } from './petArt';
 import { SCALE, arc, at, clamp, ease, go, hop, once, wag, type Actor, type Frame, type Stage } from './petActs';
+import { jump } from './petJumps';
 import type { PropName } from './petProps';
 
 const W = ART_W * SCALE;
@@ -140,19 +141,17 @@ const feast: Move = (c) => {
       // The dragon's up on a window: runs underneath, and jumps up to join it.
       m.to ||= clamp(x + c.from.dir * 22 - W / 2, up.lo, up.hi);
       const to = m.to;
-      if (t < 3.5) c.hold();
+      if (t < 7) c.hold();
       if (!m.jump) {
         const f = Math.abs(to - p.x) > 24 ? hurry(c, 'run', to + W / 2 - Math.sign(to - p.x) * 20, 0.5) : null;
         if (f) return f;
         m.jump = t;
         m.x = p.x;
       }
-      const u = (t - m.jump) / (0.35 + Math.sqrt(up.y) / 36);
-      if (u < 1) {
-        p.x = lerp(m.x, to, u);
-        p.y = up.y * Math.sin((u * Math.PI) / 2) + arc(u) * Math.max(22, up.y * 0.17);
-        p.dir = to >= m.x ? 1 : -1;
-        return { pose: { pose: 'jump', eyes: 'happy', mouth: true }, sx: 0.95, sy: 1.07 };
+      const f = jump(p.kind, t - m.jump, { x0: m.x, y0: 0, x1: to, y1: up.y, mem: m }, { kick: (kx, ky, color) => c.kick(kx, ky, color ?? '#ffa63d'), thud: () => {} });
+      if (f) {
+        (p.x = f.x), (p.y = f.y), (p.dir = f.dir ?? (to >= m.x ? 1 : -1));
+        return f;
       }
       p.x = to;
       c.mount();

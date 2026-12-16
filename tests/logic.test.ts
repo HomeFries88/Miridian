@@ -8,6 +8,7 @@ import { blockStars, finishStars, pebbles, studyLeft, tailPoints, tailsFor, toNe
 import { applyStep, makeStep } from '../src/lib/history';
 import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
 import { PETS } from '../src/lib/petArt';
+import { jump } from '../src/lib/petJumps';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
 const today = '2026-11-25';
@@ -574,4 +575,26 @@ console.log('scheduler: example plan and overload (230) match');
   // Nobody but the dragon is left standing in the fire without a thought (the fliers are above it).
   assert.deepEqual([...known].filter((k) => !(k in REACTS.fire)).sort(), ['bird', 'dragon', 'owl']);
   console.log('pets: the reaction table makes sense');
+}
+
+// ── Pets: getting up onto windows and back down ──
+{
+  const fx = { kick() {}, thud() {} };
+  for (const { id } of PETS)
+    for (const h of [30, 90, 111, 200, 480, 600])
+      for (const way of ['up', 'down', 'fall'] as const) {
+        const name = `${id} ${way} ${h}`;
+        const trip = { x0: 100, y0: way === 'up' ? 0 : h, x1: 120, y1: way === 'up' ? h : 0, fall: way === 'fall', mem: {} };
+        let [x, y, t] = [trip.x0, trip.y0, 0];
+        for (; t < 12; t += 1 / 60) {
+          const f = jump(id, t, trip, fx);
+          if (!f) break;
+          assert.ok(Math.abs(f.y - y) < 34 && Math.abs(f.x - x) < 12, `${name}: jerks at ${t.toFixed(2)}s (${x},${y} to ${f.x},${f.y})`);
+          assert.ok(f.y >= -1, `${name}: goes through the floor`);
+          [x, y] = [f.x, f.y];
+        }
+        assert.ok(t < 8, `${name}: never gets there`);
+        assert.ok(Math.abs(y - trip.y1) < 1 && Math.abs(x - trip.x1) < 1, `${name}: ends at ${x},${y}`);
+      }
+  console.log('pets: every way up and down is smooth and ends in the right place');
 }
