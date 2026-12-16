@@ -5,7 +5,7 @@ import { fmt12, fmtMinutes, hhmmToMin } from '../lib/dates';
 import { notifySupported, requestNotify } from '../lib/notify';
 import { alarm, breakOver, chime, switchOver } from '../lib/sounds';
 import { getAttention } from '../lib/attention';
-import { closePopout, openPopout, popoutOpen, popoutSupported, syncTheme, usePopout } from '../lib/popout';
+import { closePopout, openPopout, popoutOpen, popoutSupported, usePopout } from '../lib/popout';
 import type { PlanBlock } from '../types';
 
 /**
@@ -186,7 +186,6 @@ function ClockFace({ view }: { view: NonNullable<View> }) {
  */
 export function PlanAlerts() {
   const alertsOn = useStore((s) => !!s.settings.planAlerts);
-  const theme = useStore((s) => s.settings.theme);
   const switchOn = useStore((s) => s.settings.switchAlerts !== false);
   const { active, activeSig, seg, byId, headOf, view } = useClock();
   const pip = usePopout();
@@ -211,9 +210,6 @@ export function PlanAlerts() {
       window.removeEventListener('storage', onSwitch);
     };
   }, []);
-
-  // Keep the pop-out's colors in step with the theme.
-  useEffect(() => syncTheme(pip), [pip, theme]);
 
   const alertsRef = useRef(alertsOn);
   alertsRef.current = alertsOn;

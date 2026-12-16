@@ -53,8 +53,7 @@ function copyStyles(to: Window) {
 }
 
 /** Theme colors live on <html style="--sky: …">, layout settings on <html data-…>; keep the pop-out matching. */
-export function syncTheme(to: Window | null = win) {
-  if (!to) return;
+function syncTheme(to: Window) {
   const from = document.documentElement, html = to.document.documentElement;
   html.style.cssText = from.style.cssText;
   // Layout settings (window style etc.) live on <html data-…>.
@@ -76,7 +75,14 @@ export async function openPopout() {
   copyStyles(w);
   w.document.title = 'Miridian timer';
   w.document.body.className = 'pip-body';
-  w.addEventListener('pagehide', () => setWin(null));
+  // Follow theme and layout changes as they land on the main window's <html>. (Copying them from
+  // a React effect ran before the app had applied the new theme, so it was always one behind.)
+  const watch = new MutationObserver(() => syncTheme(w));
+  watch.observe(document.documentElement, { attributes: true });
+  w.addEventListener('pagehide', () => {
+    watch.disconnect();
+    setWin(null);
+  });
   // T closes it again, even while the pop-out itself has the keyboard.
   w.addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() === 't' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) closePopout();
