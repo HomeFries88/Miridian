@@ -1,4 +1,5 @@
 import { forwardRef, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { emitMoment, searchStars } from '../lib/moments';
 import { actions, useStore } from '../store';
 import { dueLabel, fmtMinutes } from '../lib/dates';
 import { TYPE_META, priorityColor, score } from '../lib/scoring';
@@ -43,6 +44,15 @@ export const AssignmentList = forwardRef<HTMLInputElement, { onEdit: (id: string
         return y.a.createdAt.localeCompare(x.a.createdAt);
       });
   }, [assignments, today, now, daily, dq, sort, filter]);
+
+  // Looked something up (and stopped typing): the bat goes and finds it.
+  const found = useRef(rows);
+  found.current = rows;
+  useEffect(() => {
+    if (dq.trim().length < 2) return;
+    const t = setTimeout(() => emitMoment(searchStars(found.current.length), found.current.map((x) => x.a.id)), 800);
+    return () => clearTimeout(t);
+  }, [dq]);
 
   // Repeating series fold up into their own section so they don't flood the list.
   // An occurrence that's due today or overdue also stays in the main list, so nothing urgent hides.

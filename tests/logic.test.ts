@@ -4,7 +4,7 @@ import { score } from '../src/lib/scoring';
 import { generatePlan, rebuildPlan, segDone, splitEven } from '../src/lib/scheduler';
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
-import { blockStars, finishStars, pebbles, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
+import { blockStars, exportStars, finishStars, partStars, pebbles, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
 import { applyStep, makeStep } from '../src/lib/history';
 import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
 import { PETS } from '../src/lib/petArt';
@@ -502,7 +502,7 @@ console.log('scheduler: example plan and overload (230) match');
     const after = { ...before, assignments: [{ ...a, completed: true }], plan: planAfter };
     return finishStars(before, after, a.id, NOW).map((g) => g.map((m) => m.pet).join('+'));
   };
-  assert.deepEqual(finish(mk('bio', 'exam', 240, -1)), ['cerberus', 'phoenix', 'dragon']); // rarest first
+  assert.deepEqual(finish(mk('bio', 'exam', 240, -1)), ['cerberus', 'baku', 'phoenix', 'dragon']); // rarest first
   assert.equal(finish(mk('fair', 'project', 600, 12))[0], 'redpanda');
   assert.deepEqual(finish(mk('spanish', 'daily', 20, 0)), ['bunny+dog']); // they take turns
   assert.deepEqual(finish({ ...mk('bio', 'exam', 240, 1), completed: true }), []); // un-checking isn't a moment
@@ -516,6 +516,22 @@ console.log('scheduler: example plan and overload (230) match');
   assert.deepEqual(pets(snap(true, false), snap(true, true), 'b1'), ['unicorn', 'penguin']); // that was the last of it
   assert.deepEqual(pets(snap(true, false), snap(false, false), 'b0'), []);
   assert.equal(finish(mk('b1', 'exam', 60, 0), planOf(true, false), planOf(true, true))[0], 'unicorn');
+  // The baku only comes for the last overdue one.
+  {
+    const [late, later] = [mk('late', 'quiz', 30, -1), mk('later', 'quiz', 30, -3)];
+    const stars = (list: Assignment[]) => finishStars({ assignments: list, today, settings }, { assignments: list.map((a) => (a.id === 'late' ? { ...a, completed: true } : a)), today, settings }, 'late', NOW).flat().map((m) => m.pet);
+    assert.ok(!stars([late, later]).includes('baku') && stars([late, later]).includes('phoenix'));
+    assert.ok(stars([late, { ...later, completed: true }]).includes('baku'));
+    assert.ok(stars([late, mk('lab', 'event', 60, -2)]).includes('baku')); // a past event isn't overdue work
+  }
+  // The otter: one task of a shared block, but not a block with only one, and not for un-checking.
+  {
+    const shared = (...done: boolean[]) => ({ assignments: [], today, settings, plan: { date: today, blocks: [{ ...block('s', '10:00', '11:00', done.every(Boolean)), segments: done.map((d, i) => ({ assignmentId: `${i}`, label: '', minutes: 20, done: d })) }] } as unknown as NonNullable<PersistedState['plan']> });
+    assert.deepEqual(partStars(shared(false, false, false), shared(true, false, false), 's'), [[{ pet: 'otter', n: 2 }]]);
+    assert.deepEqual(partStars(shared(true, false, false), shared(false, false, false), 's'), []);
+    assert.deepEqual(partStars(shared(false), shared(true), 's'), []);
+  }
+  assert.deepEqual([exportStars(0), exportStars(17), exportStars(900)].map((g) => g[0][0].n), [1, 3, 5]);
   assert.equal(pebbles(snap(true, false, true)), 2);
   assert.equal(studyLeft(snap(false), 10.25 * 3600)?.left, 0.75);
   assert.equal(studyLeft(snap(true), 10.25 * 3600), null);
@@ -573,7 +589,7 @@ console.log('scheduler: example plan and overload (230) match');
     assert.ok(!who.includes(POWERS[power].who), `${power}: nobody reacts to their own power`);
   }
   // Nobody but the dragon is left standing in the fire without a thought (the fliers are above it).
-  assert.deepEqual([...known].filter((k) => !(k in REACTS.fire)).sort(), ['bird', 'dragon', 'owl']);
+  assert.deepEqual([...known].filter((k) => !(k in REACTS.fire)).sort(), ['bat', 'bird', 'dragon', 'owl']);
   console.log('pets: the reaction table makes sense');
 }
 

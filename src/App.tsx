@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { actions, getState, initAuth, useStore } from './store';
 import { printableHTML, toCSV, toJSON, toTXT } from './lib/export';
+import { emitMoment, exportStars } from './lib/moments';
 import { canPrint, downloadFile } from './lib/platform';
 import { applyTheme } from './lib/themes';
 import { Panel, Split } from './components/Split';
@@ -240,16 +241,24 @@ export function App() {
     const name = `assignments-${s.today}.${kind}`;
     const data =
       kind === 'csv' ? toCSV(s.assignments, s.settings, s.today) : kind === 'txt' ? toTXT(s.assignments, s.settings, s.today, s.plan) : toJSON(actions.snapshot());
-    actions.toast(await downloadFile(name, data));
+    const msg = await downloadFile(name, data);
+    actions.toast(msg);
+    if (/^(Saved|Downloaded)/.test(msg)) emitMoment(exportStars(s.assignments.length));
   };
 
   const doPrint = async () => {
     setWin('plan');
     if (canPrint()) {
-      requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          window.print();
+          emitMoment(exportStars(getState().plan?.blocks.length ?? 1)); // (once its window has closed)
+        }),
+      );
     } else {
       const s = getState();
       const msg = await downloadFile(`daily-plan-${s.today}.html`, printableHTML(s.plan, s.assignments));
+      if (/^(Saved|Downloaded)/.test(msg)) emitMoment(exportStars(s.plan?.blocks.length ?? 1));
       actions.toast(msg.startsWith('Saved') ? `${msg} — open it to print or save as PDF` : msg, undefined, 6000);
     }
   };

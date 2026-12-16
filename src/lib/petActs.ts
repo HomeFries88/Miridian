@@ -5,7 +5,7 @@
  * Three use the engine's own big moves instead (dragon's swoop, phoenix's rebirth, duck's ducklings),
  * and the capybara's hot spring is part of the breaks: see Pets.tsx.
  */
-import { ART_H, ART_W, GAITS, runFrame, runHeight, type PetInfo, type PetKind, type Pose } from './petArt';
+import { ART_H, ART_W, BAKU_TRUNK, GAITS, runFrame, runHeight, type PetInfo, type PetKind, type Pose } from './petArt';
 import { drawing, type PropName } from './petProps';
 
 export const SCALE = 2;
@@ -53,6 +53,8 @@ export interface Stage {
   kick(x: number, y: number, color: string): void;
   /** Frog: its tongue, from (x, y) reaching to (x1, y1). */
   tongue(x: number, y: number, x1: number, y1: number): void;
+  /** Bat: a call going out from (x, height y), the way it's facing. */
+  sonar(x: number, y: number): void;
   /** Unicorn: a strip of rainbow at (x, height y). */
   rainbow(x: number, y: number): void;
   /** Kitsune: light its ring of fox fire. */
@@ -123,6 +125,23 @@ export const hop = (c: Stage, t: number, high = 12): Frame => {
   return { pose: { pose: c.p.y > 3 ? 'jump' : 'sit', tail: wag(c), eyes: 'happy', mouth: true }, sx: h < 0.15 ? 1.12 : 0.96, sy: h < 0.15 ? 0.88 : 1.05 };
 };
 const ORDINAL = ['', '', '', 'a third', 'a fourth', 'a fifth', 'a sixth', 'a seventh', 'an eighth', 'a ninth'];
+
+/** The otter's paws go up and down with the pebble: 1 is up. */
+const high01 = (taps: number[], t: number) => (taps.some((a) => Math.abs(t - a) < 0.1) ? 0 : 1);
+/** Baku: where the end of its trunk is, held out to breathe something in. */
+export const trunk = (p: Actor) => at(p, BAKU_TRUNK[0], BAKU_TRUNK[1]);
+/** Baku: breathing in from `from` to `gulp`, full up, and then nothing but sweet dreams. Null when it's over. */
+export function digest(c: Stage, t: number, from: number, gulp: number): Frame | null {
+  const s = t - gulp;
+  if (t < from) return { pose: { pose: 'sit', tail: wag(c, 100), eyes: 'open', ear: true } };
+  if (s < 0) return { pose: { pose: 'sit', tail: 1, eyes: 'open', fire: true }, sx: 1 + 0.05 * Math.sin(t * 34), sy: 1 + 0.04 * Math.sin(t * 34 + 1) };
+  const full = 1 - ease((s - 0.9) / 0.5);
+  if (once(c, 'sweet', s > 1.1)) {
+    c.say('sweet dreams ♥', 1800);
+    for (let i = 0; i < 5; i++) c.float('pet-spark', i % 2 ? '✦' : '☾', ['#ffd6e8', '#b69bff', '#ffd166'][i % 3]);
+  }
+  return s > 3 ? null : { pose: { pose: 'sit', tail: wag(c), eyes: s < 0.9 ? 'blink' : 'happy', mouth: s > 1.1 }, sx: 1 + 0.2 * full, sy: 1 + 0.08 * full };
+}
 
 type Act = (c: Stage) => Frame | null;
 export const ACTS: Partial<Record<PetKind, Act>> = {
@@ -498,6 +517,103 @@ export const ACTS: Partial<Record<PetKind, Act>> = {
     return { pose: { pose: 'sit', tail: wag(c), eyes: t > GROW ? 'blink' : 'open', grow: Math.round(grow * 8) / 8 }, sx: 1 + strain, sy: 1 - strain };
   },
 
+  /** One task of a shared block done: onto its back, and a clam cracked open on its tummy. */
+  otter(c) {
+    const { p, t } = c;
+    const IN = 0.5, TAPS = [1.3, 1.75, 2.2], OPEN = 2.35, UP = 3.3, END = 4.8;
+    if (once(c, 'go', true)) faceRoom(c, 40), c.say('a clam!', 1200);
+    if (t < IN) {
+      // Flops over backwards into its pool.
+      p.y = arc(t / IN) * 18;
+      return { pose: { pose: 'sit', tail: 1, eyes: 'happy', mouth: true }, rot: -82 * ease(t / IN), origin: '50% 75%' };
+    }
+    p.y = 0;
+    if (once(c, 'splash', true)) p.dir = -p.dir as 1 | -1;
+    if (once(c, 'wet', true)) for (const dx of [-26, 0, 26]) c.kick(p.x + W / 2 + dx, p.base + 8, '#a5e6ff');
+    const bob = Math.sin(t * 3) * 1.5;
+    const [x, y] = at(p, 16, 15);
+    const tap = TAPS.findIndex((a) => t > a - 0.22 && t < a + 0.1);
+    const open = t > OPEN;
+    c.prop('clam', open ? 'clamopen' : 'clam', x, y + bob, { rot: TAPS.some((a) => t > a && t < a + 0.12) ? Math.sin(t * 90) * 8 : 0 });
+    TAPS.forEach((a, i) => {
+      if (once(c, `tok${i}`, t > a)) c.say(i < 2 ? '*tok*' : '*CRACK*', 420), c.kick(x, y + 12, i < 2 ? '#e7b7a6' : '#ffffff');
+    });
+    if (!open) {
+      // Its favourite pebble makes a good hammer.
+      const high = t < TAPS[0] - 0.4 ? ease((t - IN) / 0.3) : tap >= 0 ? clamp(Math.abs(t - TAPS[tap]) / 0.16, 0, 1) : 1;
+      c.prop('rock', 'pebble', x, y + 13 + high * 11 + bob, { rot: high * -20 });
+    } else c.drop('rock');
+    if (open) {
+      const u = ease((t - OPEN) / 0.6);
+      c.prop('pearl', 'pearl', x, y + 8 + u * 11 + Math.sin(t * 5) * 1.5 + bob, { sx: 0.6 + 0.4 * u, sy: 0.6 + 0.4 * u });
+      if (Math.random() < c.dt * 6) c.float('pet-spark', '✦', '#dbe6f4');
+    }
+    if (once(c, 'pearl', t > OPEN + 0.4)) c.say('a pearl!', 900);
+    if (once(c, 'left', t > UP)) c.say(c.n ? `${c.n} more to go!` : 'all of them done!', 1500);
+    return t > END ? null : { pose: { pose: 'float', fire: true, step: open ? 1 : high01(TAPS, t), eyes: open ? 'happy' : 'open', mouth: open }, bob };
+  },
+
+  /** Looked something up: calls out, and listens for what comes back. */
+  bat(c) {
+    const { p, t, mem: m } = c;
+    if (once(c, 'go', true)) faceRoom(c, 160), c.say(c.n ? 'on it!' : 'hmm…', 900);
+    p.y += (46 - p.y) * Math.min(c.dt * 4, 1);
+    const CALLS = [0.9, 1.5, 2.1];
+    CALLS.forEach((a, i) => once(c, `eep${i}`, t > a) && (c.sonar(...at(p, 24, 10)), c.say('eep!', 380), (m.at = t)));
+    if (once(c, 'found', t > 3)) c.say(c.n ? `found ${c.n}!` : 'nothing there…', 1700);
+    if (c.n && once(c, 'joy', t > 3)) c.float('pet-spark', '✦'), c.float('pet-spark', '✦');
+    const calling = !!m.at && t - m.at < 0.3;
+    return t > 4.6 ? null : { pose: { pose: 'walk', step: Math.floor(c.now / 85) % 4, eyes: t > 3 && c.n ? 'happy' : 'open', mouth: calling || t > 3, ear: !calling && t < 3 }, sx: calling ? 1.1 : 1, sy: calling ? 0.94 : 1, bob: Math.sin(t * 7) * 3 };
+  },
+
+  /** Nothing overdue any more: breathes in the nightmare, whole. */
+  baku(c) {
+    const { p, t, mem: m } = c;
+    p.y = 0;
+    if (once(c, 'go', true)) faceRoom(c, 150), (m.x = p.x + W / 2 + p.dir * 92), c.say('a nightmare!', 1300);
+    const IN = 1.2, GULP = 2.6;
+    const [tx, ty] = trunk(p);
+    if (t < GULP) {
+      // It shivers, stretches, and goes round and round into its trunk.
+      const u = ease((t - IN) / (GULP - IN));
+      const shake = t < IN ? Math.sin(t * 46) * (1 + t * 2) : 0;
+      const turn = u * u * 14;
+      const r = (1 - u) * 20 * u * 4 * 0.5;
+      c.prop('bad', 'nightmare', m.x + (tx - m.x) * u + shake + Math.sin(turn) * r * 0.5, 10 + (ty - 18) * u + Math.cos(turn) * r * 0.5 + arc(clamp(t / 0.4, 0, 1)) * 8, {
+        sx: (t < 0.3 ? ease(t / 0.3) : 1) * (1 - 0.86 * u), sy: (t < 0.3 ? ease(t / 0.3) : 1) * (1 - 0.8 * u), rot: -p.dir * u * 420,
+      });
+      if (t > IN && Math.random() < c.dt * 16) c.kick(tx + p.dir * 26, ty, '#8f7fc9');
+    } else c.drop('bad');
+    if (once(c, 'suck', t > IN)) c.say('*SLUUURP*', 1300);
+    if (once(c, 'gulp', t > GULP)) c.say('*gulp*', 800);
+    return digest(c, t, IN, GULP);
+  },
+
+  /** Exported or printed: spits out the pages. */
+  mimic(c) {
+    const { p, t, mem: m } = c;
+    if (once(c, 'go', true)) faceRoom(c, 150), (m.pages = clamp(c.n, 1, 5)), c.say('*rumble*', 900);
+    p.y = 0;
+    const START = 1, EACH = 0.42;
+    const end = START + m.pages * EACH;
+    const gone = clamp((t - end - 1.6) / 0.4, 0, 1);
+    let push = 0;
+    for (let i = 0; i < m.pages; i++) {
+      const u = (t - START - i * EACH) / 0.6;
+      if (u <= 0) continue;
+      if (once(c, `ptoo${i}`, true)) c.say('*ptoo*', 380), c.kick(...at(p, 24, 10), '#fdfcf5');
+      if (u < 0.35) push = 1 - u / 0.35;
+      // Out of its mouth and onto a neat pile.
+      const v = Math.min(u, 1);
+      const [x0, y0] = at(p, 20, 12);
+      c.prop(`page${i}`, 'page', x0 + (p.x + W / 2 + p.dir * 66 - x0) * v, (y0 - 14) * (1 - v) + arc(v) * 46 + i * 3 * v, { rot: v < 1 ? p.dir * v * 450 : 90 + (i % 2 ? 5 : -5), opacity: 1 - gone });
+    }
+    if (t < START) return { pose: { pose: 'chest' }, rot: Math.sin(t * 52) * 3 * ease(t / 0.8), sx: 1 + 0.08 * ease(t), sy: 1 + 0.06 * ease(t) };
+    if (t < end) return { pose: { pose: 'sit', fire: true, eyes: 'open' }, rot: -9 * push, origin: '30% 92%', sx: 1 + 0.1 * push, sy: 1 - 0.06 * push };
+    if (once(c, 'done', true)) c.say('only chewed a little', 1800);
+    return gone >= 1 ? null : { pose: { pose: 'sit', eyes: 'happy', mouth: Math.floor(t * 6) % 2 === 0 } };
+  },
+
   /** First look at Miridian today: sings what's due. */
   bird(c) {
     const { p, t, mem: m } = c;
@@ -521,6 +637,6 @@ export const ACTS: Partial<Record<PetKind, Act>> = {
 /** For anyone who prefers less motion: the same moment, in words. */
 export const WORDS: Partial<Record<PetKind, string>> = {
   dog: 'good dog!', bunny: 'quick win!', redpanda: 'TA-DAAA!', dragon: 'RAWR! done!', cerberus: 'AWOOOO!', phoenix: 'a fresh start!', unicorn: 'all done today!', kitsune: 'a new tail!', penguin: 'a pebble!',
-  fox: 'got it!', raccoon: 'new things!', duck: 'quack! (x4)', cat: '…oops.', frog: '*gulp*', ghost: 'it lives!', axolotl: 'new tail!', bird: '♪ tweet ♪',
+  fox: 'got it!', raccoon: 'new things!', duck: 'quack! (x4)', cat: '…oops.', frog: '*gulp*', ghost: 'it lives!', axolotl: 'new tail!', bird: '♪ tweet ♪', otter: 'a pearl!', bat: 'found it!', baku: 'sweet dreams ♥', mimic: '*ptoo* pages!',
 };
 export { drawing };

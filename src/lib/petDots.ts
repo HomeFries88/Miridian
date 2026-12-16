@@ -8,13 +8,13 @@
  * if the dot isn't in view, the pets do their usual moves (petActs).
  */
 import { ART_H, ART_W, type PetKind } from './petArt';
-import { ACTS, SCALE, arc, at, clamp, ease, faceRoom, go, hop, once, wag, type Frame, type Stage } from './petActs';
+import { ACTS, SCALE, arc, at, clamp, digest, ease, faceRoom, go, hop, once, trunk, wag, type Frame, type Stage } from './petActs';
 
 const W = ART_W * SCALE;
 const H = ART_H * SCALE;
 
-/** What each pet's moment does to a dot: it's gone, it's moved, or it's new (and how visible it is while it waits). */
-const ABOUT: Partial<Record<PetKind, { what: 'gone' | 'moved' | 'new'; dim?: number; max: number }>> = {
+/** What each pet's moment does to a dot: it's gone, it's moved, it's just being looked for, or it's new (and how visible it is while it waits). */
+const ABOUT: Partial<Record<PetKind, { what: 'gone' | 'moved' | 'new' | 'seen'; dim?: number; max: number }>> = {
   dog: { what: 'gone', max: 1 },
   bunny: { what: 'gone', max: 1 },
   redpanda: { what: 'gone', max: 1 },
@@ -26,6 +26,8 @@ const ABOUT: Partial<Record<PetKind, { what: 'gone' | 'moved' | 'new'; dim?: num
   fox: { what: 'new', max: 1 },
   raccoon: { what: 'new', dim: 0, max: 8 },
   ghost: { what: 'new', dim: 0.25, max: 5 },
+  baku: { what: 'gone', max: 1 },
+  bat: { what: 'seen', max: 24 },
 };
 
 interface Spot {
@@ -126,6 +128,7 @@ export function catchDots(wrap: HTMLElement | null, kind: PetKind, ids: string[]
     return dot ? [{ id, from: { x: dot.x, y: dot.y, r: dot.shared ? 7 : dot.r }, look: lookOf(dot.el), stand: null }] : [];
   });
   if (!refs.length) return null;
+  if (about.what === 'seen') return refs; // (they stay right where they are)
   for (const ref of refs) {
     put(wrap, ref, ref.from.x, ref.from.y);
     if (about.what === 'moved') hold(ref.id, 0);
@@ -479,6 +482,86 @@ export const DOT_ACTS: Partial<Record<PetKind, DotAct>> = {
     if (since < 1.1) put(c.wrap, dot, x, Math.max(26 - since * 130, 8), fit(dot, HELD));
     else if (once(c, 'pop', true)) ring(c, x, 10), dot.stand?.remove(), (dot.stand = null);
     return since > 1.8 ? null : { pose: { pose: 'sit', tail: wag(c, 70), eyes: 'happy', mouth: true } };
+  },
+
+  /** Found by a search: flies up, calls out, and each one it was looking for rings as the sound gets there. */
+  bat(c) {
+    const { p, t, mem: m, dots } = c;
+    const spots = dots.map((dot) => find(dot.id) ?? dot.from);
+    if (once(c, 'go', true)) {
+      [m.x0, m.y0] = [p.x, p.y];
+      // Somewhere in the middle of them, but below.
+      m.x = clamp(spots.reduce((n, d) => n + d.x, 0) / spots.length - W / 2, c.lo, c.hi);
+      m.y = Math.max(Math.min(...spots.map((d) => d.y)) - 104, 30);
+      m.time = clamp(Math.hypot(m.x - p.x, m.y - p.y) / 420, 0.5, 1.4);
+      c.say('on it!', 900);
+    }
+    const u = t / m.time;
+    if (u < 1) {
+      if (Math.abs(m.x - m.x0) > 8) p.dir = m.x > m.x0 ? 1 : -1;
+      [p.x, p.y] = [lerp(m.x0, m.x, ease(u)), lerp(m.y0, m.y, ease(u))];
+    }
+    const s = t - m.time - 0.15;
+    const [x, y] = [p.x + W / 2, p.y + H - 22];
+    const SPEED = 430; // how fast the sound goes (px/s)
+    const CALLS = [0, 0.28];
+    const far = Math.max(...spots.map((d) => Math.hypot(d.x - x, d.y - y))) + 30;
+    CALLS.forEach((a, i) => {
+      if (!once(c, `eep${i}`, s > a)) return;
+      const el = document.createElement('div');
+      el.className = 'pet-wave';
+      el.style.left = `${Math.round(x)}px`;
+      el.style.bottom = `${Math.round(y)}px`;
+      el.style.width = el.style.height = `${Math.round(far * 2)}px`;
+      el.style.margin = `0 0 ${-Math.round(far)}px ${-Math.round(far)}px`;
+      el.style.animationDuration = `${(far / SPEED).toFixed(2)}s`;
+      c.wrap.appendChild(el);
+      setTimeout(() => el.remove(), (far / SPEED) * 1000);
+      c.say('eep!', 450);
+    });
+    const rung = new Set<string>();
+    spots.forEach((d, i) => {
+      const since = s - Math.hypot(d.x - x, d.y - y) / SPEED;
+      boing(c, dots[i].id, since);
+      const key = `${Math.round(d.x)},${Math.round(d.y)}`; // (one ring each, however many share the dot)
+      if (since >= 0 && once(c, `hit${i}`, true) && !rung.has(key)) ring(c, d.x, d.y);
+      rung.add(key);
+    });
+    const heard = far / SPEED + 0.3;
+    if (once(c, 'found', s > heard)) c.say(`found ${c.n}!`, 1700), c.float('pet-spark', '✦'), c.float('pet-spark', '✦');
+    const calling = CALLS.some((a) => s > a && s < a + 0.2);
+    return s > heard + 1.6 ? null : { pose: { pose: 'walk', step: Math.floor(c.now / 85) % 4, eyes: s > heard ? 'happy' : 'open', mouth: calling || s > heard, ear: s > 0.5 && s < heard }, rot: u < 1 ? -8 * arc(u) : 0, sx: calling ? 1.1 : 1, bob: Math.sin(t * 7) * 3 };
+  },
+
+  /** Done (the last overdue one): breathes it in, off the chart and down its trunk. */
+  baku(c) {
+    const { p, t, mem: m, dots: [dot] } = c;
+    if (!m.there) {
+      m.side ??= dot.from.x > p.x + W / 2 ? 1 : -1;
+      if (m.side === 1 ? dot.from.x - 110 < c.lo : dot.from.x + 110 - W > c.hi) m.side = -m.side;
+      // Getting darker all the time, and shivering.
+      put(c.wrap, dot, dot.from.x + Math.sin(t * 46) * 1.5, dot.from.y);
+      const f = dash(c, m.side === 1 ? dot.from.x - 110 : dot.from.x + 110 - W);
+      if (f) return f;
+      m.there = t + 0.001;
+      c.say('a nightmare!', 1100);
+    }
+    p.y = 0;
+    p.dir = m.side as 1 | -1;
+    const s = t - m.there;
+    const IN = 0.7;
+    const GULP = IN + 0.8 + air(dot.from.y) * 0.6;
+    const [tx, ty] = trunk(p);
+    if (s < GULP) {
+      const u = ease((s - IN) / (GULP - IN));
+      const r = arc(u) * 30;
+      const a = u * u * 16;
+      put(c.wrap, dot, lerp(dot.from.x, tx, u) + Math.sin(a) * r + (s < IN ? Math.sin(t * 46) * 2 : 0), lerp(dot.from.y, ty, u) + Math.cos(a) * r * 0.6 - r * 0.6, { sx: lerp(1, 4 / dot.from.r, u * u) });
+      if (s > IN && Math.random() < c.dt * 14) c.kick(tx + p.dir * 18, ty + 10, '#8f7fc9');
+    } else if (dot.stand) dot.stand.remove(), (dot.stand = null), ring(c, tx, ty, '#b69bff');
+    if (once(c, 'suck', s > IN)) c.say('*SLUUURP*', 1200);
+    if (once(c, 'gulp', s > GULP)) c.say('*gulp*', 800);
+    return digest(c, s, IN, GULP);
   },
 
   /** Done (Quick Wins): catches it on its nose and bounces it through its binkies. */

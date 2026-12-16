@@ -25,13 +25,18 @@ export type PetKind =
   | 'duck'
   | 'raccoon'
   | 'axolotl'
-  | 'panda';
+  | 'panda'
+  | 'otter'
+  | 'bat'
+  | 'baku'
+  | 'mimic';
 
 export interface Pose {
   /** run: flat out (see GAITS). slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from.
    *  glide: the dragon, swooping. stand: the red panda, up on its hind legs with its arms in the air. reach, tuck: the fox, front paws stretched out to tag something, and curled up mid-flip.
-   *  rise: the dragon, climbing hard (step 0–7: a great stroke down, then its wings half folded on the way back up). */
-  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide' | 'stand' | 'reach' | 'tuck' | 'rise';
+   *  rise: the dragon, climbing hard (step 0–7: a great stroke down, then its wings half folded on the way back up).
+   *  float: the otter, on its back in the water, juggling a pebble (fire: paws free, up on odd steps). chest: the mimic, pretending (step 1: peeking out). */
+  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide' | 'stand' | 'reach' | 'tuck' | 'rise' | 'float' | 'chest';
   /** Run: which of the 6 frames of the stride. Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
   step?: number;
   /** Tail position, 0–2. */
@@ -45,6 +50,7 @@ export interface Pose {
    * Each creature's own extra. Dragon: a puff of fire. Kitsune: its spirit flames. Frog: tongue out.
    * Phoenix: embers. Unicorn: horn glowing. Raccoon / panda: a cookie / bamboo in its paws.
    * Cerberus: its right head blinks (asleep: keeps watch). Cat: a paw reaching out. Owl: glasses on, reading.
+   * Baku: trunk up, breathing something in. Mimic: lid thrown wide open.
    */
   fire?: boolean;
   /** Cerberus, split into three one-headed wolves: 1 carries the sword, 2 doesn't. */
@@ -166,7 +172,7 @@ function toSvg(p: Pix, w = ART_W, h = ART_H): string {
   const paths = [...byColor]
     .map(([c, d]) => (c.startsWith('var(') ? `<path style="fill:${c}" d="${d.join('')}"/>` : `<path fill="${c}" d="${d.join('')}"/>`))
     .join('');
-  return `<svg viewBox="0 0 ${w} ${h}"${p.pad || p.more ? ' style="overflow:visible"' : ''} shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${paths}</svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}"${p.pad || p.more || p.over || p.under ? ' style="overflow:visible"' : ''} shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${paths}</svg>`;
 }
 
 const MOUTH = '#7a2230';
@@ -2003,7 +2009,326 @@ export function ducklingSvg(step: number, asleep: boolean, blink: boolean): stri
   return svg;
 }
 
-const DRAW: Record<PetKind, (s: Pose) => Pix> = { cat, dog, fox, dragon, redpanda, bunny, capybara, frog, kitsune, bird, owl, penguin, phoenix, unicorn, ghost, cerberus, duck, raccoon, axolotl, panda };
+// ── Otter: long and sleek, with a thick tail. Lies on its back to eat, nap and juggle ──
+const OTTER_HEAD = [
+  '..oooooo..',
+  '.oooooooo.',
+  'doooooooo.',
+  'ddooooookk',
+  '.ooooowwkw',
+  '.oooowwwww',
+  '..oowwwww.',
+  '....www...',
+];
+function otter(s: Pose): Pix {
+  const pal: Palette = { o: '#8a5c3b', d: '#633d24', w: '#ecd2aa', k: '#24150d' };
+  const { o, d, w } = pal;
+  const far = '#6d4529', k = '#321d10', e = '#1c110a';
+  const tail = s.tail ?? 0;
+  if (s.pose === 'float' || s.pose === 'sleep') {
+    // On its back: head up, paws on its chest, webbed feet in the air.
+    const wet = s.pose === 'float';
+    const p = new Pix(3, 3);
+    const y = wet ? 0 : 1;
+    const st = s.step ?? 0;
+    p.thick([[5, 17 + y], [3, 18 + y], [1, 18 + y], [-1, 17 + y]], d); // tail
+    p.ell(13.6, 17.6 + y, 8.6, 3.5, o);
+    p.ell(14, 16 + y, 6.6, 1.9, w); // tummy
+    p.rect(5, 12 + y, 2, 4, d).rect(4, 12 + y, 1, 1, d).rect(8, 13 + y, 2, 3, far).px(7, 13 + y, far); // feet
+    p.ell(23.6, 15.4 + y, 4, 3.7, o); // head, face up to the sky
+    p.px(20, 12 + y, d).px(27, 12 + y, d); // ears
+    p.ell(24, 16.6 + y, 3, 2, w).rect(23, 15 + y, 2, 1, e);
+    const ey = 14 + y;
+    if (s.eyes === 'happy') p.pts([[21, ey], [22, ey - 1], [26, ey], [25, ey - 1]], e);
+    else if (s.eyes === 'blink' || !wet) p.pts([[21, ey], [22, ey], [25, ey], [26, ey]], e);
+    else p.rect(21, ey - 1, 1, 2, e).rect(26, ey - 1, 1, 2, e);
+    if (s.mouth) p.rect(23, 17 + y, 2, 1, MOUTH);
+    // Paws: up in the air, or folded on its chest.
+    const up = wet && (s.fire ? st % 2 === 1 : st % 4 === 0 || st % 4 === 3);
+    if (up) p.rect(14, 11, 2, 4, d).rect(18, 11, 2, 4, d);
+    else p.rect(14, 13 + y, 2, 2, d).rect(18, 13 + y, 2, 2, d);
+    p.outline(k);
+    if (wet) {
+      if (!s.fire) {
+        // The pebble: up it goes, and down again.
+        const h = [10, 6, 4, 6][st % 4];
+        p.rect(16, h - 1, 2, 4, '#9aa5b1').rect(15, h, 4, 2, '#9aa5b1').px(16, h, '#eef1f5');
+        for (const [x, yy] of [[16, h - 2], [17, h - 2], [15, h - 1], [18, h - 1], [14, h], [14, h + 1], [19, h], [19, h + 1], [15, h + 2], [18, h + 2], [16, h + 3], [17, h + 3]] as XY[]) p.px(x, yy, '#39424d');
+      }
+      // Its own little pool, lapping over its sides.
+      const lap = st % 2;
+      for (let x = -3; x < 35; x++) {
+        const edge = Math.min(x + 3, 34 - x);
+        const top = edge < 2 ? 21 : 19 + ((x + lap * 2) % 6 < 3 ? 1 : 0);
+        for (let yy = top; yy < (edge < 1 ? 22 : 23); yy++) p.px(x, yy, yy === top ? '#d6f5fc' : '#5fc4dc');
+      }
+    }
+    return p;
+  }
+  const p = new Pix();
+  const head = (x: number, y: number) => {
+    p.stamp(x, y, OTTER_HEAD, pal);
+    if (s.ear) p.px(x, y + 1, d);
+    if (s.eyes === 'blink') p.pts([[x + 5, y + 3], [x + 6, y + 3]], e);
+    else if (s.eyes === 'happy') p.pts([[x + 4, y + 3], [x + 5, y + 2], [x + 6, y + 3]], e);
+    else p.rect(x + 5, y + 2, 1, 2, e);
+    if (s.mouth) p.pts([[x + 6, y + 6], [x + 7, y + 6], [x + 7, y + 7]], MOUTH);
+    else p.px(x + 5, y + 5, d); // whiskers
+  };
+  if (s.pose === 'sit') {
+    // Bolt upright on its haunches, paws together.
+    const tails: XY[][] = [
+      [[11, 20], [9, 21], [7, 21], [5, 21], [3, 20]],
+      [[11, 20], [9, 21], [7, 21], [5, 20], [3, 19]],
+      [[11, 20], [9, 21], [7, 21], [5, 21], [3, 21]],
+    ];
+    p.thick(tails[tail], o, d, 3);
+    p.ell(14.6, 18.2, 4.6, 4.4, o);
+    p.ell(16, 13.4, 3.6, 5.6, o);
+    p.ell(17.6, 13.8, 2, 5, w);
+    p.rect(14, 21, 6, 2, d);
+    p.rect(17, 13, 4, 2, d).px(21, 13, d); // paws
+    head(12, 2);
+    return p.outline(k);
+  }
+  if (s.pose === 'run') {
+    // An otter's lope: the long back humps right up, then flings out flat.
+    const st = s.step ?? 0;
+    const g = running(p, s, SUPPLE, { hip: [9.4, 15], sh: [18, 15], r: [3.5, 3.4, 3], legs: [6, 5.6], reach: 0.66, flex: 1, rock: 1.2, coat: o, near: d, far });
+    p.thick(snap(stream([g.hip[0] - 3.4, g.hip[1] - 0.6], 6, 1.5, -0.1, 2.4, st, 0.6)), o, d, 2);
+    g.legs('far');
+    g.body();
+    g.marks([[0.4, -3], [0.5, -3], [0.6, -3], [0.7, -3]], w);
+    g.legs('near');
+    p.ell(g.sh[0] + 2.4, g.sh[1] - 1.4, 2.8, 2.8, o);
+    head(19 + g.head[0], 8 + g.head[1]);
+    return p.outline(k);
+  }
+  const tails: XY[][] = [
+    [[7, 14], [5, 15], [3, 16], [1, 17], [0, 18]],
+    [[7, 14], [5, 15], [3, 15], [1, 16], [0, 16]],
+    [[7, 14], [5, 14], [3, 14], [1, 14], [0, 13]],
+  ];
+  p.thick(tails[tail], o, d).rect(5, 14, 3, 3, o);
+  const b: Build = { back: 9, front: 18, top: 17, near: o, far, paw: d, farPaw: d };
+  legs(p, s, b, 'far');
+  p.ell(14.4, 15, 8, 3.4, o);
+  p.ell(10.4, 14.8, 4, 3.6, o);
+  p.ell(15, 17.6, 5, 0.9, w);
+  legs(p, s, b, 'near');
+  p.ell(20.4, 13, 3, 3.2, o).ell(21.6, 14.6, 1.6, 1.8, w);
+  head(19, 6);
+  return p.outline(k);
+}
+
+// ── Bat: big ears, big wings, tiny fangs. Brings its own twig to hang from ──
+const BAT_WINGS: Record<'up' | 'level' | 'down', [number, number][]> = {
+  up: [[13, 13], [9, 4], [1, 2], [3, 8], [6, 8], [7, 12], [10, 12], [13, 17]],
+  level: [[13, 12], [8, 7], [0, 9], [3, 12], [5, 11.5], [7, 15], [10, 14], [13, 17]],
+  down: [[13, 11], [7, 11], [1, 20], [5, 18], [7, 20], [9, 17], [11, 18.5], [13, 17]],
+};
+function bat(s: Pose): Pix {
+  const o = '#6d5785', d = '#4a3a60', l = '#b79ccb', m = '#8c5f92', pk = '#f3a7bf', e = '#17101f', w = '#ffffff', k = '#241a33';
+  const p = new Pix();
+  /** Ears, face and all; `up` is 1 the right way up, -1 hanging upside down. */
+  const face = (cx: number, cy: number, up: 1 | -1, asleep: boolean) => {
+    const row = (dy: number) => cy + (up === 1 ? dy : -dy);
+    p.ell(cx, cy + 0.5, 4.2, 3.4, o).ell(cx, cy + (up === 1 ? 0.9 : 0.1), 3.4, 2.1, l);
+    for (const side of [-1, 1]) {
+      const x = (dx: number) => (side === 1 ? cx + dx - 1 : cx - dx);
+      const tall = s.ear && side === 1 ? 1 : 0;
+      for (let i = 0; i < 5 - tall; i++) for (let j = i > 2 ? 3 : 2; j < (i < 2 ? 5 : 4) + (i === 4 ? 1 : 0); j++) p.px(x(j), row(-3 - i), o);
+      p.pts([[x(3), row(-4)], [x(3), row(-5)]], pk);
+      if (asleep || s.eyes === 'blink') p.pts([[x(2), row(0)], [x(3), row(0)]], e);
+      else if (s.eyes === 'happy') p.pts([[x(1), row(0)], [x(2), row(-1)], [x(3), row(0)]], e);
+      else p.rect(x(2), row(0) - 1, 1, 2, e).px(x(3), row(-1), w);
+    }
+    p.rect(cx - 1, Math.min(row(1), row(1)), 2, 1, pk); // nose
+    if (s.mouth) p.rect(cx - 1, row(2), 2, 1, MOUTH).px(cx - 2, row(2), w).px(cx + 1, row(2), w);
+    else if (!asleep) p.px(cx - 2, row(2), w).px(cx + 1, row(2), w); // fangs
+  };
+  if (s.pose === 'sleep') {
+    const b = '#8a6038', bd = '#5f3f22';
+    p.rect(6, 2, 2, 21, b).rect(7, 3, 1, 20, bd).rect(4, 22, 6, 1, bd); // the twig
+    p.rect(6, 1, 18, 2, b).rect(8, 2, 16, 1, bd).px(24, 0, b).px(24, 1, b);
+    p.pts([[25, 0], [26, 0], [26, 1], [4, 7], [5, 7], [4, 6], [5, 8]], '#7fbf5a'); // leaves
+    p.pts([[14, 3], [17, 3], [14, 4], [17, 4]], d); // holding on by its toes
+    face(16, 16, -1, true);
+    p.ell(16, 9.4, 4.2, 5.4, m); // wrapped up in its wings
+    p.line([15, 5], [17, 13], d).pts([[12, 8], [12, 9], [13, 11], [19, 7], [19, 8]], d);
+    return p.outline(k);
+  }
+  if (s.pose === 'walk' || s.pose === 'jump' || s.pose === 'run') {
+    const wing = (['up', 'level', 'down', 'level'] as const)[s.pose === 'jump' ? 0 : (s.step ?? 0) % 4];
+    const left = BAT_WINGS[wing];
+    const right = left.map(([x, y]): [number, number] => [32 - x, y]);
+    for (const side of [left, right]) {
+      p.poly(side, m);
+      const [sh, wrist, tip, , a, , b] = side;
+      p.line(sh, wrist, d).line(wrist, tip, d).line(wrist, a, d).line(wrist, b, d); // the arm and fingers
+    }
+    p.ell(16, 14.6, 3.4, 4, o).ell(16, 15.4, 2, 2.6, l);
+    p.pts([[14, 19], [17, 19]], d);
+    face(16, 9, 1, false);
+    return p.outline(k);
+  }
+  p.ell(16, 17.4, 3.8, 4.6, o).ell(16, 18, 2.2, 3.4, l);
+  p.ell(12, 17.6, 1.9, 4.6, m).ell(20, 17.6, 1.9, 4.6, m); // wings folded like a cape
+  p.line([12, 13], [12, 21], d).line([19, 13], [19, 21], d);
+  p.pts([[14, 22], [15, 22], [17, 22], [18, 22]], d);
+  face(16, 10, 1, false);
+  return p.outline(k);
+}
+
+// ── Baku: eats bad dreams. An elephant's trunk and tusks, a tiger's legs, an ox's tail and a mane like a cloud ──
+const BAKU_HEAD = [
+  '.............',
+  '.....bbbb....',
+  '....bbbbbbb..',
+  '..dbbbbbbbbb.',
+  '.dddbbbbbbbbb',
+  '.dpddbbbbbbbb',
+  '..dddbbbbbbbb',
+  '...bbbbbbbbb.',
+  '.....bbbbb...',
+];
+/** Where the end of its trunk is when it breathes in, in pixels from the top left of the sprite. */
+export const BAKU_TRUNK: [number, number] = [32, 6];
+function baku(s: Pose): Pix {
+  const pal: Palette = { b: '#8587c4', B: '#6f71ad', d: '#5a5c98', m: '#ffd6e8', M: '#eaa3c8', w: '#fffaf0', p: '#f3a7bf' };
+  const { b, B, d, m, M, w } = pal;
+  const gold = '#f2b95c', farGold = '#bd8238', stripe = '#70431c', k = '#2b2950', e = '#1b1838';
+  const p = new Pix(0, 9, 5);
+  const t = s.tail ?? 0;
+  const head = (x: number, y: number, asleep = false) => {
+    // Its mane: curls of cloud from its brow right down its neck.
+    const curls: [number, number, number][] = [[4.5, 0.6, 2.2], [1.4, 2, 2.4], [-0.8, 4.8, 2.5], [-1, 8, 2.4], [1, 10, 2]];
+    for (const [cx, cy, q] of curls) p.ell(x + cx, y + cy, q, q, m);
+    for (const [cx, cy] of curls) p.pts([[Math.floor(x + cx), Math.floor(y + cy)], [Math.floor(x + cx) - 1, Math.floor(y + cy)], [Math.floor(x + cx) - 1, Math.floor(y + cy) + 1]], M);
+    p.stamp(x, y, BAKU_HEAD, pal);
+    if (s.ear) p.px(x + 1, y + 3, d).px(x + 1, y + 2, d).px(x + 2, y + 6, b);
+    const [tx, ty] = [x + 10, y + 5];
+    // The trunk: hanging with a curl at the end, or stretched out to breathe something in.
+    if (s.fire) p.rect(tx, ty - 2, 2, 3, b).thick([[tx + 1, ty - 2], [tx + 2, ty - 3], [tx + 3, ty - 4], [tx + 4, ty - 5], [tx + 5, ty - 6]], b).rect(tx + 6, ty - 8, 2, 3, B);
+    else if (asleep) p.thick([[tx, ty + 1], [tx + 1, ty + 2], [tx + 3, ty + 2]], b, B, 1);
+    else p.thick([[tx, ty], [tx + 1, ty + 1], [tx + 1, ty + 3], [tx + 2, ty + 4]], b, B, 1).px(tx + 4, ty + 4, B).px(tx + 4, ty + 3, B);
+    p.pts([[x + 8, y + 7], [x + 8, y + 8], [x + 9, y + 9]], w); // tusk
+    if (asleep || s.eyes === 'blink') p.pts([[x + 7, y + 4], [x + 8, y + 4]], e);
+    else if (s.eyes === 'happy') p.pts([[x + 7, y + 4], [x + 8, y + 3], [x + 9, y + 4]], e);
+    else p.rect(x + 8, y + 3, 1, 2, e).px(x + 8, y + 2, B);
+    if (s.mouth) p.pts([[x + 6, y + 8], [x + 7, y + 8]], MOUTH);
+  };
+  /** A cloud on its side. */
+  const swirl = (x: number, y: number) => p.pts([[x, y], [x + 1, y - 1], [x + 2, y - 1], [x + 3, y], [x + 2, y + 1], [x + 1, y + 1]], m).px(x + 1, y, M);
+  const ox = (x: number, y: number, list: XY[]) => {
+    p.pts(list.map(([a, c]): XY => [x + a, y + c]), B);
+    const [a, c] = list[list.length - 1];
+    p.ell(x + a, y + c + 1, 1.8, 2, m).px(x + a, y + c + 1, M);
+  };
+  if (s.pose === 'sit') {
+    ox(9, 19, [[[0, 0], [-1, 0], [-2, 0], [-3, -1], [-4, -2]], [[0, 0], [-1, 0], [-2, -1], [-3, -2], [-3, -3]], [[0, 0], [-1, 0], [-2, 0], [-3, 0], [-4, 0]]][t] as XY[]);
+    p.ell(13.6, 17.4, 5.6, 5, b);
+    p.ell(17.4, 14.4, 4, 5.2, b);
+    swirl(10, 17);
+    p.rect(20, 16, 3, 7, farGold).rect(16, 16, 3, 7, gold).pts([[16, 18], [17, 18], [18, 20], [17, 20], [21, 18], [22, 18]], stripe);
+    p.rect(11, 21, 5, 2, gold).pts([[12, 21], [14, 21]], stripe);
+    head(12, 3);
+    return p.outline(k);
+  }
+  if (s.pose === 'sleep') {
+    ox(7, 19, [[0, 0], [-1, 1], [-2, 1]]);
+    p.ell(13.6, 18.2, 8, 4.6, b);
+    swirl(8, 17);
+    p.rect(15, 21, 5, 2, gold).pts([[16, 21], [18, 21]], stripe);
+    head(15, 12, true);
+    return p.outline(k);
+  }
+  if (s.pose === 'run') {
+    // Trundles along like a small elephant, trunk in the air.
+    const g = running(p, s, GALLOP, { hip: [9.6, 14.2], sh: [17, 13.8], r: [4.4, 4.6, 4.2], legs: [7, 6.6], reach: 0.72, flex: 0, rock: 1, coat: b, near: gold, far: farGold });
+    ox(g.hip[0] - 4, Math.round(g.hip[1]) - 2, [[0, 0], [-1, 0], [-2, -1], [-3, -1]].map(([a, c]): XY => [Math.round(a), c]));
+    g.legs('far');
+    g.body();
+    g.legs('near');
+    swirl(Math.round(g.hip[0]) - 1, Math.round(g.hip[1]));
+    for (const [x, y] of [...g.feet.hind.slice(0, 1), ...g.feet.fore.slice(0, 1)]) p.px(x, y - 2, stripe).px(x + 1, y - 2, stripe);
+    s = { ...s, fire: true };
+    head(16 + g.head[0], 4 + g.head[1]);
+    return p.outline(k);
+  }
+  ox(6, 13, [[[0, 0], [-1, 0], [-2, 1], [-2, 2], [-3, 3]], [[0, 0], [-1, 0], [-2, 0], [-3, 1], [-4, 2]], [[0, 0], [-1, -1], [-2, -1], [-3, -1], [-4, -1]]][t] as XY[]);
+  const bl: Build = { back: 8, front: 17, top: 16, near: gold, far: farGold };
+  legs(p, s, bl, 'far');
+  p.ell(13.4, 13.8, 7.4, 4.8, b);
+  legs(p, s, bl, 'near');
+  const set = s.pose === 'jump' ? LEAP : GAIT[(s.step ?? 0) % 4];
+  for (const [hx, [dx, up]] of [[8, set[0]], [17, set[2]]] as const) if (!up) p.rect(hx + Math.round(dx * 0.4), 18, 2, 1, stripe).rect(hx + Math.round(dx * 0.75), 20, 2, 1, stripe);
+  p.ell(13.4, 17.6, 4.4, 0.9, '#b9baea');
+  swirl(9, 13);
+  head(16, 4);
+  return p.outline(k);
+}
+
+// ── Mimic: a treasure chest with too many teeth. `chest` is its disguise (step 1: peeking out) ──
+function mimic(s: Pose): Pix {
+  const o = '#a9682f', l = '#c98a48', d = '#744019', g = '#ffcf4d', gd = '#c98a1e', dark = '#2a1030', t = '#fffbe8', eye = '#ffe866', k = '#2f1808';
+  const p = new Pix(0, 0, 3);
+  const hidden = s.pose === 'chest';
+  const asleep = s.pose === 'sleep';
+  const air = s.pose === 'jump';
+  const st = s.step ?? 0;
+  /** How far the lid is open at the front (px). */
+  const gape = hidden ? (st ? 2 : 0) : asleep ? 1 : s.fire ? 9 : air ? 6 : s.mouth ? 6 : s.pose === 'walk' || s.pose === 'run' ? (st % 2 ? 2 : 5) : s.ear ? 2 : 5;
+  const low = hidden || asleep ? 2 : 0; // sat flat on the ground, feet tucked in
+  const rim = 13 + low; // the top of the box
+  const L = 6, R = 25;
+  const lift = (x: number) => Math.round(gape * (0.45 + (0.55 * (Math.min(x, R - 4) - L)) / (R - L)));
+  if (!low) {
+    // Stubby clawed feet.
+    const foot = (x: number, up: number) => p.rect(x, 20 - up, 3, 3, gd).px(x + 3, 22 - up, g).px(x + 1, 22 - up, g);
+    const w = s.pose === 'walk' || s.pose === 'run';
+    if (air) foot(8, -0).rect(7, 22, 2, 1, gd), foot(19, 0);
+    else foot(8 + (w && st % 4 === 1 ? 2 : w && st % 4 === 3 ? -1 : 0), w && st % 4 === 0 ? 1 : 0), foot(19 + (w && st % 4 === 3 ? 2 : w && st % 4 === 1 ? -1 : 0), w && st % 4 === 2 ? 1 : 0);
+  }
+  for (let x = L; x <= R; x++) {
+    const side = x < L + 4; // the end of the chest, in shadow
+    const band = x === L + 4 || x === L + 5 || x === R - 1 || x === R;
+    // The box.
+    for (let y = rim; y < rim + 8; y++) p.px(x, y, y === rim || y === rim + 7 || band ? (side ? gd : y === rim ? g : gd) : side ? d : (y - rim) % 3 === 0 ? d : o);
+    // The lid: rounded on top, tipping back as it opens.
+    const up = lift(x);
+    const round = x === L || x === R ? 2 : x === L + 1 || x === R - 1 ? 1 : 0;
+    for (let y = rim - 6 + round; y < rim; y++) p.px(x, y - up, y === rim - 1 || band ? (side ? gd : y === rim - 1 ? gd : g) : side ? d : y < rim - 4 ? l : o);
+    // What's inside…
+    for (let y = rim - up; y < rim; y++) p.px(x, y, dark);
+  }
+  if (gape > 2) {
+    // …teeth…
+    for (let x = L + 5; x < R; x += 3) {
+      const top = rim - lift(x);
+      p.px(x, rim - 1, t);
+      if (gape > 5) p.px(x + 1, top, t).px(x + 1, rim - 1, t).px(x, rim - 2, t).px(x, top, t).px(x + 1, top + 1, t);
+    }
+  }
+  if (gape >= 2 && !asleep) {
+    // …and eyes, in the dark.
+    const y = rim - (gape > 5 ? Math.round(lift(16) * 0.55) + 1 : gape > 2 ? 3 : 1);
+    for (const x of [14, 20]) {
+      const yy = y - (gape > 2 && x === 20 ? 1 : 0);
+      if (s.eyes === 'blink') p.rect(x, yy, 2, 1, gd);
+      else if (s.eyes === 'happy' && gape > 2) p.px(x - 1, yy + 1, eye).px(x, yy, eye).px(x + 1, yy, eye).px(x + 2, yy + 1, eye);
+      else p.rect(x, yy, 2, gape > 2 ? 2 : 1, eye).px(x + 1, yy + (gape > 2 ? 1 : 0), '#c22f2f');
+    }
+  }
+  if (gape > 5 || asleep) {
+    // A long tongue, lolling out over the front.
+    const n = asleep ? 4 : s.fire ? 6 : 4;
+    p.rect(17, rim - (asleep ? 1 : 2), 4, n + 1, '#ff7a8a').rect(18, rim, 1, n - 1, '#d9536a').rect(18, rim + n - 1, 3, 1, '#ff7a8a');
+  } else p.rect(17, rim - (gape ? 0 : 1), 3, 3, g).px(18, rim + 1 - (gape ? 0 : 1), k).px(18, rim + 2 - (gape ? 0 : 1), k); // the lock
+  return p.outline(k);
+}
+
+const DRAW: Record<PetKind, (s: Pose) => Pix> = { cat, dog, fox, dragon, redpanda, bunny, capybara, frog, kitsune, bird, owl, penguin, phoenix, unicorn, ghost, cerberus, duck, raccoon, axolotl, panda, otter, bat, baku, mimic };
 
 export interface PetInfo {
   id: PetKind;
@@ -2038,14 +2363,18 @@ export const PETS: PetInfo[] = [
   { id: 'duck', name: 'Duck', sound: 'quack!', hint: 'Two ducklings follow it everywhere', show: 'Add a repeating assignment and more ducklings join the line', speed: 22, move: 'waddle', awake: 'day' },
   { id: 'penguin', name: 'Penguin', sound: 'squawk!', hint: 'Waddles, belly-slides when excited', show: 'Each study block you finish adds a pebble to today’s nest', speed: 22, move: 'waddle', awake: 'day' },
   { id: 'axolotl', name: 'Axolotl', sound: 'blub!', hint: 'Wiggles, smiles, blows bubbles', show: 'Regenerate your plan and it regrows its tail', speed: 16, move: 'walk', awake: 'any' },
+  { id: 'otter', name: 'Otter', sound: 'eek eek!', hint: 'Floats on its back, juggling its favourite pebble', show: 'Check off one task in a shared block and it cracks open a clam', speed: 36, move: 'walk', awake: 'day' },
   { id: 'bird', name: 'Little Bird', sound: 'tweet!', hint: 'Flutters about, perches on friends', show: 'Open Miridian for the first time each day and it sings what’s due', speed: 50, move: 'fly', awake: 'day', lands: true },
   { id: 'owl', name: 'Owl', sound: 'hoo hoo', hint: 'Sleeps by day, flies at night', show: 'Pop out the timer and it reads beside you until you’re done', speed: 34, move: 'fly', awake: 'night', lands: true },
+  { id: 'bat', name: 'Bat', sound: 'eep eep!', hint: 'Hangs from its own twig by day, out at night', show: 'Search your list and it finds the matches by sound', speed: 48, move: 'fly', awake: 'night', lands: true },
   { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Swoops down breathing fire; whips up wind', show: 'Finish something in Do Now and it burns it up', speed: 36, move: 'fly', awake: 'any', lands: true },
   { id: 'phoenix', name: 'Phoenix', sound: 'kreee!', hint: 'Trails embers; reborn from ash', show: 'Finish something overdue and it’s reborn: a fresh start', speed: 40, move: 'fly', awake: 'any', lands: true },
   { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'Fox fire and disguises. Glows at night', show: 'Finished work earns it more tails, all the way up to nine', speed: 40, move: 'walk', awake: 'night', climbs: true },
   { id: 'unicorn', name: 'Unicorn', sound: 'neigh~', hint: 'Leaves sparkles; its horn glows', show: 'Finish everything planned for today and it trails a rainbow', speed: 42, move: 'walk', awake: 'day' },
   { id: 'ghost', name: 'Ghost', sound: 'boo!', hint: 'Fades in and out, spooks friends', show: 'Undo a delete or a check-off and it brings it back from the dead', speed: 24, move: 'fly', awake: 'night' },
   { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'A fiery sword; splits into three wolves', show: 'Finish an exam and it splits into three to howl', speed: 38, move: 'walk', awake: 'any' },
+  { id: 'baku', name: 'Baku', sound: 'pfff~', hint: 'The dream eater: nibbles the z’s off sleeping friends', show: 'Finish your last overdue assignment and it swallows the nightmare whole', speed: 24, move: 'walk', awake: 'night' },
+  { id: 'mimic', name: 'Mimic', sound: '*creak*', hint: 'Just a treasure chest. Go on, look inside', show: 'Export or print and it spits out the pages', speed: 38, move: 'hop', awake: 'any', climbs: true },
 ];
 
 /** How each creature runs: its 6-frame stride, and what its feet kick up. (Fliers don't run; the penguin toboggans.) */
@@ -2072,6 +2401,8 @@ export const GAITS: Partial<Record<PetKind, Gait>> = {
   capybara: { stride: 42, lift: 4, air: 1, pace: 1.5, kicks: 'dust' },
   duck: { stride: 30, lift: 0, air: 0, pace: 1.3, kicks: 'dust' },
   axolotl: { stride: 36, lift: 0, air: 0, pace: 1.5, kicks: 'bubbles' },
+  otter: { stride: 54, lift: 7, air: 2, pace: 1.15, kicks: 'dust' },
+  baku: { stride: 44, lift: 4, air: 1, pace: 1.5, kicks: 'dust' },
   kitsune: { stride: 200, lift: 9, air: 2, floats: true, pace: 1.1, kicks: 'foxfire' },
   unicorn: { stride: 78, lift: 8, air: 1, pace: 1.15, kicks: 'sparkles' },
   cerberus: { stride: 66, lift: 7, air: 2, pace: 1.1, kicks: 'embers' },
@@ -2096,12 +2427,12 @@ export function headTop(kind: PetKind, pose: Pose['pose'], scale: number): { x: 
   const key = `${kind}:${pose}`;
   let t = tops.get(key);
   if (!t) {
-    const g = DRAW[kind]({ pose }).g;
+    const { g, pad, over } = DRAW[kind]({ pose });
     const top = Math.max(g.findIndex((row) => row.some(Boolean)), 0);
     const xs: number[] = [];
-    for (let y = top; y < top + 3; y++) g[y].forEach((c, x) => c && xs.push(x));
+    for (let y = top; y < top + 3; y++) g[y].forEach((c, x) => c && xs.push(x - pad));
     const x = xs.length ? (Math.min(...xs) + Math.max(...xs) + 1) / 2 : ART_W / 2;
-    tops.set(key, (t = { x, y: ART_H - top - 1 }));
+    tops.set(key, (t = { x, y: ART_H - (top - over) - 1 }));
   }
   return { x: t.x * scale, y: t.y * scale };
 }

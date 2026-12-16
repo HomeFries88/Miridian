@@ -6,7 +6,7 @@ import { FIRST_TAILS, dueNow, onMoment, pebbles, studyLeft, tailsFor } from '../
 import { ACTS, WORDS, drawing, type Frame, type PropAt, type Stage } from '../lib/petActs';
 import type { PropName } from '../lib/petProps';
 import { popoutOpen } from '../lib/popout';
-import { NEAR, REACTS, type Power, type ReactStage, type Reaction } from '../lib/petReacts';
+import { NEAR, NIBBLE, REACTS, type Power, type ReactStage, type Reaction } from '../lib/petReacts';
 import { DOT_ACTS, catchDots, dropDots, keepDots, readyDots, type DotRef, type DotStage } from '../lib/petDots';
 import { jump, type Trip } from '../lib/petJumps';
 import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, breathSvg, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseKey, runFrame, runHeight, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
@@ -30,6 +30,8 @@ import type { AppState } from '../store';
  *    fades in and out and spooks whoever it meets, the unicorn's horn glows, the cerberus pup's
  *    heads bark in turn (or it splits into three wolves for a few seconds), the raccoon finds snacks, the panda munches bamboo and rolls, the
  *    axolotl blows bubbles, and two ducklings follow the duck;
+ *    the otter juggles a pebble on its back, the bat calls out in the dark, the baku nibbles the z's off whoever's
+ *    asleep, and the mimic poses as a treasure chest until somebody looks inside;
  *  - each has a special move, set off by one thing you do in Miridian (see moments and petActs): the
  *    dog fetches when you finish an assignment, the frog eats what you delete, and so on;
  *  - they gather into a pile to nap through your plan's breaks (in a hot spring, if the capybara's out), celebrate when you check off
@@ -63,7 +65,7 @@ type Mode =
   | 'land' // a flier heading for the top of a window
   | 'cast' // showing off: fox fire, dragon fire, a glowing horn, bubbles, three barks, a boo
   | 'swoop' // dragon: a low pass, spraying fire on the ground
-  | 'munch' // raccoon, panda: sitting with a snack
+  | 'munch' // raccoon, panda: sitting with a snack; otter: on its back, juggling
   | 'roll' // panda: a slow roll
   | 'act' // its special move (see petActs)
   | 'rebirth'; // phoenix: lands, burns to ash, and rises again
@@ -132,6 +134,9 @@ interface Pet {
   swoop: { x0: number; x1: number; y0: number; top: number; burnt: number; pulledUp: boolean } | null;
   fusedAt: number; // cerberus: when the three last became one again
   barks: number; // cerberus: how many heads have barked
+  calls: number; // bat: how many times it has called out
+  sprungAt: number; // mimic: when somebody looked inside (0: nobody has)
+  hushUntil: number; // the z's over its head have been eaten, until this time
   kids: { el: HTMLElement; x: number; dist: number; dir: 1 | -1; frame: string; born: number }[]; // the duck's ducklings
   /** Its moment has come: start its special move as soon as it's free (until this time, ms). */
   cue: { n: number; until: number; dots?: DotRef[] | null } | null;
@@ -208,7 +213,7 @@ const RUNNING: Mode[] = ['zoom', 'chase', 'flee'];
 /** Special moves that go on and off in the background, so they don't hold up anyone else's. */
 const LONG: PetKind[] = ['panda', 'owl'];
 /** Fliers that leave their window to do their special move. */
-const fliesIn: PetKind[] = ['owl', 'bird', 'ghost'];
+const fliesIn: PetKind[] = ['owl', 'bird', 'ghost', 'bat'];
 /** The last day the little bird sang its morning song (this browser). Pass a day to set it. */
 const BIRD_KEY = 'eisen.birdDay';
 let birdSang = '';
@@ -363,6 +368,7 @@ const WINGS: Partial<Record<PetKind, { crouch: number; up: number; down: number;
   phoenix: { crouch: 0.36, up: 180, down: 125, beat: 0.4, heave: 0.6 },
   owl: { crouch: 0.36, up: 145, down: 115, beat: 0.5, heave: 0.7 },
   bird: { crouch: 0.16, up: 190, down: 165, beat: 0.15, heave: 0.15 },
+  bat: { crouch: 0.14, up: 175, down: 145, beat: 0.24, heave: 0.35 },
   ghost: { crouch: 0, up: 95, down: 75, beat: 1.2, heave: 0.4 },
 };
 
@@ -383,6 +389,21 @@ function kick(wrap: HTMLElement | null, x: number, y: number, dir: 1 | -1, what:
     el.style.setProperty('--rise', `${-Math.round(rand(3, what === 'bubbles' ? 30 : 14))}px`);
     wrap.appendChild(el);
     setTimeout(() => el.remove(), 900);
+  }
+}
+
+/** The bat's call: rings of sound going out from (x, height y). */
+function sonar(wrap: HTMLElement | null, x: number, y: number, dir: 1 | -1) {
+  if (!wrap) return;
+  for (let i = 0; i < 3; i++) {
+    const el = document.createElement('div');
+    el.className = 'pet-sonar';
+    el.style.left = `${Math.round(x)}px`;
+    el.style.bottom = `${Math.round(y)}px`;
+    el.style.setProperty('--dir', `${dir}`);
+    el.style.animationDelay = `${i * 110}ms`;
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 1000 + i * 110);
   }
 }
 
@@ -575,6 +596,9 @@ export function Pets({ page }: { page: string }) {
         swoop: null,
         fusedAt: 0,
         barks: 0,
+        calls: 0,
+        sprungAt: 0,
+        hushUntil: 0,
         kids: [],
         cue: null,
         act: null,
@@ -1100,6 +1124,7 @@ export function Pets({ page }: { page: string }) {
             t.el.style.opacity = len > 2 ? '1' : '0';
             t.el.style.transform = `translate(${x.toFixed(1)}px, ${(-y).toFixed(1)}px) rotate(${((-Math.atan2(y1 - y, x1 - x) * 180) / Math.PI).toFixed(1)}deg)`;
           },
+          sonar: (x, y) => sonar(wrap.current, x, y, p.dir),
           rainbow: (x, y) => {
             const el = document.createElement('div');
             el.className = 'pet-rainbow';
@@ -1149,7 +1174,20 @@ export function Pets({ page }: { page: string }) {
             p.y = 0;
           },
           spot: () => (x !== null ? [x, 8] : power === 'fire' ? fireTip(from) : [from.x + W / 2, from.base + from.y + 20]),
-          on: () => (power === 'fire' ? (x !== null ? patch(x) !== null : !!from.breath) : power === 'rebirth' ? from.mode === 'rebirth' : power === 'howl' ? !!from.split : true),
+          on: () => (power === 'fire' ? (x !== null ? patch(x) !== null : !!from.breath) : power === 'rebirth' ? from.mode === 'rebirth' : power === 'howl' ? !!from.split : power === 'dream' ? from.mode === 'sleep' && !from.hidden : true),
+          spring: () => {
+            if (from.kind !== 'mimic' || from.mode !== 'cast' || from.sprungAt) return; // (it's gone off, or somebody else got there first)
+            from.sprungAt = now;
+            from.until = now + 1500;
+            from.dir = p.x > from.x ? 1 : -1;
+            say(from, 'BLEHHH!!', 1300);
+          },
+          mumble: (text) => {
+            if (from.mode !== 'sleep') return;
+            from.until = Math.max(from.until, now + 2500); // (doesn't wake up)
+            if (text) say(from, text, 1800);
+            else from.hushUntil = now + 1200;
+          },
           patch,
           gobble: (near) => {
             for (const el of burning())
@@ -1368,6 +1406,34 @@ export function Pets({ page }: { page: string }) {
             start(p, 'munch', rand(4500, 7500));
             say(p, p.kind === 'panda' ? 'bamboo!' : pick(['a cookie!', 'ooh, snack']), 1300);
           } else if (p.kind === 'panda') start(p, 'roll', TURN * 2000);
+          else if (p.kind === 'otter') {
+            start(p, 'munch', rand(5500, 8000));
+            say(p, pick(['my best pebble', '♪', 'watch this']), 1300);
+            notice(p, 'juggle', p.x + W / 2);
+          } else if (p.kind === 'bat') {
+            p.calls = 0;
+            start(p, 'cast', 2400);
+            notice(p, 'echo', p.x + W / 2);
+          } else if (p.kind === 'mimic') {
+            p.sprungAt = 0;
+            start(p, 'cast', 7500);
+            kick(wrap.current, p.x + W / 2, p.base + 2, p.dir, 'dust');
+            notice(p, 'chest', p.x + W / 2);
+          } else if (p.kind === 'baku') {
+            // Is anybody dreaming?
+            const dreamer = others
+              .filter((q) => q.mode === 'sleep' && !q.ledge && q.base + q.y < 3 && q.kind !== 'ghost')
+              .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
+            if (dreamer) {
+              p.act = { at: now, n: 0, mem: {}, props: new Map(), react: { how: NIBBLE, power: 'dream', from: dreamer, x: null } };
+              start(p, 'act', 1e9);
+              notice(p, 'dream', p.x + W / 2);
+            } else {
+              start(p, 'munch', 2600); // has a sniff about for one
+              say(p, pick(['any bad dreams?', '*sniff*', 'hungry…']), 1600);
+              p.powerAt = now + rand(9000, 14_000);
+            }
+          }
           else if (p.kind === 'unicorn' || p.kind === 'axolotl') {
             start(p, 'cast', 2600);
             say(p, p.kind === 'unicorn' ? '✨' : 'blub blub', 1300);
@@ -1391,6 +1457,13 @@ export function Pets({ page }: { page: string }) {
           }
         }
         if (p.mode === 'cast' && p.kind === 'cerberus' && p.barks < 3 && p.t > 0.1 + p.barks * 0.6) say(p, ['woof!', 'arf!', 'WOOF!'][p.barks++], 550);
+        if (p.mode === 'cast' && p.kind === 'bat' && p.calls < 3 && p.t > 0.25 + p.calls * 0.6) {
+          p.calls++;
+          sonar(wrap.current, p.x + W / 2 + p.dir * 16, p.base + p.y + H * 0.58, p.dir);
+          say(p, 'eep!', 400);
+        }
+        // Nobody fell for it.
+        if (p.mode === 'cast' && p.kind === 'mimic' && !p.sprungAt && now >= p.until - 60 && !others.some((o) => o.act?.react?.from === p)) say(p, pick(['hehe', '…nobody?', '*creak*']), 1200);
         if (p.split && !p.split.merging && now >= p.split.end - SWAP) {
           p.split.merging = true; // …and back to one
           poof(wrap.current, p.x, p.base + p.y, true);
@@ -1404,7 +1477,12 @@ export function Pets({ page }: { page: string }) {
         }
         /** Split into three right now? (The flames hide the change.) */
         const three = !!p.split && now >= p.split.at;
-        if (p.mode === 'munch' && Math.random() < dt * 0.5) say(p, pick(['*munch*', '*nom*', '*crunch*']), 800);
+        if (p.kind === 'otter' && p.mode === 'munch' && p.hop === -1 && p.t >= 0.4) {
+          p.hop = 0; // …with its head where its back was
+          p.dir = p.dir === 1 ? -1 : 1;
+          kick(wrap.current, p.x + W / 2, p.base + 6, p.dir, 'bubbles');
+        }
+        if (p.mode === 'munch' && (p.kind === 'raccoon' || p.kind === 'panda') && Math.random() < dt * 0.5) say(p, pick(['*munch*', '*nom*', '*crunch*']), 800);
         // The ghost drifts up behind someone… boo!
         if (p.kind === 'ghost' && free && now >= p.socialAt) {
           const q = others.find((o) => o.info.move !== 'fly' && (o.mode === 'idle' || o.mode === 'walk') && Math.abs(o.x - p.x) < W * 0.7 && Math.abs(o.base + o.y - p.y) < H * 1.5);
@@ -2003,6 +2081,20 @@ export function Pets({ page }: { page: string }) {
         else if (p.mode === 'sleep' && look === 'capybara' && p.napOnBreak) pose = { pose: 'sit', tail, eyes: 'blink' }; // soaking, not sleeping
         else if (p.mode === 'sleep') pose = { pose: 'sleep', fire };
         else if (p.mode === 'roll') pose = { pose: 'roll' };
+        else if (p.kind === 'otter' && p.mode === 'munch' && p.t < 0.4 && !still) {
+          pose = { pose: 'sit', tail: 1, eyes: 'happy' }; // flops over onto its back…
+          rot = -82 * smooth(p.t / 0.4);
+          p.hop = -1;
+        } else if (p.kind === 'otter' && p.mode === 'munch') pose = { pose: 'float', step: still ? 0 : Math.floor((now + p.seed) / 190) % 4, eyes: (now + p.seed) % 2600 < 900 ? 'happy' : blinking ? 'blink' : 'open' };
+        else if (p.kind === 'baku' && p.mode === 'munch') pose = { pose: 'sit', tail, eyes, ear, fire: Math.floor(p.t / 0.45) % 2 === 1 };
+        else if (p.kind === 'mimic' && p.mode === 'cast') {
+          // Perfectly ordinary. (A peek now and then, to see if anyone's coming.)
+          if (p.sprungAt) {
+            const u = (now - p.sprungAt) / 1000;
+            pose = { pose: 'sit', fire: u < 1, eyes: 'happy', mouth: Math.floor(u * 8) % 2 === 0 };
+            if (u < 0.35 && !still) (sx = 1 + 0.22 * Math.sin((u / 0.35) * Math.PI)), (sy = 1 + 0.2 * Math.sin((u / 0.35) * Math.PI));
+          } else pose = { pose: 'chest', step: p.t > 1 && (now + p.seed) % 2700 < 420 ? 1 : 0 };
+        }
         else if (p.mode === 'munch') pose = { pose: 'sit', tail, eyes, ear, mouth: Math.floor((now + p.seed) / 230) % 2 === 0, fire: true };
         else if (run) pose = { pose: 'run', step: runFrame(run, stride), eyes, mouth: true, fire: fire && look === 'cerberus' };
         else if (look === 'frog' && RUNNING.includes(p.mode) && hopH > 0)
@@ -2194,7 +2286,7 @@ const extra = p.kids.length - DUCKLINGS;
         if (p.bubble) {
           const sleepyNow = pose.pose === 'sleep';
           if (now < p.bubbleUntil) p.bubble.classList.add('on');
-          else if (sleepyNow) {
+          else if (sleepyNow && now >= p.hushUntil) {
             p.bubble.textContent = ['z', 'z Z', 'z Z z'][Math.floor((now + p.seed) / 700) % 3];
             p.bubble.classList.add('on');
           } else p.bubble.classList.remove('on');

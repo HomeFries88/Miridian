@@ -133,7 +133,26 @@ const toasted = stick('#e8b36a', '#a8642a', '#5c3413');
 const bubble = make(rows(['..kkk..', '.k...k.', 'k.ww..k', 'k.w...k', 'k.....k', '.k...k.', '..kkk..'], { k: '#a5e6ff', w: '#ffffff' }));
 const wisp = make(rows(['...b..', '..bb..', '.bbwb.', 'bbwwb.', 'bwwwwb', '.bwwb.', '..bb..'], { b: '#4fb8ff', w: '#c9f1ff' }));
 
-const STILL = { page, calendar, ball, crate, box, snow, pebble, yuzu, marshmallow, toasted, bubble, wisp };
+/** The otter's clam, shut and open, and what was in it. */
+const SHELL: Pal = { k: '#5a3a3f', p: '#e7b7a6', q: '#c98f82', i: '#fff3ea', g: '#f3d9d2', w: '#ffffff', W: '#dfe9f5' };
+const clam = make(rows(['...kkkkk...', '.kkpqpqpkk.', 'kpqpqpqpqpk', 'kkkkkkkkkkk', 'kpqpqpqpqpk', '.kkpqpqpkk.', '...kkkkk...'], SHELL));
+const clamopen = make(rows(['...kkkkk...', '.kkgigigkk.', 'kgigigigigk', 'kigigigigik', '.kkiiiiikk.', '..kkkkkkk..', '.kiiiiiiik.', 'kpqpqpqpqpk', '.kkpqpqpkk.', '...kkkkk...'], SHELL));
+const pearl = make(rows(['.kkk.', 'kwwWk', 'kwWWk', 'kWWWk', '.kkk.'], { k: '#8fa0b8', w: '#ffffff', W: '#dbe6f4' }));
+const splash = make(rows(['..k..', '.kbk.', 'kbwbk', 'kbbbk', '.kkk.'], { k: '#2f8fae', b: '#7fd3e6', w: '#ffffff' }));
+/** The z's the baku nibbles off whoever's asleep. */
+const zed = make(rows(['kkkkkkk', 'kwwwwwk', 'kkkkwwk', '.kkwwk.', 'kwwkkkk', 'kwwwwwk', 'kkkkkkk'], { k: '#4a3f7d', w: '#efe6ff' }));
+/** Something overdue, as it looks at three in the morning. */
+const nightmare = (() => {
+  const g = grid(24, 22);
+  oval(g, 12, 10, 8.5, 7, '#3b2a5c');
+  for (const [x, y, r] of [[5, 15, 3], [10, 17, 3], [15, 17, 3], [19, 15, 3], [5, 6, 2.5], [19, 6, 2.5]]) oval(g, x, y, r, r, '#3b2a5c');
+  oval(g, 10, 7, 4, 2.5, '#54407d');
+  for (const [x, y] of [[7, 8], [8, 9], [9, 9], [8, 8], [16, 8], [15, 9], [14, 9], [15, 8]]) put(g, x, y, '#ff5a5a');
+  for (const [x, y] of [[8, 13], [9, 12], [10, 13], [11, 12], [12, 13], [13, 12], [14, 13], [15, 12]]) put(g, x, y, '#f4ecff');
+  return make(outline(g, '#17102b'));
+})();
+
+const STILL = { page, calendar, ball, crate, box, snow, pebble, yuzu, marshmallow, toasted, bubble, wisp, clam, clamopen, pearl, splash, zed, nightmare };
 export type PropName = keyof typeof STILL | `nest${number}` | `bamboo${number}` | 'poolback' | 'poolfront';
 const cache = new Map<string, Drawing>();
 export function drawing(name: PropName): Drawing {

@@ -49,6 +49,9 @@ export function finishStars(before: Snapshot, after: Snapshot, id: string, nowMs
   const stars: Stars = [];
   if (planDone(before, after)) stars.push([{ pet: 'unicorn' }]);
   if (a.type === 'exam') stars.push([{ pet: 'cerberus' }]);
+  // The last of the overdue ones? That's the baku's. (Any other: the phoenix's.)
+  const late = (x: Assignment) => !x.completed && x.type !== 'event' && score(x, before.today, before.settings.dailyStudyMinutes, nowMs).overdue;
+  if (s.overdue && !before.assignments.some((x) => x.id !== id && late(x))) stars.push([{ pet: 'baku' }]);
   if (s.overdue) stars.push([{ pet: 'phoenix' }]);
   if (a.type === 'project') stars.push([{ pet: 'redpanda' }]);
   if (s.quadrant === 'do') stars.push([{ pet: 'dragon' }]);
@@ -66,6 +69,20 @@ export function blockStars(before: Snapshot, after: Snapshot, blockId: string): 
   if (!was || !is || was.done || !is.done) return [];
   return [...(planDone(before, after) ? [[{ pet: 'unicorn' as const }]] : []), [{ pet: 'penguin' }]];
 }
+
+/** One of the tasks in a shared block was just checked off: the otter's moment (and how many are left in it). */
+export function partStars(before: Snapshot, after: Snapshot, blockId: string): Stars {
+  const block = after.plan?.blocks.find((b) => b.id === blockId);
+  const was = before.plan?.blocks.find((b) => b.id === blockId);
+  if (!block || !was || block.segments.length < 2) return [];
+  const done = (b: typeof block) => b.segments.filter((x) => segDone(b, x)).length;
+  return done(block) > done(was) ? [[{ pet: 'otter', n: block.segments.length - done(block) }]] : [];
+}
+
+/** You looked something up: the bat's moment. */
+export const searchStars = (found: number): Stars => [[{ pet: 'bat', n: found }]];
+/** You exported or printed something: the mimic's moment. `n`: how many pages it's good for. */
+export const exportStars = (n: number): Stars => [[{ pet: 'mimic', n: Math.min(Math.max(Math.ceil(n / 8), 1), 5) }]];
 
 /** How many study blocks are checked off today: the pebbles in the penguin's nest. */
 export const pebbles = (s: Snapshot) => (s.plan?.date === s.today ? s.plan.blocks.filter((b) => b.kind === 'study' && b.segments.length > 0 && b.segments.every((x) => segDone(b, x))).length : 0);

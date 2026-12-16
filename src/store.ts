@@ -1,4 +1,4 @@
-import { blockStars, emitMoment, finishStars } from './lib/moments';
+import { blockStars, emitMoment, finishStars, partStars } from './lib/moments';
 import { MAX_STEPS, applyStep, makeStep, type Step, type StepKind } from './lib/history';
 import { useSyncExternalStore } from 'react';
 import type { Assignment, AssignmentType, DailyPlan, PersistedState, PlanBlock, PlanSegment, Settings, Tombstone } from './types';
@@ -426,7 +426,7 @@ export const actions = {
     const next: PlanBlock = { ...block, segments, done: segments.every((x) => x.done) };
     const blocks = plan.blocks.map((b) => (b.id === blockId ? next : b));
     set({ ...state, assignments, plan: { ...plan, blocks, locked: blocks.some(anyDone) } });
-    emitMoment(blockStars(before, state, blockId));
+    emitMoment([...blockStars(before, state, blockId), ...partStars(before, state, blockId)]);
   },
   /**
    * Change what a plan block works on: part `index` of the block becomes `assignmentId`
