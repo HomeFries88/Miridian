@@ -875,9 +875,9 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
     penguin: { does: 'slides off to find some shade', move: dodge('I’ll melt!') },
     wendigo: { does: 'starts dripping, and backs away', move: dodge('drip… drip…') },
   },
-  /** Wendigo: shooting up, hungrier than ever. */
+  /** Wendigo: shooting up after a meal, hungrier than ever. */
   grow: {
-    raccoon: { does: 'tosses it a snack, which only makes it grow', move: feed('h-here, a snack?', '…that made it worse'), range: 300 },
+    raccoon: { does: 'tosses it a snack, which doesn’t help', move: feed('h-here, a snack?', '…it’s STILL hungry?'), range: 300 },
     redpanda: { does: 'stands up tall with its arms in the air, to look just as big', move: standUp('I’M big too!'), range: 300 },
     cerberus: { does: 'all three heads bark up at it', move: bark, range: 300 },
     baku: { does: 'takes it for a nightmare, and tries to eat it', move: mistake('…no. I eat.'), range: 190 },
@@ -916,7 +916,7 @@ export const POWERS: Record<Power, { who: PetKind; what: string }> = {
   thunder: { who: 'raiju', what: 'calls down the lightning' },
   moon: { who: 'bakunawa', what: 'swallows the moon' },
   sunfire: { who: 'xiuhcoatl', what: 'blazes like a little sun' },
-  grow: { who: 'wendigo', what: 'grows taller, and hungrier' },
+  grow: { who: 'wendigo', what: 'eats a node and grows' },
 };
 /** How near you have to be to notice, unless it says otherwise (px). */
 export const NEAR = 190;

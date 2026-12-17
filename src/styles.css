@@ -1012,7 +1012,7 @@ html.pet-near { cursor: pointer; }
 .pet-bubble.on { opacity: 1; }
 .pet.big .pet-bubble { bottom: calc(100% + 10px); } /* the cerberus pup stands taller */
 .pet.antlers .pet-bubble { bottom: calc(100% + 44px + var(--grown, 0px)); } /* clear of the wendigo's, however tall it gets */
-.pet.antlers.bowed .pet-bubble { bottom: calc(100% + 28px); }
+.pet.antlers.bowed .pet-bubble { bottom: calc(100% + 28px + var(--grown, 0px)); }
 .pet.antlers.upright .pet-bubble { bottom: calc(100% + 58px + var(--grown, 0px)); }
 .pet-heart, .pet-spark { position: absolute; bottom: 60%; font-size: 14px; color: #ff6b8a; pointer-events: none; opacity: 0; animation: pet-heart 1.1s ease-out forwards; }
 .pet-spark { color: #ffd166; font-size: 12px; animation-name: pet-spark; }

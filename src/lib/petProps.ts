@@ -35,6 +35,13 @@ const outline = (g: Cell[][], k: string) => {
 const PAGE: Pal = { k: '#2b3440', w: '#fdfcf5', h: 'var(--sky)', l: '#aab4bf', r: '#e2504f', b: '#8a93a0' };
 /** An assignment: a sheet of paper, headed in the theme's color. */
 const page = make(rows(['kkkkkkkkk', 'khhhhhhhk', 'khhhhhhhk', 'kwwwwwwwk', 'kwlllllwk', 'kwwwwwwwk', 'kwllllwwk', 'kwwwwwwwk', 'kwlllllwk', 'kwwwwwwwk', 'kkkkkkkkk'], PAGE));
+/** An assignment as it looks on the Matrix: a node. */
+const node = (() => {
+  const g = grid(10, 10);
+  oval(g, 5, 5, 4, 4, 'var(--sky)');
+  for (const [x, y] of [[3, 2], [2, 3], [3, 3]]) put(g, x, y, '#ffffff');
+  return make(outline(g, '#2b3440'));
+})();
 /** A due date: a page off a calendar. */
 const calendar = make(rows(['.b..b..b..', 'kkkkkkkkkk', 'krrrrrrrrk', 'krrrrrrrrk', 'kwwwwwwwwk', 'kwllwllwwk', 'kwwwwwwwwk', 'kwllwrrwwk', 'kwwwwrrwwk', 'kwwwwwwwwk', 'kkkkkkkkkk'], PAGE));
 const ball = make(rows(['..kkkk..', '.krrrrk.', 'krrwrrrk', 'krwrrrrk', 'krrrrrrk', 'krrrrrdk', '.krrddk.', '..kkkk..'], { k: '#5c1512', r: '#e84b43', w: '#ffd0c8', d: '#b5302c' }));
@@ -211,7 +218,7 @@ export function boltSvg(w: number, h: number): string {
   return `<svg viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><path fill="#ffe14d" d="${cells.glow}"/><path fill="#ffffff" d="${cells.hot}"/></svg>`;
 }
 
-const STILL = { moon, newmoon, sun, sun2, cloud, pot, spoon, page, calendar, ball, crate, box, snow, pebble, yuzu, marshmallow, toasted, bubble, wisp, clam, clamopen, pearl, splash, zed, nightmare };
+const STILL = { moon, newmoon, sun, sun2, cloud, pot, spoon, page, node, calendar, ball, crate, box, snow, pebble, yuzu, marshmallow, toasted, bubble, wisp, clam, clamopen, pearl, splash, zed, nightmare };
 export type PropName = keyof typeof STILL | `nest${number}` | `bamboo${number}` | 'poolback' | 'poolfront';
 const cache = new Map<string, Drawing>();
 export function drawing(name: PropName): Drawing {

@@ -2,15 +2,15 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { actions, getState, useStore } from '../store';
 import { hhmmToMin, nowMinutes } from '../lib/dates';
 import { segDone } from '../lib/scheduler';
-import { FIRST_TAILS, dueNow, onMoment, pebbles, studyLeft, tailsFor } from '../lib/moments';
-import { ACTS, HABITS, WORDS, drawing, type Frame, type PropAt, type Stage } from '../lib/petActs';
+import { FIRST_TAILS, dueNow, mealsOn, onMoment, pebbles, sizeFor, studyLeft, tailsFor } from '../lib/moments';
+import { ACTS, GROWS, HABITS, SHRINKS, WORDS, drawing, spurts, type Frame, type PropAt, type Stage } from '../lib/petActs';
 import { boltSvg, type PropName } from '../lib/petProps';
 import { popoutOpen } from '../lib/popout';
 import { NEAR, NIBBLE, REACTS, type Power, type ReactStage, type Reaction } from '../lib/petReacts';
 import { DOT_ACTS, catchDots, dropDots, keepDots, readyDots, type DotRef, type DotStage } from '../lib/petDots';
 import { breatheFire, douse, ember, smoke, tickFire, type Nozzle } from '../lib/petFire';
 import { jump, type Trip } from '../lib/petJumps';
-import { ART_H, ART_W, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, SETTLES, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseHeight, poseKey, runFrame, runHeight, walkStep, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { ART_H, ART_W, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, SETTLES, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseHeight, poseKey, longer, runFrame, runHeight, walkStep, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
 /*
@@ -34,7 +34,7 @@ import type { AppState } from '../store';
  *    the otter juggles a pebble on its back, the bat calls out in the dark, the baku nibbles the z's off whoever's
  *    asleep, and the mimic poses as a treasure chest until somebody looks inside;
  *    the bakunawa swallows the moon (until somebody makes a fuss), the raiju calls down lightning, the xiuhcoatl blazes
- *    like a little sun, and the wendigo grows twice as tall (see HABITS in petActs);
+ *    like a little sun, and the wendigo stalks about, as tall as what it's eaten today has made it (see HABITS in petActs);
  *  - each has a special move, set off by one thing you do in Miridian (see moments and petActs): the
  *    dog fetches when you finish an assignment, the frog eats what you delete, and so on;
  *  - they gather into a pile to nap through your plan's breaks (in a hot spring, if the capybara's out), celebrate when you check off
@@ -161,7 +161,10 @@ interface Pet {
   brood: number; // duck: extra ducklings in tow…
   broodUntil: number; // …until this time
   fresh: boolean; // phoenix: reborn for something overdue you finished
-  tall: number; // wendigo: how much it has grown (see Pose.tall)
+  /** Wendigo: how much it has grown (see Pose.tall), what from and to, and since when (null: it's only just come out). */
+  tall: number;
+  grow: { from: number; to: number; at: number } | null;
+  stance: { pose: Pose['pose']; high: number; k: number }; // …and the last way it stood, so it gets up and sits down smoothly
   hover: number; // disguised as a flier: how far off the ground it flutters
   frame?: string;
   el?: HTMLDivElement | null;
@@ -249,6 +252,33 @@ function birdDay(set?: string): string {
     return localStorage.getItem(BIRD_KEY) ?? birdSang;
   } catch {
     return birdSang; // storage blocked
+  }
+}
+
+/** How many assignments the wendigo has eaten today… */
+const mealsNow = (s: AppState) => mealsOn(s.settings.petMeals, s.assignments, s.today);
+/** …and how many it had eaten on some day before that, if it hasn't shrunk back since (on this browser). */
+const THIN_KEY = 'eisen.wendigoThin';
+let thin = '';
+const oldMeals = (s: AppState) => {
+  const day = s.settings.petMeals?.day;
+  let was = thin;
+  try {
+    was = localStorage.getItem(THIN_KEY) ?? thin;
+  } catch {
+    // storage blocked
+  }
+  return !day || day >= s.today || day <= was ? 0 : mealsOn(s.settings.petMeals, s.assignments, day);
+};
+/** It has shrunk back: everything before today is forgotten. */
+function digested(s: AppState) {
+  const day = s.settings.petMeals?.day ?? '';
+  if (day >= s.today || day <= thin) return;
+  thin = day;
+  try {
+    localStorage.setItem(THIN_KEY, day);
+  } catch {
+    // storage blocked
   }
 }
 
@@ -543,7 +573,7 @@ const UPRIGHT = 1.6;
 /** …and how tall it is asleep, sitting with its head on its knees. */
 const BOWED = 1.3;
 /** …and how much taller still when it's grown as big as it gets (px). */
-const GROWTH = 74;
+const GROWTH = 76;
 /** Things drawn over the pets. */
 const ABOVE = '[aria-modal="true"], .scrim, .tour, .toast';
 /** Can this be clicked (or typed in) itself? */
@@ -564,7 +594,7 @@ export function Pets({ page }: { page: string }) {
   /** Things that stay out on the ground: the penguin's nest, the panda's bamboo, the hot spring. */
   const ground = useRef(new Map<string, { el: HTMLElement; name: PropName }>());
   /** Pebbles in the nest, and tails on the kitsune, as shown so far (they catch up in their special moves). */
-  const shown = useRef<{ nest: number; tails: number }>({ nest: -1, tails: 0 });
+  const shown = useRef<{ nest: number; tails: number; meals: number }>({ nest: -1, tails: 0, meals: -1 });
 
   const kinds = on ? (kindsKey.split(',') as PetKind[]).filter((k) => PETS.some((p) => p.id === k)) : [];
 
@@ -652,6 +682,8 @@ export function Pets({ page }: { page: string }) {
         broodUntil: 0,
         fresh: false,
         tall: 0,
+        grow: null,
+        stance: { pose: 'sit', high: 0, k: 1 },
         hover: 0,
         bubbleUntil: 0,
       } satisfies Pet;
@@ -706,6 +738,11 @@ export function Pets({ page }: { page: string }) {
     shown.current.tails = Math.min(shown.current.tails + n, 9);
     actions.setPetTails(shown.current.tails);
   };
+  /** Wendigo: shows what it's eaten today from now on (it grows or shrinks to fit). */
+  const resize = () => {
+    shown.current.meals = mealsNow(getState());
+    digested(getState());
+  };
   const endPowers = (p: Pet) => {
     for (const f of p.flames) f.remove();
     p.flames = [];
@@ -757,6 +794,7 @@ export function Pets({ page }: { page: string }) {
           const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           const dots = getState().settings.petDots && !calm && !star.hidden ? catchDots(wrap.current, star.kind, ids) : null;
           star.cue = { n: able[0].n, until: now + (dots ? 8000 : 12_000), dots };
+          if (star.kind === 'wendigo' && ids[0]) actions.addPetMeal(ids[0]); // (however the rest of it goes, it's eaten it)
           return;
         }
       }),
@@ -947,6 +985,16 @@ export function Pets({ page }: { page: string }) {
         const earned = tailsFor(st.assignments);
         if (!shown.current.tails) shown.current.tails = Math.max(has, earned, FIRST_TAILS);
         if (kit && earned > shown.current.tails && !kit.cue && !kit.act && !all.some((p) => p.act && !LONG.includes(p.kind)) && now - mountedAt.current > 3000) kit.cue = { n: earned - shown.current.tails, until: now + 12_000 };
+        // The wendigo is as big as what it's eaten today. Once the day's over it shrinks back (if nobody was looking at midnight, the next time they are).
+        const wen = is('wendigo');
+        if (!wen) shown.current.meals = -1;
+        else if (shown.current.meals < 0) shown.current.meals = oldMeals(st) || mealsNow(st);
+        else if (!wen.act && (!wen.cue || (!wen.cue.n && mealsNow(st)))) {
+          const due = mealsNow(st);
+          if (due || !oldMeals(st)) shown.current.meals = due;
+          else if (!wen.hidden && now - mountedAt.current > 3000) wen.cue = { n: 0, until: now + 30_000 };
+          if (due) digested(st);
+        }
         // The first look at Miridian today: the little bird sings what's due.
         const bird = is('bird');
         if (bird && !bird.hidden && !bird.cue && !bird.act && now - mountedAt.current > 3500 && !breakNow && birdDay() !== st.today) {
@@ -1007,7 +1055,7 @@ export function Pets({ page }: { page: string }) {
         if (to && !p.info.climbs) return start(p, 'idle', 3000); // (however it got the idea: it can't climb)
         const y0 = p.base + p.y;
         start(p, 'leap', 1e9);
-        p.leap = { x0: p.x, y0, x1, y1, to, fall, mem: {} };
+        p.leap = { x0: p.x, y0, x1, y1, to, fall, tall: p.tall, mem: {} };
         p.base = 0;
         p.y = y0;
         p.ledge = null;
@@ -1024,7 +1072,7 @@ export function Pets({ page }: { page: string }) {
       const descend = (p: Pet) => leapTo(p, clampX(p.x + p.dir * rand(14, 34)), 0, null);
       /** Head for a window it can reach and jump up onto it. */
       const tryClimb = (p: Pet) => {
-        const reach = ledges.filter((l) => l.y < window.innerHeight * 0.62);
+        const reach = ledges.filter((l) => l.y < window.innerHeight * 0.62 && (!p.tall || window.innerHeight - l.y > H * 2.3 + p.tall * GROWTH)); // (and has the headroom for)
         if (!p.info.climbs || !reach.length) return false;
         const l = pick(reach);
         const goal = clampX(rand(l.left, l.right));
@@ -1103,9 +1151,10 @@ export function Pets({ page }: { page: string }) {
           // Less motion: the same moment, in words.
           if (p.kind === 'penguin') shown.current.nest = pebbles(getState());
           if (p.kind === 'kitsune') growTail(n);
+          if (p.kind === 'wendigo') resize();
           if (!LONG.includes(p.kind)) start(p, 'happy', 2000);
           const due = dueNow(getState()).today;
-          const words = p.kind === 'bird' ? (due ? `♪ ${due} due today ♪` : '♪ nothing due today ♪') : WORDS[p.kind];
+          const words = p.kind === 'bird' ? (due ? `♪ ${due} due today ♪` : '♪ nothing due today ♪') : p.kind === 'wendigo' && !n ? '…a new day.' : WORDS[p.kind];
           if (words) say(p, words, 2400);
           return;
         }
@@ -1194,7 +1243,7 @@ export function Pets({ page }: { page: string }) {
           tails: () => shown.current.tails,
           growTail: () => growTail(1),
           bolt: (x0, y0, x1, y1) => strike(wrap.current, x0, y0, x1, y1),
-          room: window.innerHeight - p.base - p.y,
+          resize: () => resize(),
           notice: (power) => notice(p, power, p.x + W / 2),
         };
       };
@@ -1554,7 +1603,8 @@ export function Pets({ page }: { page: string }) {
         const lookInfo = p.as ? PETS.find((q) => q.id === p.as)! : info;
         const flutter = !!p.as && lookInfo.move === 'fly'; // disguised as a flier: flutters low over the ground
         const gait = flutter ? 'walk' : lookInfo.move;
-        const runs = !fly && !flutter && !still ? GAITS[look] : undefined;
+        const gaits = !fly && !flutter && !still ? GAITS[look] : undefined;
+        const runs = gaits && p.tall ? { ...gaits, stride: gaits.stride * longer(p.tall) } : gaits;
 
         // ── What to do next ──
         if (!p.napOnBreak && now >= p.until) {
@@ -2188,7 +2238,7 @@ export function Pets({ page }: { page: string }) {
           pose = { pose: p.y > 2 ? 'jump' : 'sit', tail, eyes, mouth: happyFace, fire };
         else if (look === 'penguin' && RUNNING.includes(p.mode)) pose = { pose: 'slide', step: still ? undefined : Math.floor(p.dist / 11) % 4, eyes, mouth: true };
         else if (moving) {
-          const { step: s, bob: bounce } = walkStep(look, p.dist);
+          const { step: s, bob: bounce } = walkStep(look, p.dist, p.tall);
           if (!still && bounce) bob = SCALE; // a little bounce in every step
           if (gait === 'waddle' && !still) rot = s === 1 ? 7 : s === 3 ? -7 : 0; // side to side
           pose = { pose: 'walk', step: s, tail, eyes, mouth: RUNNING.includes(p.mode), fire };
@@ -2203,15 +2253,19 @@ export function Pets({ page }: { page: string }) {
           sx *= size;
           sy *= size;
         }
-        // However the wendigo's meal ends, it shrinks back down: it never just snaps back to size.
-        if (look === 'wendigo' && (p.tall > 0 || pose.tall)) {
-          p.tall = shot?.pose.tall ?? Math.max(p.tall - dt * 1.4, 0);
+        // The wendigo: as tall as what it's eaten, growing and shrinking whatever else it's up to.
+        if (p.kind === 'wendigo' && shown.current.meals >= 0) {
+          const to = sizeFor(shown.current.meals);
+          if (!p.grow || still) p.grow = { from: to, to, at: now };
+          else if (p.grow.to !== to) p.grow = { from: p.tall, to, at: now };
+          const { from, at } = p.grow;
+          p.tall = from + (to - from) * spurts((now - at) / 1000 / (to < from ? SHRINKS : GROWS));
           pose = { ...pose, tall: Math.round(p.tall * 36) / 36 };
-        } else p.tall = 0;
+        }
         // Lying down, and getting up, from one picture to the next (some lie down first, and then curl up). Each time it
         // sinks until it's halfway there, changes over, and settles the rest of the way.
         if (p.down > 0 && !shot) {
-          const nap: Pose = { pose: 'sleep', fire: look === 'cerberus' && fire, tails: pose.tails, solo: pose.solo };
+          const nap: Pose = { pose: 'sleep', fire: look === 'cerberus' && fire, tails: pose.tails, solo: pose.solo, tall: pose.tall };
           const stages = SETTLES.includes(look) ? [pose, { ...nap, step: 1 }, nap] : [pose, nap];
           const i = Math.min(Math.floor(p.down * (stages.length - 1)), stages.length - 2);
           const u = p.down * (stages.length - 1) - i;
@@ -2223,6 +2277,15 @@ export function Pets({ page }: { page: string }) {
           sx *= 1 + (over ? -0.1 : 0.1) * k * Math.sign(a - b);
           pose = stages[over ? i + 1 : i];
         }
+        // …and it's so tall that getting up, or sitting down, takes it a moment.
+        if (p.kind === 'wendigo' && !still && pose.pose !== 'climb') {
+          const was = p.stance;
+          const high = poseHeight(look, { pose: pose.pose, tall: pose.tall });
+          if (was.high && pose.pose !== was.pose && p.down <= 0 && was.pose !== 'sleep') was.k = Math.min(Math.max((was.high * was.k) / high, 0.6), 1.5);
+          was.k += (1 - was.k) * Math.min(dt * 11, 1);
+          sy *= was.k;
+          (was.pose = pose.pose), (was.high = high);
+        } else p.stance.high = 0;
         p.pose = pose.pose;
 
         if (p.el) p.el.style.transform = `translate(${Math.round(p.x)}px, ${-Math.round(p.base + p.y + bob + lift)}px)`;
@@ -2240,7 +2303,7 @@ export function Pets({ page }: { page: string }) {
           p.el.classList.toggle('cinder', look === 'cerberus');
           p.el.classList.toggle('big', look === 'cerberus' && !three);
           p.el.classList.toggle('antlers', look === 'wendigo');
-          if (look === 'wendigo') p.el.style.setProperty('--grown', `${Math.round(p.tall * (pose.pose === 'sit' ? 46 : GROWTH))}px`);
+          if (look === 'wendigo') p.el.style.setProperty('--grown', `${Math.round(p.tall * (pose.pose === 'sit' ? 50 : pose.pose === 'sleep' ? 24 : GROWTH))}px`);
           p.el.classList.toggle('bowed', look === 'wendigo' && pose.pose === 'sleep');
           p.el.classList.toggle('upright', look === 'wendigo' && ['walk', 'jump', 'run'].includes(pose.pose));
           p.el.classList.toggle('static', look === 'raiju' && !!pose.fire);

@@ -1,4 +1,4 @@
-import { EDIT_STARS, THEME_STARS, blockStars, emitMoment, finishStars, partStars } from './lib/moments';
+import { THEME_STARS, blockStars, emitMoment, finishStars, partStars } from './lib/moments';
 import { MAX_STEPS, applyStep, makeStep, type Step, type StepKind } from './lib/history';
 import { useSyncExternalStore } from 'react';
 import type { Assignment, AssignmentType, DailyPlan, PersistedState, PlanBlock, PlanSegment, Settings, Tombstone } from './types';
@@ -146,7 +146,6 @@ function commitBlock(plan: DailyPlan, block: PlanBlock, added?: string) {
   const a = added ? state.assignments.find((x) => x.id === added) : undefined;
   const picks = a && !isFinished(a) && plan.picks?.length && !plan.picks.includes(a.id) ? [...plan.picks, a.id] : plan.picks;
   set(syncPlan({ ...state, plan: { ...plan, picks, blocks: plan.blocks.map((b) => (b.id === block.id ? next : b)) } }, true));
-  emitMoment(EDIT_STARS);
 }
 
 function syncPlan(s: AppState, force = false, since?: number): AppState {
@@ -513,7 +512,6 @@ export const actions = {
     const was = plan;
     const blocks = plan.blocks.map((b, j) => (j === i - 1 ? { ...b, breakAfter: m } : b));
     set(syncPlan({ ...state, plan: { ...plan, blocks } }, true));
-    emitMoment(EDIT_STARS);
     const label = m === 0 ? 'No break' : `${m}m break`;
     actions.toast(`${label} after the ${fmt12(before.start)} block — the rest of the plan moved to fit`, () => set({ ...state, plan: was }));
   },
@@ -542,6 +540,12 @@ export const actions = {
   /** The kitsune grew a tail: remember it. (Not through setSettings, which would rebuild today's plan.) */
   setPetTails(petTails: number) {
     set({ ...state, settings: { ...state.settings, petTails } });
+  },
+  /** The wendigo ate one: it stays that much bigger for the rest of the day. */
+  addPetMeal(id: string) {
+    const { petMeals: was } = state.settings;
+    const ids = was?.day === state.today ? was.ids : [];
+    if (!ids.includes(id)) set({ ...state, settings: { ...state.settings, petMeals: { day: state.today, ids: [...ids, id] } } });
   },
   /** "Add to budget": raise today's budget by just the overload time that fits before the end time. */
   addOverloadToBudget() {

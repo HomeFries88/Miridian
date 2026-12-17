@@ -5,7 +5,7 @@
  * Three use the engine's own big moves instead (dragon's swoop, phoenix's rebirth, duck's ducklings),
  * and the capybara's hot spring is part of the breaks: see Pets.tsx.
  */
-import { ART_H, ART_W, BAKUNAWA_MOUTH, BAKU_TRUNK, GAITS, runFrame, runHeight, walkStep, type PetInfo, type PetKind, type Pose } from './petArt';
+import { ART_H, ART_W, BAKUNAWA_MOUTH, BAKU_TRUNK, GAITS, runFrame, runHeight, walkStep, type PetInfo, type PetKind, type Pose, longer, wendigoMaw } from './petArt';
 import { drawing, type PropName } from './petProps';
 
 export const SCALE = 2;
@@ -73,8 +73,8 @@ export interface Stage {
   growTail(): void;
   /** Raiju: lightning from (x0, height y0) to (x1, y1). */
   bolt(x0: number, y0: number, x1: number, y1: number): void;
-  /** How much height there is above its feet, to the top of the screen (px). */
-  room: number;
+  /** Wendigo: it's swallowed it (or it's a new day): from now on it grows, or shrinks, to its right size. */
+  resize(): void;
   /** In a habit: anyone near may react now (see petReacts). */
   notice(power: 'thunder' | 'moon' | 'sunfire' | 'grow'): void;
 }
@@ -98,7 +98,7 @@ export const once = (c: Stage, key: string, when: boolean) => when && !c.mem[key
 /** Where pixel (cx, cy) of its picture is on screen: x, and height. */
 export const at = (p: Actor, cx: number, cy: number): [number, number] => [p.dir === 1 ? p.x + cx * SCALE : p.x + W - cx * SCALE, p.base + p.y + H - cy * SCALE];
 /** The wendigo's open mouth, standing up, however tall it is just now. */
-export const maw = (p: Actor) => at(p, 24 + 4 * (p.tall ?? 0), -7 - 36 * (p.tall ?? 0));
+export const maw = (p: Actor) => at(p, ...wendigoMaw(p.tall ?? 0));
 /** Turn to face whichever way has more room, if there isn't `need` px ahead. */
 export const faceRoom = (c: Stage, need: number) => {
   const ahead = c.p.dir === 1 ? c.hi - c.p.x : c.p.x - c.lo;
@@ -120,11 +120,11 @@ export function go(c: Stage, goal: number, speed: number, extra: Partial<Pose> =
   p.dist += d;
   const gait = GAITS[p.kind];
   if (gait && p.info.move !== 'waddle' && speed > 100) {
-    const u = (p.dist / gait.stride) % 1;
+    const u = (p.dist / (gait.stride * longer(p.tall ?? 0))) % 1;
     p.y = runHeight(gait, u);
     return { pose: { pose: 'run', step: runFrame(gait, u), eyes: 'happy', mouth: true, ...extra } };
   }
-  const { step: s, bob } = walkStep(p.kind, p.dist);
+  const { step: s, bob } = walkStep(p.kind, p.dist, p.tall);
   return { pose: { pose: 'walk', step: s, eyes: 'open', ...extra }, bob: bob ? SCALE : 0, rot: p.info.move === 'waddle' ? (s === 1 ? 7 : s === 3 ? -7 : 0) : 0 };
 }
 export const wag = (c: Stage, ms = 130) => [0, 1, 2, 1][Math.floor(c.now / ms) % 4];
@@ -659,29 +659,21 @@ export const ACTS: Partial<Record<PetKind, Act>> = {
   /** The first thing you've finished today: kindles the new fire, and up comes the sun. */
   xiuhcoatl: (c) => newSun(c, true),
 
-  /** You changed the plan by hand: it eats the old one, and it only makes it bigger and hungrier. */
+  /** An assignment done: eats its node out of the air, and grows. (`n` is 0: it's a new day, and it shrinks back to its usual size.) */
   wendigo(c) {
-    const { p, t } = c;
-    const SNAP = 0.8, GULP = 1.15, GROW = 1.8, BIG = 3.5, SHRINK = 5.4, END = 6.4;
-    p.y = 0;
-    if (once(c, 'go', true)) faceRoom(c, 90), c.say('the old plan?', 1000);
-    if (t < GULP) {
-      // Snaps it up off the ground.
-      const u = ease((t - SNAP) / (GULP - SNAP));
-      const [x0, y0] = at(p, 32, 23);
-      const [x1, y1] = at(p, 26, 3);
-      const k = ease(t / 0.3) * (1 - 0.7 * u);
-      c.prop('plan', 'calendar', mixed(x0, x1, u), Math.max(y0, p.base) + (y1 - y0) * u + arc(t / 0.4) * 10 + arc(u) * 8, { sx: k, sy: k, rot: p.dir * -50 * u });
-      return { pose: { pose: 'sit', tail: 0, eyes: 'open', fire: t > SNAP - 0.25 }, rot: 11 * ease((t - 0.35) / 0.4), origin: '50% 92%' };
+    if (!c.n) return dwindle(c);
+    const { p, t, mem: m } = c;
+    if (once(c, 'node', true)) {
+      faceRoom(c, 190);
+      m.nx = clamp(p.x + W / 2 + p.dir * 150, c.lo + W, c.hi);
+      m.ny = maw(p)[1] - p.base + 58;
     }
-    if (once(c, 'gone', true)) c.drop('plan'), c.say('*crunch*', 750);
-    const chew = t < GROW - 0.15 && Math.floor((t - GULP) / 0.12) % 2 === 1;
-    if (chew && Math.random() < c.dt * 30) c.kick(...at(p, 25, 1), ['#ffffff', '#e0503c', '#d9dde6'][Math.floor(Math.random() * 3)]);
-    if (once(c, 'more', t > GROW)) c.say('more…', 1300);
-    if (once(c, 'still', t > BIG + 0.1)) c.say('…STILL hungry.', 1800);
-    const g = spurts((t - GROW) / (BIG - GROW)) * (1 - ease((t - SHRINK) / (END - SHRINK - 0.1)));
-    const f = grown(c, g, 1, { eyes: 'open', mouth: chew, fire: t > GROW && t < SHRINK });
-    return t > END ? null : { ...f, rot: 11 * (1 - ease((t - GULP) / 0.3)), origin: '50% 92%' };
+    return devour(
+      c,
+      [m.nx, m.ny],
+      (x, y, k) => c.prop('node', 'node', x, p.base + y - 10 * k + (m.there ? 0 : Math.sin(t * 5) * 3), { sx: k * ease(t / 0.3), sy: k * ease(t / 0.3) }),
+      () => c.drop('node'),
+    );
   },
 
   /** First look at Miridian today: sings what's due. */
@@ -752,19 +744,99 @@ function eatMoon(c: Stage, back: number, gives: 'moon' | 'newmoon', words: strin
 }
 const mixed = (a: number, b: number, u: number) => a + (b - a) * u;
 
-/** Shooting up in three goes, as each mouthful goes down. */
-const spurts = (u: number) => {
+/** Its height changing in three goes, as each mouthful goes down. */
+export const spurts = (u: number) => {
   const v = clamp(u, 0, 1) * 3;
   return Math.min((Math.floor(v) + ease((v % 1) / 0.75)) / 3, 1);
 };
-/** From its crouch to standing up, and how much taller than that it can get (pixels of its picture). */
-const [RISE, SHOOT] = [5.4, 36];
-/** The wendigo, `g` of the way (0–1) from its crouch up to its full height (`top`: 1 is as tall as it's ever drawn; less, if there's no room). */
-function grown(c: Stage, g: number, top: number, extra: Partial<Pose>, step = 0): Frame {
-  const most = clamp((c.room - 130) / (SHOOT * SCALE), 0.2, top);
-  const up = g * (RISE + SHOOT * most);
-  const breath = 0.014 * Math.sin(c.t * 4) * g; // (looming there, its ribs going in and out)
-  return { pose: up < RISE ? { pose: 'sit', tail: 0, ...extra, tall: up / 23 } : { pose: 'walk', step, ...extra, tall: (up - RISE) / SHOOT }, sx: 1 - breath, sy: 1 + breath };
+/** How long the wendigo takes to grow, and to shrink (s). */
+export const GROWS = 1.7;
+export const SHRINKS = 2.8;
+/** Standing still, its ribs going in and out. */
+const looming = (c: Stage, extra: Partial<Pose>): Frame => {
+  const breath = 0.014 * Math.sin(c.t * 4);
+  return { pose: { pose: 'walk', step: 0, eyes: 'open', ...extra }, sx: 1 - breath, sy: 1 + breath };
+};
+/**
+ * Wendigo: gets under the node at `spot` (x, and height above the ground), springs up and snaps it out of the air
+ * (or just reaches for it, once it's tall enough), crunches it up, and grows.
+ * `show` draws the node at (x, height), so big. `bite`: it's gone.
+ */
+export function devour(c: Stage, spot: [number, number], show: (x: number, y: number, k: number) => void, bite: () => void): Frame | null {
+  const { p, t, mem: m } = c;
+  const [nx, ny] = spot;
+  if (!m.there) {
+    // Where to stand, for its mouth to be right at the node: from the side it's on, unless there's no room there.
+    const reach = Math.abs(maw(p)[0] - (p.x + W / 2));
+    const from = (way: number) => nx - way * reach - W / 2;
+    m.way ||= nx > p.x + W / 2 ? 1 : -1;
+    if (from(m.way) < c.lo || from(m.way) > c.hi) m.way = -m.way;
+    if (once(c, 'go', true)) c.say('…food.', 1100);
+    show(nx, ny, 1);
+    if (t < 0.5) return (p.y = 0), { pose: { pose: 'sit', tail: 0, eyes: 'open', ear: true } };
+    m.speed ||= Math.max(Math.abs(from(m.way) - p.x) / 1.1, 240);
+    const f = go(c, from(m.way), m.speed);
+    if (f) return f;
+    m.there = t;
+    p.dir = m.way as 1 | -1;
+    m.up = Math.max(ny - (maw(p)[1] - p.base), 0);
+  }
+  const s = t - m.there;
+  const CROUCH = 0.4, UP = m.up ? 0.26 + Math.sqrt(m.up) / 48 : 0.4, HANG = 0.1, DOWN = m.up ? 0.2 + Math.sqrt(m.up) / 52 : 0.1;
+  const BITE = CROUCH + UP, LAND = BITE + HANG + DOWN, GROW = LAND + 0.95, BIG = GROW + GROWS, END = BIG + 2.5;
+  if (s < BITE) {
+    const u = clamp((s - CROUCH) / UP, 0, 1);
+    p.y = m.up * Math.sin((u * Math.PI) / 2);
+    // (Any it's too tall for, it hooks up to its mouth.)
+    const [mx, my] = maw(p);
+    const k = ease((u - 0.45) / 0.55);
+    show(mixed(nx, mx, k) + Math.sin(t * 50) * 1.4 * (1 - k), mixed(ny, my - p.base, k), 1 - 0.3 * k);
+    if (s < CROUCH) return { pose: { pose: 'sit', tail: 0, eyes: 'open', fire: s > 0.2 }, sy: 1 - 0.14 * ease(s / CROUCH), sx: 1 + 0.07 * ease(s / CROUCH) };
+    return { pose: { pose: 'jump', eyes: 'open', fire: true } };
+  }
+  if (once(c, 'bite', true)) {
+    bite();
+    c.say('*CHOMP*', 800);
+    for (let i = 0; i < 5; i++) c.kick(...maw(p), i % 2 ? '#ffffff' : 'var(--sky)');
+  }
+  if (s < LAND) {
+    p.y = m.up * (1 - clamp((s - BITE - HANG) / DOWN, 0, 1) ** 2);
+    return { pose: { pose: 'jump', eyes: 'open' } };
+  }
+  p.y = 0;
+  if (once(c, 'land', !!m.up)) c.kick(p.x + W / 2 - 8, p.base + 2, ''), c.kick(p.x + W / 2 + 8, p.base + 2, '');
+  if (s < GROW) {
+    if (m.up && s < LAND + 0.18) return { pose: { pose: 'sit', eyes: 'blink' }, sx: 1.08, sy: 0.88 };
+    const chew = s < GROW - 0.2 && Math.floor((s - LAND) / 0.12) % 2 === 1;
+    if (chew && Math.random() < c.dt * 26) c.kick(...maw(p), Math.random() < 0.5 ? '#ffffff' : 'var(--sky)');
+    if (once(c, 'crunch', s > LAND + 0.2)) c.say('*crunch crunch*', 900);
+    return looming(c, { mouth: chew });
+  }
+  if (once(c, 'grow', true)) c.resize(), c.say('more…', 1300), (m.on = 1), c.notice('grow');
+  if (once(c, 'still', s > BIG + 0.1)) c.say('…STILL hungry.', 1800);
+  // (Somebody threw it a snack.)
+  if (m.noise) m.fed ??= s;
+  if (once(c, 'fed', s > (m.fed ?? Infinity) + 0.1)) c.say('…MORE.', 1300);
+  if (s > END - 0.6) m.on = 0;
+  return s > END ? null : looming(c, { fire: s < BIG + 1.2, mouth: s >= BIG + 1.2 });
+}
+
+/** Wendigo: a new day. Everything it ate yesterday has worn off, and it dwindles back to its usual size. */
+function dwindle(c: Stage): Frame | null {
+  const { p, t } = c;
+  const GO = 1.5, SMALL = GO + SHRINKS, END = SMALL + 2.4;
+  p.y = 0;
+  if (once(c, 'day', true)) c.say('…a new day?', 1500);
+  if (t < GO) return looming(c, { mouth: t > 0.9 });
+  if (once(c, 'go', true)) c.resize(), c.say('hoooooo…', 2000);
+  if (t < SMALL) {
+    // Shivering, its breath and the cold going out of it.
+    if (Math.random() < c.dt * 16) c.kick(p.x + W / 2 + (Math.random() - 0.5) * 34, p.base + Math.random() * (maw(p)[1] - p.base), Math.random() < 0.5 ? '#cfeefa' : '#8fd6f2');
+    const f = looming(c, { eyes: t < GO + 0.5 ? 'open' : 'blink', fire: t < SMALL - 1 });
+    return { ...f, sx: f.sx! + Math.sin(t * 58) * 0.02, rot: Math.sin(t * 3) * 1.5, origin: '50% 100%' };
+  }
+  if (once(c, 'small', t > SMALL + 0.3)) c.say('…hungry again.', 1800);
+  return t > END ? null : { pose: { pose: 'sit', tail: wag(c, 420), eyes: 'open', ear: t < SMALL + 0.5 } };
 }
 
 /**
@@ -819,27 +891,18 @@ export const HABITS: Partial<Record<PetKind, (c: Stage) => Frame | null>> = {
     return t > OUT + 0.8 ? null : { pose: { pose: 'sit', tail: wag(c, m.on ? 120 : 260), eyes: m.on ? 'blink' : 'open', fire: !!m.on }, sx: 1 + (m.on ? 0.025 * beat : 0), sy: 1 + (m.on ? 0.035 * beat : 0) };
   },
 
-  /** Hunger gets the better of it: it shoots up, as gaunt as ever, and stalks about. If somebody feeds it (`mem.noise`), that only makes it worse. */
+  /** Catches the scent of something, and stalks about after it in great slow strides. */
   wendigo(c) {
-    const { p, t, mem: m } = c;
-    const GROW = 0.5, BIG = 2, FED = 0.5;
+    const { p, t } = c;
+    const UP = 1.5, END = 5.6;
     p.y = 0;
-    m.down ??= 5.4;
-    if (once(c, 'go', true)) faceRoom(c, 130), c.say('hungry…', 1200);
-    if (once(c, 'on', t > GROW + 0.2)) (m.on = 1), c.notice('grow');
-    if (once(c, 'hoo', t > BIG)) c.say('HOOOOO…', 1500);
-    if (m.noise && !m.fed && t < m.down) (m.fed = t), (m.down = Math.max(m.down, t + 2)), c.say('…MORE.', 1500);
-    if (t > m.down) m.on = 0;
-    // Great slow strides, for as long as there's anywhere to go.
-    const going = ease((t - BIG - 0.2) / 0.5) * (1 - ease((t - m.down + 0.6) / 0.5));
+    if (once(c, 'go', true)) faceRoom(c, 150), c.say('*sniff sniff*', 1300);
+    if (t < UP) return { pose: { pose: 'sit', tail: 0, eyes: 'open', ear: t % 0.5 < 0.25 }, rot: -3 * Math.abs(Math.sin(t * 6)), origin: '50% 92%' };
+    if (once(c, 'hoo', t > UP + 0.4)) c.say('HOOOOO…', 1500);
     const was = p.x;
-    p.x = clamp(p.x + p.dir * 44 * going * c.dt, c.lo, c.hi);
-    m.far = (m.far || 0) + Math.abs(p.x - was);
-    const more = m.fed ? ease((t - m.fed) / FED) : 0;
-    const top = 0.8 + 0.2 * more;
-    const g = spurts((t - GROW) / (BIG - GROW)) * (1 - ease((t - m.down) / 0.9));
-    const px = 5.4 * (1 + 0.9 * top); // (how far it goes in a step)
-    return t > m.down + 1 ? null : grown(c, g, top, { eyes: 'open', fire: (t > GROW && t < BIG + 1.4) || (!!m.fed && t < m.fed + 1) }, (Math.floor((m.far / px) * 2) % 16) / 2);
+    p.x = clamp(p.x + p.dir * 34 * longer(p.tall ?? 0) * ease((t - UP) / 0.5) * (1 - ease((t - END + 0.6) / 0.5)) * c.dt, c.lo, c.hi);
+    p.dist += Math.abs(p.x - was);
+    return t > END ? null : looming(c, { step: walkStep(p.kind, p.dist, p.tall).step, fire: t > UP + 0.3 && t < UP + 1.9 });
   },
 };
 

@@ -59,13 +59,14 @@ export function finishStars(before: Snapshot, after: Snapshot, id: string, nowMs
   if (a.type === 'project') stars.push([{ pet: 'redpanda' }]);
   // The first one today lights the xiuhcoatl's new sun.
   if (!before.assignments.some((x) => x.completed && x.type !== 'event' && x.completedAt && toISODate(new Date(x.completedAt)) === before.today)) stars.push([{ pet: 'xiuhcoatl' }]);
-  if (s.quadrant === 'do') stars.push([{ pet: 'dragon' }]);
+  if (s.quadrant === 'do') stars.push([{ pet: 'dragon' }, { pet: 'wendigo' }]);
   const common: Moment[] = [];
   const early = daysBetween(before.today, a.dueDate);
   if (early >= EARLY) common.push({ pet: 'raiju', n: early });
   if (s.quadrant === 'quick') common.push({ pet: 'bunny' });
   if (a.type === 'daily' || a.type === 'task') common.push({ pet: 'dog' });
-  if (common.length) stars.push(common);
+  common.push({ pet: 'wendigo' }); // (it isn't fussy: it'll eat anything)
+  stars.push(common);
   return stars;
 }
 
@@ -91,9 +92,8 @@ export const searchStars = (found: number): Stars => [[{ pet: 'bat', n: found }]
 /** You exported or printed something: the mimic's moment. `n`: how many pages it's good for. */
 export const exportStars = (n: number): Stars => [[{ pet: 'mimic', n: Math.min(Math.max(Math.ceil(n / 8), 1), 5) }]];
 
-/** You changed the theme: the bakunawa's moment. You changed the plan by hand (so there's an old one to eat): the wendigo's. */
+/** You changed the theme: the bakunawa's moment. */
 export const THEME_STARS: Stars = [[{ pet: 'bakunawa' }]];
-export const EDIT_STARS: Stars = [[{ pet: 'wendigo' }]];
 
 /** How many study blocks are checked off today: the pebbles in the penguin's nest. */
 export const pebbles = (s: Snapshot) => (s.plan?.date === s.today ? s.plan.blocks.filter((b) => b.kind === 'study' && b.segments.length > 0 && b.segments.every((x) => segDone(b, x))).length : 0);
@@ -128,3 +128,11 @@ export const tailsFor = (assignments: Assignment[]) => {
 };
 /** Points still to go until the next tail (0 once it has all nine). */
 export const toNextTail = (assignments: Assignment[], tails: number) => Math.max((TAIL_AT[tails - FIRST_TAILS] ?? 0) - tailPoints(assignments), 0);
+
+// ── The wendigo's meals ──
+/** How many of the assignments it ate that `day` it still has inside it (undo finishing one, and it has to give it back). */
+export const mealsOn = (meals: Settings['petMeals'], assignments: Assignment[], day: string) =>
+  meals?.day === day ? meals.ids.filter((id) => !assignments.some((a) => a.id === id && !a.completed)).length : 0;
+/** How tall that makes it (see Pose.tall): always taller, but by a little less each time, or it would never fit on the screen. */
+const TALLEST = 1.2;
+export const sizeFor = (meals: number) => TALLEST * (1 - 0.78 ** Math.max(meals, 0));

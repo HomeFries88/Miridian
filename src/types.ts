@@ -74,6 +74,8 @@ export interface Settings {
   petDots?: boolean;
   /** Pets: how many tails the kitsune has grown (never goes down). */
   petTails?: number;
+  /** Pets: the assignments the wendigo has eaten, and the day it ate them (it's back to its usual size the day after). */
+  petMeals?: { day: string; ids: string[] };
 }
 
 export interface PlanSegment {

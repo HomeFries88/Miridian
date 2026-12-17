@@ -197,32 +197,38 @@ export const ANTLER = [
 function wendigo(p: Pix, s: Pose) {
   const o = '#262432', d = '#191722', hi = '#4a475f', v = '#2c2a3a', claw = '#b9b19c', frost = '#cfeefa';
   const out = stretch(s.step ?? 0);
-  const [sh, hip] = [-4, 10];
+  const T = s.tall ?? 0; // how much it has grown
+  const [sh, hip] = [-2 - 26 * T, 10 - 12 * T];
+  const [A, L] = [1 + T, 1 + T]; // …and how much longer its arms and legs are
   for (const side of SIDES) {
     const r = out.arm[side];
-    const hand: XY = [mix(8.6, 7, r), mix(sh + 3, sh - 11, r)];
-    rod(p, side, [[3.4, sh], [mix(10.4, 8.6, r), mix(sh + 8, sh - 2, r)], hand], 2, r > 0.5 ? hi : v);
+    const hand: XY = [mix(8.6, 7, r), mix(sh + 4, sh - 11 * A, r)];
+    rod(p, side, [[3.6, sh + 2], [mix(10.4, 8.6, r), mix(sh + 9, sh - 1 * A, r)], hand], 2, r > 0.5 ? hi : v);
     for (const f of [-1, 1, 3]) slab(p, side, hand[0] + f - 0.5, hand[1] - 2 + (f === 1 ? -1 : 0), 1, 3, claw);
     const q = out.leg[side];
-    const foot: XY = [mix(6, 3.4, q), mix(hip + 6, hip + 12, q)];
-    rod(p, side, [[1.6, hip], [mix(8, 5, q), mix(hip + 1, hip + 6, q)], foot], 2, v);
+    const foot: XY = [mix(6, 3.4, q), hip + mix(6, 12, q) * L];
+    rod(p, side, [[1.6, hip], [mix(8, 5, q), hip + mix(1, 6, q) * L], foot], 2, v);
     slab(p, side, foot[0], foot[1] + 1, 3, 1, claw);
   }
-  for (let t = 0; t <= 1; t += 0.05) p.ell(CX, mix(sh + 1, hip, t), mix(5, 2.2, t ** 0.7), 2.6, o);
+  for (let t = 0; t <= 1; t += 0.03) p.ell(CX, mix(sh + 1, hip, t), mix(4.8, 2.2, t ** 0.7), 2.6, o);
   const ice: XY[] = [];
   for (const side of SIDES)
-    for (const [x, y, n] of [[5, -4, 4], [4.6, 0, 4], [3.8, 4, 4], [2.8, 8, 3]]) {
+    for (const [x, u, n] of [[4.4, 0, 4], [4.4, 0.3, 4], [3.6, 0.6, 4], [2.6, 0.9, 3]]) {
       // Shaggy locks standing out down both sides of it.
       const X = CX + side * x;
+      const y = Math.round(mix(sh, hip - 1, u));
       p.poly([[X - side * 2.6, y - 1.6], [X + side * n * 0.6, y + n], [X - side * 2.6, y + 2.6]], o);
       ice.push([Math.floor(X + side * n * 0.3), y + n - 1]);
     }
-  for (let y = -3; y < 11; y += 3) for (const x of [13, 15, 17]) p.rect(x + (y % 2 ? 1 : 0), y, 1, 2, hi); // fur down its back
-  p.ell(CX, sh - 4, 3.4, 4, d).ell(CX, sh - 1.4, 3.8, 2.4, o); // the back of its head
-  for (const side of SIDES) slab(p, side, 3, sh - 4, 2, 1, o), slab(p, side, 4, sh - 5, 2, 1, o); // ears
+  for (let y = Math.round(sh) + 1; y < hip + 1; y += 3) for (const x of [13, 15, 17]) p.rect(x + (y % 2 ? 1 : 0), y, 1, 2, hi); // fur down its back
+  // Its neck, and the back of its head at the top of it.
+  const top = Math.round(sh - 8 - 3 * T);
+  for (let t = 0; t <= 1; t += 0.1) p.ell(CX, mix(sh, top + 2, t), mix(3.4, 2, t), 1.8, o);
+  p.ell(CX, top, 2.7, 3.2, d);
+  for (const side of SIDES) slab(p, side, 2, top, 3, 1, o), slab(p, side, 4, top - 1, 1, 1, o); // ears
   p.outline('#646887');
   for (const side of SIDES)
-    ANTLER.forEach((row, j) => [...row].forEach((ch, i) => ch !== '.' && p.px(side > 0 ? CX + 1 + (9 - i) : CX - 2 - (9 - i), sh - 19 + j, ch === 'i' ? '#c8b68c' : '#a38f69')));
+    ANTLER.forEach((row, j) => [...row].forEach((ch, i) => ch !== '.' && p.px(side > 0 ? CX + 1 + (9 - i) : CX - 2 - (9 - i), top - 14 + j, ch === 'i' ? '#c8b68c' : '#a38f69')));
   return p.pts(ice, frost);
 }
 

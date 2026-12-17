@@ -6,7 +6,7 @@ import { generatePlan, rebuildPlan, segDone, splitEven } from '../src/lib/schedu
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
 import { THEMES, THEME_GROUPS } from '../src/lib/themes';
-import { blockStars, exportStars, finishStars, partStars, pebbles, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
+import { blockStars, exportStars, finishStars, mealsOn, partStars, pebbles, sizeFor, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
 import { applyStep, makeStep } from '../src/lib/history';
 import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
 import { PETS, SETTLES, petSvg, poseHeight, type PetKind, type Pose } from '../src/lib/petArt';
@@ -506,14 +506,14 @@ console.log('scheduler: example plan and overload (230) match');
     const after = { ...before, assignments: [{ ...a, completed: true }, ...rest], plan: planAfter };
     return finishStars(before, after, a.id, NOW).map((g) => g.map((m) => m.pet).join('+'));
   };
-  assert.deepEqual(finish(mk('bio', 'exam', 240, -1)), ['cerberus', 'baku', 'phoenix', 'dragon']); // rarest first
+  assert.deepEqual(finish(mk('bio', 'exam', 240, -1)), ['cerberus', 'baku', 'phoenix', 'dragon+wendigo', 'wendigo']); // rarest first
   assert.equal(finish(mk('fair', 'project', 600, 12))[0], 'redpanda');
-  assert.deepEqual(finish(mk('spanish', 'daily', 20, 0)), ['bunny+dog']); // they take turns
+  assert.deepEqual(finish(mk('spanish', 'daily', 20, 0)), ['bunny+dog+wendigo']); // they take turns
   assert.deepEqual(finish({ ...mk('bio', 'exam', 240, 1), completed: true }), []); // un-checking isn't a moment
   assert.deepEqual(finish(mk('lab', 'event', 60, 0)), []);
   // The first one finished today is the xiuhcoatl's, whatever was finished yesterday.
-  assert.deepEqual(finish(mk('spanish', 'daily', 20, 0), undefined, undefined, [earlier(addDays(today, -1))]), ['xiuhcoatl', 'bunny+dog']);
-  assert.deepEqual(finish(mk('spanish', 'daily', 20, 0), undefined, undefined, []), ['xiuhcoatl', 'bunny+dog']);
+  assert.deepEqual(finish(mk('spanish', 'daily', 20, 0), undefined, undefined, [earlier(addDays(today, -1))]), ['xiuhcoatl', 'bunny+dog+wendigo']);
+  assert.deepEqual(finish(mk('spanish', 'daily', 20, 0), undefined, undefined, []), ['xiuhcoatl', 'bunny+dog+wendigo']);
   // Two or more days early is the raiju's.
   const early = (days: number) => finish(mk('essay', 'quiz', 30, days)).join().includes('raiju');
   assert.deepEqual([-1, 0, 1, 2, 9].map(early), [false, false, false, true, true]);
@@ -533,6 +533,17 @@ console.log('scheduler: example plan and overload (230) match');
     assert.ok(!stars([late, later]).includes('baku') && stars([late, later]).includes('phoenix'));
     assert.ok(stars([late, { ...later, completed: true }]).includes('baku'));
     assert.ok(stars([late, mk('lab', 'event', 60, -2)]).includes('baku')); // a past event isn't overdue work
+  }
+  // The wendigo: bigger with everything it eats, until the day's over.
+  {
+    const done = (id: string) => ({ ...mk(id, 'task', 10, 0), completed: true });
+    const list = [done('a'), done('b'), mk('c', 'task', 10, 0)];
+    const meals = { day: today, ids: ['a', 'b', 'c', 'deleted'] };
+    assert.equal(mealsOn(meals, list, today), 3); // ('c' was un-finished again)
+    assert.equal(mealsOn(meals, list, addDays(today, 1)), 0);
+    assert.equal(mealsOn(undefined, list, today), 0);
+    assert.equal(sizeFor(0), 0);
+    for (let n = 1; n < 30; n++) assert.ok(sizeFor(n) > sizeFor(n - 1) && sizeFor(n) < 1.2);
   }
   // The otter: one task of a shared block, but not a block with only one, and not for un-checking.
   {
@@ -615,10 +626,11 @@ console.log('scheduler: example plan and overload (230) match');
   assert.equal(can((p) => !p.climbs && p.move !== 'fly'), 'axolotl baku bunny capybara cerberus dog duck mimic otter panda penguin unicorn');
   assert.equal(Object.keys(CLIMBERS).sort().join(' '), can((p) => p.climbs));
   for (const id of Object.keys(CLIMBERS) as PetKind[])
+    for (const tall of id === 'wendigo' ? [0, 0.5, 1.2] : [0])
     for (const h of [30, 90, 111, 200, 480, 600])
       for (const way of ['up', 'down', 'fall'] as const) {
-        const name = `${id} ${way} ${h}`;
-        const trip = { x0: 100, y0: way === 'up' ? 0 : h, x1: 120, y1: way === 'up' ? h : 0, fall: way === 'fall', mem: {} };
+        const name = `${id} ${way} ${h} ${tall}`;
+        const trip = { x0: 100, y0: way === 'up' ? 0 : h, x1: 120, y1: way === 'up' ? h : 0, fall: way === 'fall', tall, mem: {} };
         let [x, y, t] = [trip.x0, trip.y0, 0];
         for (; t < 12; t += 1 / 60) {
           const f = jump(id, t, trip, fx);

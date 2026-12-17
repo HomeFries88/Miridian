@@ -9,7 +9,7 @@
  */
 import { ART_H, ART_W, type PetKind } from './petArt';
 import { blaze, crumble } from './petFire';
-import { ACTS, newSun, SCALE, arc, at, clamp, digest, ease, faceRoom, go, hop, once, trunk, wag, type Frame, type Stage } from './petActs';
+import { ACTS, devour, newSun, SCALE, arc, at, clamp, digest, ease, faceRoom, go, hop, once, trunk, wag, type Frame, type Stage } from './petActs';
 
 const W = ART_W * SCALE;
 const H = ART_H * SCALE;
@@ -30,6 +30,7 @@ const ABOUT: Partial<Record<PetKind, { what: 'gone' | 'moved' | 'new' | 'seen'; 
   baku: { what: 'gone', max: 1 },
   raiju: { what: 'gone', max: 1 },
   xiuhcoatl: { what: 'gone', max: 1 },
+  wendigo: { what: 'gone', max: 1 },
   bat: { what: 'seen', max: 24 },
 };
 
@@ -592,6 +593,21 @@ export const DOT_ACTS: Partial<Record<PetKind, DotAct>> = {
     if (once(c, 'lit', s > 1)) ring(c, dot.from.x, dot.from.y, '#ffc23d');
     put(c.wrap, dot, dot.from.x, dot.from.y + lit * 34 + set * 30, { sx: lerp(1, 20 / dot.from.r, lit) * (1 + (s > 2 ? 0.04 * Math.sin(s * 6) : 0)), opacity: 1 - set, sun: s > 1, rot: s * 30 });
     return newSun({ ...c, t: s }, false);
+  },
+
+  /** Done: springs up, snaps it right off the chart and eats it. */
+  wendigo(c) {
+    const { dots: [dot] } = c;
+    return devour(
+      c,
+      [dot.from.x, dot.from.y],
+      (x, y, k) => put(c.wrap, dot, x, y, { sx: k }),
+      () => {
+        dot.stand?.remove();
+        dot.stand = null;
+        ring(c, dot.from.x, dot.from.y);
+      },
+    );
   },
 
   /** Done (early): turns into lightning, goes straight through it, and comes down the other side. */
