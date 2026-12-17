@@ -319,12 +319,9 @@ export function SettingsDrawer({ onClose, page, onGuide }: { onClose: () => void
                 <Toggle checked={settings.petWindows !== false} onChange={(v) => actions.setSettings({ petWindows: v })} label="Climb and land on windows">
                   The climbers jump up onto the tops of your windows, and the fliers land on them. Turn this off and they keep to the bottom of the screen.
                 </Toggle>
-                <Toggle checked={settings.petOutfits !== false} onChange={(v) => actions.setSettings({ petOutfits: v })} label="Dress for the season">
-                  A knit beanie in winter, a flower crown in spring, a straw sun hat in summer and autumn leaves in autumn. Each season also has its own colors to earn,
-                  only while it lasts: see the pet guide.
-                </Toggle>
                 <Toggle checked={!!settings.petSouth} onChange={(v) => actions.setSettings({ petSouth: v })} label="Southern hemisphere seasons">
-                  Summer in December, winter in June: for the seasonal outfits and colors.
+                  Summer in December, winter in June: for the pets’ seasonal hats, and the colors (and hats to keep) that each season has to earn. Pick their hat in the
+                  pet guide.
                 </Toggle>
               </fieldset>
               <fieldset data-tour="pets-guide">

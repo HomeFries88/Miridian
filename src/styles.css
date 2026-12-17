@@ -1189,3 +1189,7 @@ html[data-mode='light'] .guide-look-row:not(.got) .choice-pic svg { filter: brig
 .guide-coats button { flex: 1 0 auto; padding: 3px 8px; font-size: 11px; display: inline-flex; align-items: center; gap: 5px; justify-content: center; }
 .guide-coats button:disabled { opacity: 0.5; cursor: default; }
 .coat-dot { display: inline-block; width: 8px; height: 8px; border: 1px solid currentColor; }
+.guide-pick-label { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted, inherit); opacity: 0.8; margin-top: 2px; }
+.hat-pic { display: inline-flex; width: 16px; height: 10px; }
+.hat-pic svg { width: 100%; height: 100%; }
+.guide-coats button.locked .hat-pic { filter: grayscale(1) brightness(0.6); }

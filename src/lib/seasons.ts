@@ -2,7 +2,8 @@
 //
 // While each season lasts, the pets wear its outfit (see OUTFITS in petArt). Each season also has a coat in its
 // colors (COATS), earned by finishing something on SEASON_GOAL different days while that season is on, and only then:
-// miss it, and it's a year until the next chance. Once earned, it's yours to put on any time. The same rules as the
+// miss it, and it's a year until the next chance. Once earned, it's yours to put on any time, and so is that season's
+// hat (any time of year). The same rules as the
 // creatures' new looks decide what counts (see counts in lib/milestones).
 
 import type { Assignment, Settings } from '../types';
@@ -43,10 +44,18 @@ export const daysLeft = (now: SeasonNow, today: string) => daysBetween(today, no
 /** The season right now, for these settings. */
 export const seasonNow = (settings: Settings, today: string) => seasonOf(today, !!settings.petSouth);
 
-/** What the pets have on: this season's outfit (unless that's turned off), and the seasonal coat you've put on them. */
+/** The seasons whose hats are yours to keep: the ones whose coats you've earned. */
+export const hatsKept = (settings: Settings): Season[] => settings.petCoats ?? [];
+
+/**
+ * What the pets have on: their hat (this season's, unless you've picked one you've earned, or none) and the seasonal
+ * coat you've put on them.
+ */
 export function outfitOf(settings: Settings, today: string): { wear?: Season; coat?: Season } {
+  const kept = hatsKept(settings);
+  const hat = settings.petHat;
   return {
-    wear: settings.petOutfits !== false ? seasonNow(settings, today).season : undefined,
+    wear: hat === 'none' ? undefined : hat && kept.includes(hat) ? hat : seasonNow(settings, today).season,
     coat: settings.petCoat && settings.petCoats?.includes(settings.petCoat) ? settings.petCoat : undefined,
   };
 }

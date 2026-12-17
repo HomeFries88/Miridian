@@ -988,7 +988,11 @@ console.log('tour: every step has something to point at');
   assert.deepEqual([m.petCoats, m.petSeason?.days], [['autumn', 'summer'], ['2026-12-01', '2026-12-02']]);
   // What they wear: this season's outfit, and only a coat that's been earned.
   assert.deepEqual(outfitOf({ ...DEFAULT_SETTINGS, petCoat: 'spring' }, '2026-12-17'), { wear: 'winter', coat: undefined });
-  assert.deepEqual(outfitOf({ ...DEFAULT_SETTINGS, petOutfits: false, petCoats: ['spring'], petCoat: 'spring' }, '2026-12-17'), { wear: undefined, coat: 'spring' });
+  assert.deepEqual(outfitOf({ ...DEFAULT_SETTINGS, petHat: 'none', petCoats: ['spring'], petCoat: 'spring' }, '2026-12-17'), { wear: undefined, coat: 'spring' });
+  // An earned season's hat, any time of year; one that isn't earned is this season's instead.
+  assert.equal(outfitOf({ ...DEFAULT_SETTINGS, petHat: 'summer', petCoats: ['summer'] }, '2026-12-17').wear, 'summer');
+  assert.equal(outfitOf({ ...DEFAULT_SETTINGS, petHat: 'spring', petCoats: ['summer'] }, '2026-12-17').wear, 'winter');
+  assert.equal(outfitOf({ ...DEFAULT_SETTINGS }, '2026-07-01').wear, 'summer');
   // Every creature can wear every outfit, in every coat (and its eyes stay as they are).
   for (const p of PETS)
     for (const w of SEASONS)

@@ -100,12 +100,16 @@ export interface Settings {
   petBlots?: string[];
   /** The days you've been in, for the daily streak (see lib/streak). */
   visits?: import('./lib/streak').Visits;
-  /** Pets: dress for the season (on unless turned off), and which half of the world's seasons to follow. */
-  petOutfits?: boolean;
+  /**
+   * Pets: their hat. Unset, it's this season's; 'none', no hat; a season, that season's hat (any time of year), once
+   * they've earned it (with its coat: see lib/seasons).
+   */
+  petHat?: import('./lib/petArt').Season | 'none';
+  /** Pets: which half of the world's seasons to follow. */
   petSouth?: boolean;
   /** Pets: this season's days with something finished, toward its coat (see lib/seasons)… */
   petSeason?: { key: string; days: string[] };
-  /** …the seasonal coats earned, and the one they have on (none: their own colors). */
+  /** …the seasons earned (each one's coat, and its hat to keep), and the coat they have on (none: their own colors). */
   petCoats?: import('./lib/petArt').Season[];
   petCoat?: import('./lib/petArt').Season;
 }

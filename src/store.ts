@@ -2,7 +2,7 @@ import { THEME_STARS, blockStars, emitMoment, finishStars, partStars } from './l
 import { blot, settle } from './lib/milestones';
 import { visit } from './lib/streak';
 import { settleSeason } from './lib/seasons';
-import { COATS } from './lib/petArt';
+import { COATS, outfitName } from './lib/petArt';
 import { LOOKS, type PetKind } from './lib/petArt';
 import { MAX_STEPS, applyStep, makeStep, type Step, type StepKind } from './lib/history';
 import { useSyncExternalStore } from 'react';
@@ -564,7 +564,12 @@ export const actions = {
     if (season) {
       const { earned, ...rest } = season;
       set({ ...state, settings: { ...state.settings, ...rest, ...(earned && { petCoat: earned }) } });
-      if (earned) actions.toast(`✦ You earned this season’s colors: the ${COATS[earned].name}! Your pets have it on now. Change it any time in the pet guide (G).`, undefined, 8000);
+      if (earned)
+        actions.toast(
+          `✦ You earned this ${earned}: the ${COATS[earned].name}, and ${outfitName(earned)} to keep! Your pets have the coat on now. Pick their hat and colors any time in the pet guide (G).`,
+          undefined,
+          9000,
+        );
     }
     const got = settle(state, Date.now());
     if (!got) return;
@@ -583,6 +588,13 @@ export const actions = {
     if (visits === state.settings.visits) return;
     set({ ...state, settings: { ...state.settings, visits } }); // (not through setSettings, which would rebuild today's plan)
     actions.settleMilestones();
+  },
+  /** Their hat: this season's (null), none, or one you've earned (to wear any time of year). */
+  setPetHat(hat: import('./lib/petArt').Season | 'none' | null) {
+    const { petHat: _was, ...rest } = state.settings;
+    if (hat === null) return set({ ...state, settings: rest });
+    if (hat !== 'none' && !rest.petCoats?.includes(hat)) return; // (not one of theirs yet)
+    set({ ...state, settings: { ...rest, petHat: hat } });
   },
   /** Put all the pets in one of the seasonal coats you've earned (or, with none, back in their own colors). */
   setPetCoat(coat: import('./lib/petArt').Season | null) {

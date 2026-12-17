@@ -3217,17 +3217,26 @@ export type Season = 'winter' | 'spring' | 'summer' | 'autumn';
 export const SEASONS: Season[] = ['winter', 'spring', 'summer', 'autumn'];
 
 /** Each season's outfit, facing right, drawn so its bottom row sits on the top of the head. */
-const OUTFITS: Record<Season, { name: string; rows: string[]; pal: Palette }> = {
+const OUTFITS: Record<Season, { name: string; short: string; rows: string[]; pal: Palette }> = {
   // A red knit beanie with a white pompom and turn-up.
-  winter: { name: 'a knit beanie', rows: ['...w...', '..rRr..', '.rRrRr.', 'rRrRrRr', 'wwwwwww'], pal: { r: '#d0403f', R: '#b02e33', w: '#f4f6f8' } },
+  winter: { name: 'a knit beanie', short: 'Knit beanie', rows: ['...w...', '..rRr..', '.rRrRr.', 'rRrRrRr', 'wwwwwww'], pal: { r: '#d0403f', R: '#b02e33', w: '#f4f6f8' } },
   // Three little flowers on a green vine.
-  spring: { name: 'a flower crown', rows: ['.p..y..p.', 'pYpyOypYp', '.ggggggg.'], pal: { p: '#ff8fbf', Y: '#ffe36b', y: '#fff4b0', O: '#ff9f43', g: '#5fb35f' } },
+  spring: { name: 'a flower crown', short: 'Flower crown', rows: ['.p..y..p.', 'pYpyOypYp', '.ggggggg.'], pal: { p: '#ff8fbf', Y: '#ffe36b', y: '#fff4b0', O: '#ff9f43', g: '#5fb35f' } },
   // A straw sun hat with a red band.
-  summer: { name: 'a straw sun hat', rows: ['...sSs...', '..sSsSs..', '..bbbbb..', 'sSsSsSsSs'], pal: { s: '#ecd07e', S: '#d9b45a', b: '#d9534f' } },
+  summer: { name: 'a straw sun hat', short: 'Sun hat', rows: ['...sSs...', '..sSsSs..', '..bbbbb..', 'sSsSsSsSs'], pal: { s: '#ecd07e', S: '#d9b45a', b: '#d9534f' } },
   // Autumn leaves, and an acorn.
-  autumn: { name: 'a crown of autumn leaves', rows: ['.o...y.', 'ooo.yyy', 'rOrnYyr'], pal: { o: '#e8832f', O: '#c96a1f', y: '#f2b630', Y: '#d99a1c', r: '#c8442a', n: '#7a4a26' } },
+  autumn: { name: 'a crown of autumn leaves', short: 'Autumn leaves', rows: ['.o...y.', 'ooo.yyy', 'rOrnYyr'], pal: { o: '#e8832f', O: '#c96a1f', y: '#f2b630', Y: '#d99a1c', r: '#c8442a', n: '#7a4a26' } },
 };
 export const outfitName = (s: Season) => OUTFITS[s].name;
+export const hatName = (s: Season) => OUTFITS[s].short;
+/** Just the hat, on its own (for the hat picker). */
+export function hatSvg(s: Season): string {
+  const { rows, pal } = OUTFITS[s];
+  const w = Math.max(...rows.map((r) => r.length));
+  const byColor = new Map<string, string>();
+  rows.forEach((row, y) => [...row].forEach((ch, x) => pal[ch] && byColor.set(pal[ch], (byColor.get(pal[ch]) ?? '') + `M${x} ${y}h1v1h-1z`)));
+  return `<svg viewBox="0 0 ${w} ${rows.length}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${[...byColor].map(([c, d]) => `<path fill="${c}" d="${d}"/>`).join('')}</svg>`;
+}
 
 const heads = new Map<string, XY | null>();
 /**

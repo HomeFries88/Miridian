@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { actions, useStore } from '../store';
-import { COATS, GAITS, LOOKS, PETS, SEASONS, outfitName, petSvg, runFrame, runHeight, walkStep, type PetInfo, type PetKind, type Pose, type Season } from '../lib/petArt';
-import { SEASON_GOAL, daysLeft, outfitOf, seasonNow } from '../lib/seasons';
-import { prettyDate } from '../lib/dates';
+import { COATS, GAITS, LOOKS, PETS, SEASONS, hatName, hatSvg, outfitName, petSvg, runFrame, runHeight, walkStep, type PetInfo, type PetKind, type Pose, type Season } from '../lib/petArt';
+import { SEASON_GOAL, daysLeft, outfitOf, seasonNow, seasonOf } from '../lib/seasons';
+import { addDays, prettyDate } from '../lib/dates';
 import { AGED, CAP, MILESTONES, SETTLE, altOf, progressOf, type Milestone } from '../lib/milestones';
 import { POWERS, REACTS, type Power } from '../lib/petReacts';
 import { FIRST_TAILS, tailsFor, toNextTail } from '../lib/moments';
@@ -30,7 +30,7 @@ export const chosenPets = (s: Settings): PetKind[] => (s.pets?.length ? s.pets :
 const SEASON_MARK: Record<Season, string> = { winter: '❄', spring: '✿', summer: '☀', autumn: '❦' };
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-/** This season: what they're wearing, its coat to earn (only while it lasts), and the coats you have to put on them. */
+/** This season: its coat and hat to earn (only while it lasts), and the hats and coats to choose from. */
 function Seasons() {
   const settings = useStore((s) => s.settings);
   const today = useStore((s) => s.today);
@@ -39,21 +39,26 @@ function Seasons() {
   const have = coats.includes(now.season);
   const days = settings.petSeason?.key === now.key ? settings.petSeason.days.length : 0;
   const left = daysLeft(now, today);
-  const on = outfitOf(settings, today).coat;
+  const { wear, coat: on } = outfitOf(settings, today);
+  const hat = settings.petHat && (settings.petHat === 'none' || coats.includes(settings.petHat)) ? settings.petHat : null; // (null: this season's)
   return (
     <section className="guide-seasons" aria-label="Seasons">
       <h4>
         {SEASON_MARK[now.season]} {cap(now.season)}
       </h4>
       <p className="small">
-        {settings.petOutfits !== false ? `Everyone’s in ${outfitName(now.season)} until ${prettyDate(now.end)}.` : 'Seasonal outfits are off (Settings → Pets).'}
+        {wear ? `Everyone’s in ${outfitName(wear)}` : 'No hats'}
+        {hat ? ' (your pick).' : ` until ${prettyDate(now.end)}, when ${outfitName(seasonOf(addDays(now.end, 1), !!settings.petSouth).season)} comes out.`}
       </p>
       {have ? (
-        <p className="small dim">You earned this {now.season}’s colors.</p>
+        <p className="small dim">
+          You earned this {now.season}: the {COATS[now.season].name}, and {outfitName(now.season)} to keep.
+        </p>
       ) : (
         <>
           <p className="small">
-            Earn this {now.season}’s colors: finish something on {SEASON_GOAL} different days before it ends. Only now: miss it, and it’s a year until the next chance.
+            Earn this {now.season}’s colors, and keep {outfitName(now.season)} to wear all year: finish something on {SEASON_GOAL} different days before it ends. Only
+            now: miss it, and it’s a year until the next chance.
           </p>
           <span className="look-bar" role="progressbar" aria-valuemin={0} aria-valuemax={SEASON_GOAL} aria-valuenow={Math.min(days, SEASON_GOAL)} aria-label={`Days toward this ${now.season}’s colors`}>
             <i style={{ width: `${(Math.min(days, SEASON_GOAL) / SEASON_GOAL) * 100}%` }} />
@@ -63,6 +68,35 @@ function Seasons() {
           </span>
         </>
       )}
+      <span className="guide-pick-label">Hat</span>
+      <div className="seg guide-coats" role="radiogroup" aria-label="Their hat">
+        <button type="button" role="radio" aria-checked={!hat} className={hat ? '' : 'on'} onClick={() => actions.setPetHat(null)} title="Whatever the season is">
+          <i className="hat-pic" aria-hidden dangerouslySetInnerHTML={{ __html: hatSvg(now.season) }} />
+          Seasonal
+        </button>
+        <button type="button" role="radio" aria-checked={hat === 'none'} className={hat === 'none' ? 'on' : ''} onClick={() => actions.setPetHat('none')}>
+          No hat
+        </button>
+        {SEASONS.map((s) => {
+          const got = coats.includes(s);
+          return (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={hat === s}
+              className={`${hat === s ? 'on' : ''}${got ? '' : ' locked'}`}
+              disabled={!got}
+              title={got ? `${hatName(s)}, all year` : `Earn ${s}’s colors to keep it`}
+              onClick={() => actions.setPetHat(s)}
+            >
+              <i className="hat-pic" aria-hidden dangerouslySetInnerHTML={{ __html: hatSvg(s) }} />
+              {hatName(s)}
+            </button>
+          );
+        })}
+      </div>
+      <span className="guide-pick-label">Colors</span>
       <div className="seg guide-coats" role="radiogroup" aria-label="Their colors">
         <button type="button" role="radio" aria-checked={!on} className={on ? '' : 'on'} onClick={() => actions.setPetCoat(null)}>
           Own colors
