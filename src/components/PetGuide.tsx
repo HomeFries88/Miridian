@@ -1,6 +1,6 @@
 // ── The pet guide: every creature, what it's like, its special move, how it gets on with the others, and its new look ──
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { actions, useStore } from '../store';
 import { LOOKS, PETS, petSvg, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import { AGED, CAP, MILESTONES, SETTLE, altOf, progressOf, type Milestone } from '../lib/milestones';
@@ -53,24 +53,59 @@ function Bar({ n, goal, what, unit = '' }: { n: number; goal: number; what: stri
 
 const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** One frame of a preview: a pose, and how far off the ground it is (as a share of the picture's height). */
+interface Frame {
+  pose: Pose;
+  lift?: number;
+}
+const differ = (kind: PetKind, fs: Frame[]) => new Set(fs.map((f) => petSvg(kind, f.pose))).size > 1;
+
+/** Each preview as the creature really does it: hoppers hop, the penguin belly-slides, and fliers with no run of their own beat their wings faster. */
+function framesFor(pet: PetInfo, preview: Preview, tails: number): { frames: Frame[]; ms: number } {
+  const base = stillPose(pet, tails);
+  const walk: Frame[] = [0, 1, 2, 3].map((s) => ({ pose: { ...base, pose: 'walk', step: s, tail: s % 3 } }));
+  const hop: Frame[] = [
+    { pose: { ...base, pose: 'sit' } },
+    { pose: { ...base, pose: 'jump' }, lift: 0.1 },
+    { pose: { ...base, pose: 'jump', mouth: true }, lift: 0.18 },
+    { pose: { ...base, pose: 'jump' }, lift: 0.1 },
+    { pose: { ...base, pose: 'sit' } },
+    { pose: { ...base, pose: 'sit', tail: 1 } },
+  ];
+  if (preview === 'sleep') return { frames: [{ pose: { ...base, pose: 'sleep' } }], ms: 0 };
+  if (preview === 'walk') return pet.move === 'hop' || !differ(pet.id, walk) ? { frames: hop, ms: 140 } : { frames: walk, ms: 190 };
+  if (preview === 'run') {
+    if (pet.id === 'penguin') return { frames: [0, 1, 2, 3].map((s) => ({ pose: { ...base, pose: 'slide', step: s, mouth: true } })), ms: 130 };
+    const run: Frame[] = [0, 1, 2, 3, 4, 5].map((s) => ({ pose: { ...base, pose: 'run', step: s, mouth: true } }));
+    return differ(pet.id, run) ? { frames: run, ms: 110 } : { frames: walk, ms: 90 };
+  }
+  return { frames: [0, 1, 2, 3, 4, 5, 6, 7, 8].map((f) => ({ pose: { ...base, step: f % 4, eyes: f % 9 === 8 ? 'blink' : 'open', tail: Math.floor(f / 2) % 3 } })), ms: 420 };
+}
+/** What to call its "walk" and "run": how it really gets about. */
+function labelFor(pet: PetInfo, preview: Preview, tails: number): string {
+  if (preview === 'idle') return 'Idle';
+  if (preview === 'sleep') return 'Sleep';
+  if (preview === 'walk') return pet.move === 'fly' ? 'Fly' : pet.move === 'hop' ? 'Hop' : pet.move === 'waddle' ? 'Waddle' : 'Walk';
+  if (pet.id === 'penguin') return 'Slide';
+  return framesFor(pet, 'run', tails).ms === 90 ? 'Dash' : 'Run';
+}
+
 /** The big picture: sitting about, on the move, or asleep. */
 function Stage({ pet, look, preview, tails }: { pet: PetInfo; look?: string; preview: Preview; tails: number }) {
   const [f, setF] = useState(0);
+  const { frames, ms } = useMemo(() => framesFor(pet, preview, tails), [pet, preview, tails]);
   useEffect(() => {
-    if (still || preview === 'sleep') return;
-    const t = setInterval(() => setF((x) => x + 1), preview === 'run' ? 110 : preview === 'walk' ? 190 : 420);
+    setF(0);
+    if (still || !ms) return;
+    const t = setInterval(() => setF((x) => x + 1), ms);
     return () => clearInterval(t);
-  }, [preview]);
-  const base = stillPose(pet, tails);
-  const pose: Pose =
-    preview === 'walk'
-      ? { ...base, pose: 'walk', step: f % 4, tail: f % 3 }
-      : preview === 'run'
-        ? { ...base, pose: 'run', step: f % 6, mouth: true }
-        : preview === 'sleep'
-          ? { ...base, pose: 'sleep' }
-          : { ...base, step: f % 4, eyes: f % 9 === 8 ? 'blink' : 'open', tail: Math.floor(f / 2) % 3 };
-  return <div className={`guide-stage pet-pic${pet.id === 'wendigo' ? ' tall' : ''}`} aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(pet.id, pose, look) }} />;
+  }, [frames, ms]);
+  const frame = frames[f % frames.length];
+  return (
+    <div className={`guide-stage pet-pic${pet.id === 'wendigo' ? ' tall' : ''}`} aria-hidden>
+      <div className="guide-sprite" style={{ transform: frame.lift ? `translateY(-${frame.lift * 100}%)` : undefined }} dangerouslySetInnerHTML={{ __html: petSvg(pet.id, frame.pose, look) }} />
+    </div>
+  );
 }
 
 const GETS_AROUND: Record<PetInfo['move'], string> = { walk: 'Walks', hop: 'Hops', waddle: 'Waddles', fly: 'Flies' };
@@ -87,6 +122,12 @@ export function PetGuide({ onClose, start }: { onClose: () => void; start?: PetK
   const [sel, setSel] = useState<PetKind>(start ?? chosen[0]);
   const [open, setOpen] = useState(!!start); // (on a phone: showing one creature rather than the list)
   const [preview, setPreview] = useState<Preview>('idle');
+  const detail = useRef<HTMLElement>(null);
+  // A new creature: start at the top of its page (its picture and the buttons to see it move), not wherever the last one was scrolled to.
+  useEffect(() => {
+    detail.current?.scrollTo?.({ top: 0 });
+    detail.current?.closest('.modal')?.scrollTo?.({ top: 0 });
+  }, [sel, open]);
   const tails = Math.max(settings.petTails ?? FIRST_TAILS, tailsFor(assignments));
   const next = toNextTail(assignments, tails);
   const got = (k: PetKind) => !!settings.petProgress?.[k]?.at;
@@ -159,7 +200,7 @@ export function PetGuide({ onClose, start }: { onClose: () => void; start?: PetK
           </p>
         </section>
 
-        <article className="guide-detail" aria-label={pet.name}>
+        <article className="guide-detail" aria-label={pet.name} ref={detail}>
           <button type="button" className="btn guide-back" onClick={() => setOpen(false)}>
             ← All creatures
           </button>
@@ -167,7 +208,7 @@ export function PetGuide({ onClose, start }: { onClose: () => void; start?: PetK
           <div className="seg guide-poses" role="radiogroup" aria-label="Show it">
             {(['idle', 'walk', 'run', 'sleep'] as Preview[]).map((v) => (
               <button key={v} type="button" role="radio" aria-checked={preview === v} className={preview === v ? 'on' : ''} onClick={() => setPreview(v)}>
-                {v === 'idle' ? 'Idle' : v === 'walk' ? (pet.move === 'fly' ? 'Fly' : GETS_AROUND[pet.move].replace(/s$/, '')) : v === 'run' ? 'Run' : 'Sleep'}
+                {labelFor(pet, v, tails)}
               </button>
             ))}
           </div>
