@@ -114,7 +114,7 @@ function Seasons() {
               title={got ? COATS[s].about : `Earned in ${s}`}
               onClick={() => actions.setPetCoat(s)}
             >
-              <i className="coat-dot" style={{ background: got ? `hsl(${COATS[s].hue} ${COATS[s].sat * 100}% 62%)` : undefined }} aria-hidden />
+              <i className="coat-dot" style={{ background: got ? (COATS[s].swatch ?? `hsl(${COATS[s].hue} ${COATS[s].sat * 100}% 62%)`) : undefined }} aria-hidden />
               {got ? COATS[s].name : `??? (${s})`}
             </button>
           );

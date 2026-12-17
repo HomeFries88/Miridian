@@ -3319,10 +3319,12 @@ function headAt(kind: PetKind, s: Pose): XY | null {
   return at;
 }
 /** Its outfit, added to the picture: on top of everything, in its own colors. */
-function dress(svg: string, kind: PetKind, s: Pose): string {
+function dress(svg: string, kind: PetKind, s: Pose, coat?: Season): string {
   const head = s.wear && !(kind === 'bat' && s.pose === 'sleep') && headAt(kind, s); // (not while it hangs upside down: it'd fall off)
   if (!s.wear || !head) return svg;
-  const { rows, pal } = OUTFITS[s.wear];
+  const { rows } = OUTFITS[s.wear];
+  // (A red beanie on a red coat would vanish into it: with the festive coat on, it's a green one.)
+  const pal = s.wear === 'winter' && coat === 'winter' ? { ...OUTFITS.winter.pal, r: '#2f8a46', R: '#23703a' } : OUTFITS[s.wear].pal;
   const w = Math.max(...rows.map((r) => r.length));
   const x0 = head[0] - Math.floor(w / 2);
   const y0 = head[1] - rows.length + 1; // (its bottom row over the top row of the head)
@@ -3334,8 +3336,9 @@ function dress(svg: string, kind: PetKind, s: Pose): string {
 }
 
 /** Each season's coat: the creature's own colors, turned toward the season's (its darkest ones, like eyes and outlines, stay as they are). */
-export const COATS: Record<Season, { name: string; about: string; hue: number; sat: number; mix: number; light: number }> = {
-  winter: { name: 'Frost coat', about: 'Icy blues and silvers, as if it had slept out in the snow.', hue: 205, sat: 0.38, mix: 0.8, light: 0.12 },
+export const COATS: Record<Season, { name: string; about: string; hue: number; sat: number; mix: number; light: number; swatch?: string }> = {
+  // (Winter's is three colors, not one: see festive.)
+  winter: { name: 'Festive coat', about: 'Christmas red and pine green, with snowy white trim.', hue: 354, sat: 0.7, mix: 1, light: 0, swatch: 'linear-gradient(90deg, #c8282f 0 50%, #2f7a3e 50%)' },
   spring: { name: 'Blossom coat', about: 'Soft cherry-blossom pinks.', hue: 336, sat: 0.6, mix: 0.62, light: 0.08 },
   summer: { name: 'Sunkissed coat', about: 'Warm and golden, like a long day in the sun.', hue: 42, sat: 0.72, mix: 0.58, light: 0.04 },
   autumn: { name: 'Harvest coat', about: 'Russet and amber, the colors of falling leaves.', hue: 20, sat: 0.66, mix: 0.62, light: -0.02 },
@@ -3362,7 +3365,35 @@ export function coatColor(hex: string, season: Season): string {
   const mix = (i: number) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - c.mix) + parseInt(tone.slice(i, i + 2), 16) * c.mix);
   return '#' + [1, 3, 5].map((i) => mix(i).toString(16).padStart(2, '0')).join('');
 }
-const coated = (svg: string, season: Season) => svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (_, c: string) => `fill="${coatColor(c.toLowerCase(), season)}"`);
+/**
+ * Winter's coat, in Christmas colors: its main color (the one it has most of, and its shades) goes red, its lightest
+ * ones snowy white, and the rest pine green. (So it needs the whole picture, not one color at a time.)
+ */
+function festive(svg: string): string {
+  const area = new Map<string, number>();
+  for (const m of svg.matchAll(/fill="(#[0-9a-fA-F]{6})" d="([^"]*)"/g)) {
+    const c = m[1].toLowerCase();
+    area.set(c, (area.get(c) ?? 0) + (m[2].match(/M/g)?.length ?? 0));
+  }
+  const hsl = new Map([...area.keys()].map((c) => [c, toHsl(c)]));
+  // Its main color: the most of it that isn't white (a ghost's, a panda's) or an eye or an outline.
+  const body = [...area].filter(([c]) => hsl.get(c)![2] >= 0.16 && hsl.get(c)![2] < 0.8).sort((x, y) => y[1] - x[1])[0]?.[0];
+  const [bh, bs, bl] = body ? hsl.get(body)! : [0, 0, 0.5];
+  const family = (h: number, s: number, l: number) =>
+    bs < 0.15 ? s < 0.18 && Math.abs(l - bl) < 0.22 : s >= 0.12 && Math.abs(((h - bh + 540) % 360) - 180) < 22 && Math.abs(l - bl) < 0.3;
+  const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+  const to = new Map<string, string>();
+  for (const [c, [h, s, l]] of hsl) {
+    if (l < 0.16) to.set(c, c); // (eyes, noses, outlines)
+    else if (family(h, s, l) && l < bl - 0.1) to.set(c, toHex(138, 0.5, clamp(0.34 + (l - bl) * 0.6, 0.18, 0.36))); // its shading and stripes: pine, like a Christmas sweater
+    else if (family(h, s, l)) to.set(c, toHex(354, 0.68, clamp(0.46 + (l - bl) * 0.9, 0.3, 0.66))); // red
+    else if (l >= 0.7) to.set(c, toHex(40, 0.25, clamp(0.9 + (l - 0.85) * 0.5, 0.86, 0.98))); // snow
+    else to.set(c, toHex(138, 0.5, clamp(l * 0.75, 0.2, 0.42))); // pine
+  }
+  return svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (_, c: string) => `fill="${to.get(c.toLowerCase()) ?? c}"`);
+}
+const coated = (svg: string, season: Season) =>
+  season === 'winter' ? festive(svg) : svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (_, c: string) => `fill="${coatColor(c.toLowerCase(), season)}"`);
 
 const recolor = (svg: string, swap: Record<string, string>) => svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (all, c: string) => (swap[c.toLowerCase()] ? `fill="${swap[c.toLowerCase()]}"` : all));
 
@@ -3375,7 +3406,7 @@ export function petSvg(kind: PetKind, pose: Pose, look?: string, coat?: Season):
   const key = `${kind}:${poseKey(pose)}${swap ? `:${look}` : ''}${coat ? `:${coat}` : ''}`;
   let svg = cache.get(key);
   if (svg) return svg;
-  if (pose.wear) svg = dress(petSvg(kind, { ...pose, wear: undefined }, look, coat), kind, pose);
+  if (pose.wear) svg = dress(petSvg(kind, { ...pose, wear: undefined }, look, coat), kind, pose, coat);
   else if (coat) svg = coated(petSvg(kind, pose, look), coat);
   else svg = swap ? recolor(petSvg(kind, pose), swap) : toSvg(draw(kind, pose));
   cache.set(key, svg);

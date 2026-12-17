@@ -1002,6 +1002,15 @@ console.log('tour: every step has something to point at');
         assert.ok(worn.length > plain.length * 0.9 && (p.id === 'bat' && pose === 'sleep' ? true : worn.includes('overflow') || worn.length > plain.length), `${p.id} ${pose} in ${w}`);
       }
   assert.equal(coatColor('#1f140c', 'winter'), '#1f140c', 'dark eyes stay dark');
+  // Winter's is Christmas colors: red, pine green and snowy white, on everyone.
+  const hue = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return r > g + 40 && r > b + 40 ? 'red' : g > r + 20 && g > b ? 'green' : r > 200 && g > 200 && b > 190 ? 'white' : 'other';
+  };
+  for (const p of PETS) {
+    const fills = [...petSvg(p.id, { pose: 'sit', wear: 'winter' }, undefined, 'winter').matchAll(/fill="(#[0-9a-f]{6})"/g)].map((m) => hue(m[1]));
+    assert.ok(fills.includes('red') && fills.includes('green'), `${p.id}: red and green for winter`);
+  }
   assert.notEqual(coatColor('#c08552', 'winter'), '#c08552');
   console.log('seasons: outfits for everyone, and coats only while the season lasts');
 }
