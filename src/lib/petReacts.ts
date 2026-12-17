@@ -336,7 +336,7 @@ const puff = (words: string): Move => (c) => {
   if (b > 0 && b < 1) {
     if (once(c, 'r', true)) c.say(words, 1600);
     const [x, y] = at(p, p.y > 3 ? 30 : p.kind === 'xiuhcoatl' ? 24 : 28, p.kind === 'xiuhcoatl' ? 11 : 7);
-    if (b < 0.65) c.flame(x, y, p.dir, 0.55, 0);
+    if (b < 0.65) c.flame(x, y, p.dir, p.kind === 'dragon' ? 1 : 0.55, 0);
   }
   return t > 2.8 ? null : rest(c, { mouth: b > 0 && b < 0.7, fire: t > 0.3 && b < 0.7 });
 };
