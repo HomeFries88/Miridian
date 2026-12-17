@@ -203,7 +203,7 @@ function steps(hasSamples: boolean): Step[] {
       target: 'settings-pane',
       scroll: 'pets-who',
       title: 'Special moves',
-      body: `Choose as many of the ${PETS.length} as you like. Each has a special move that you set off by using Miridian: the ✦ line says how, like finishing early or changing the theme.`,
+      body: `Choose as many of the ${PETS.length} as you like, from everyday animals to mythical creatures. Each has a special move that you set off by using Miridian: the ✦ line says how, like finishing early or changing the theme.`,
     },
     {
       part: 'Pets',

@@ -553,6 +553,7 @@ html[data-mode='light'] select {
 .pet-table th { padding: 12px 0 4px; text-align: left; color: var(--sky); }
 .pet-table td { padding: 4px 8px 4px 0; border-top: 1px solid var(--cerulean); vertical-align: top; }
 .pet-table td:first-child { width: 38%; }
+.pet-kinds .choice-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } /* (so both lists line up) */
 .pet-show { margin-top: 2px; color: var(--sky); }
 .choice-pic { width: 100%; height: 54px; margin-bottom: 4px; background: var(--ink); border: 1px solid var(--space-2); padding: 5px; display: flex; }
 .choice-pic i { display: block; }
@@ -1003,6 +1004,7 @@ html[data-scanlines='off'] .app::after { display: none; }
 .pet.glow .pet-sprite { filter: drop-shadow(0 0 3px rgba(127, 214, 255, 0.75)); } /* the kitsune, after dark */
 .pet-sprite svg, .pet-pic svg { display: block; width: 100%; height: 100%; }
 .pet-sprite svg { pointer-events: none; } /* (it's redrawn all the time: the click is on the sprite, not on one drawing of it) */
+.pet.giant .pet-sprite { pointer-events: none; } /* a grown wendigo covers a lot: anything you can click behind it comes first (see `find` in Pets) */
 html.pet-near { cursor: pointer; }
 .pet-bubble {
   position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); padding: 1px 6px;

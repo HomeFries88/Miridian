@@ -24,6 +24,8 @@ export interface Actor {
   seed: number;
   /** Wendigo: how much it has grown (see Pose.tall). */
   tall?: number;
+  /** …and how many times bigger all of it is. */
+  big?: number;
 }
 export interface PropAt {
   rot?: number;
@@ -96,7 +98,10 @@ export const arc = (u: number) => Math.sin(Math.PI * clamp(u, 0, 1));
 /** True once, the first time it's asked after `when`. */
 export const once = (c: Stage, key: string, when: boolean) => when && !c.mem[key] && !!(c.mem[key] = 1);
 /** Where pixel (cx, cy) of its picture is on screen: x, and height. */
-export const at = (p: Actor, cx: number, cy: number): [number, number] => [p.dir === 1 ? p.x + cx * SCALE : p.x + W - cx * SCALE, p.base + p.y + H - cy * SCALE];
+export const at = (p: Actor, cx: number, cy: number): [number, number] => {
+  const k = p.big ?? 1; // (it grows from the middle of its feet)
+  return [p.x + W / 2 + p.dir * (cx * SCALE - W / 2) * k, p.base + p.y + (H - cy * SCALE) * k];
+};
 /** The wendigo's open mouth, standing up, however tall it is just now. */
 export const maw = (p: Actor) => at(p, ...wendigoMaw(p.tall ?? 0));
 /** Turn to face whichever way has more room, if there isn't `need` px ahead. */
@@ -120,11 +125,11 @@ export function go(c: Stage, goal: number, speed: number, extra: Partial<Pose> =
   p.dist += d;
   const gait = GAITS[p.kind];
   if (gait && p.info.move !== 'waddle' && speed > 100) {
-    const u = (p.dist / (gait.stride * longer(p.tall ?? 0))) % 1;
+    const u = (p.dist / (gait.stride * longer(p.tall ?? 0) * (p.big ?? 1))) % 1;
     p.y = runHeight(gait, u);
     return { pose: { pose: 'run', step: runFrame(gait, u), eyes: 'happy', mouth: true, ...extra } };
   }
-  const { step: s, bob } = walkStep(p.kind, p.dist, p.tall);
+  const { step: s, bob } = walkStep(p.kind, p.dist, p.tall, p.big);
   return { pose: { pose: 'walk', step: s, eyes: 'open', ...extra }, bob: bob ? SCALE : 0, rot: p.info.move === 'waddle' ? (s === 1 ? 7 : s === 3 ? -7 : 0) : 0 };
 }
 export const wag = (c: Stage, ms = 130) => [0, 1, 2, 1][Math.floor(c.now / ms) % 4];
@@ -900,9 +905,9 @@ export const HABITS: Partial<Record<PetKind, (c: Stage) => Frame | null>> = {
     if (t < UP) return { pose: { pose: 'sit', tail: 0, eyes: 'open', ear: t % 0.5 < 0.25 }, rot: -3 * Math.abs(Math.sin(t * 6)), origin: '50% 92%' };
     if (once(c, 'hoo', t > UP + 0.4)) c.say('HOOOOO…', 1500);
     const was = p.x;
-    p.x = clamp(p.x + p.dir * 34 * longer(p.tall ?? 0) * ease((t - UP) / 0.5) * (1 - ease((t - END + 0.6) / 0.5)) * c.dt, c.lo, c.hi);
+    p.x = clamp(p.x + p.dir * 34 * longer(p.tall ?? 0) * (p.big ?? 1) * ease((t - UP) / 0.5) * (1 - ease((t - END + 0.6) / 0.5)) * c.dt, c.lo, c.hi);
     p.dist += Math.abs(p.x - was);
-    return t > END ? null : looming(c, { step: walkStep(p.kind, p.dist, p.tall).step, fire: t > UP + 0.3 && t < UP + 1.9 });
+    return t > END ? null : looming(c, { step: walkStep(p.kind, p.dist, p.tall, p.big).step, fire: t > UP + 0.3 && t < UP + 1.9 });
   },
 };
 

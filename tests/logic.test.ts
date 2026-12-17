@@ -6,10 +6,10 @@ import { generatePlan, rebuildPlan, segDone, splitEven } from '../src/lib/schedu
 import { addDays, daysBetween } from '../src/lib/dates';
 import { DEFAULT_SETTINGS, type Assignment, type AssignmentType, type PersistedState } from '../src/types';
 import { THEMES, THEME_GROUPS } from '../src/lib/themes';
-import { blockStars, exportStars, finishStars, mealsOn, partStars, pebbles, sizeFor, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
+import { BIGGEST, blockStars, exportStars, finishStars, mealsOn, partStars, pebbles, sizeFor, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
 import { applyStep, makeStep } from '../src/lib/history';
 import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
-import { PETS, SETTLES, petSvg, poseHeight, type PetKind, type Pose } from '../src/lib/petArt';
+import { PETS, SETTLES, petSvg, poseHeight, type PetKind, type Pose, buildOf, highAt, walkStep } from '../src/lib/petArt';
 import { BACKS } from '../src/lib/petBacks';
 import { CLIMBERS, jump } from '../src/lib/petJumps';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
@@ -543,7 +543,7 @@ console.log('scheduler: example plan and overload (230) match');
     assert.equal(mealsOn(meals, list, addDays(today, 1)), 0);
     assert.equal(mealsOn(undefined, list, today), 0);
     assert.equal(sizeFor(0), 0);
-    for (let n = 1; n < 30; n++) assert.ok(sizeFor(n) > sizeFor(n - 1) && sizeFor(n) < 1.2);
+    for (let n = 1; n < 30; n++) assert.ok(sizeFor(n) > sizeFor(n - 1) && sizeFor(n) < BIGGEST);
   }
   // The otter: one task of a shared block, but not a block with only one, and not for un-checking.
   {
@@ -630,7 +630,7 @@ console.log('scheduler: example plan and overload (230) match');
     for (const h of [30, 90, 111, 200, 480, 600])
       for (const way of ['up', 'down', 'fall'] as const) {
         const name = `${id} ${way} ${h} ${tall}`;
-        const trip = { x0: 100, y0: way === 'up' ? 0 : h, x1: 120, y1: way === 'up' ? h : 0, fall: way === 'fall', tall, mem: {} };
+        const trip = { x0: 100, y0: way === 'up' ? 0 : h, x1: 120, y1: way === 'up' ? h : 0, fall: way === 'fall', tall, big: 1 + tall * 1.24, mem: {} };
         let [x, y, t] = [trip.x0, trip.y0, 0];
         for (; t < 12; t += 1 / 60) {
           const f = jump(id, t, trip, fx);
@@ -725,3 +725,31 @@ console.log('themes: dark and light are grouped, ordered and readable');
   }
 }
 console.log('tour: every step has something to point at');
+
+// The wendigo's walk: an even stream of small steps, whatever its size.
+{
+  for (const size of [0, 1.5, BIGGEST]) {
+    const { tall, big } = buildOf(size);
+    let last = walkStep('wendigo', 0, tall, big).step;
+    let held = 0;
+    for (let d = 0; d < 600; d += 0.25) {
+      const { step } = walkStep('wendigo', d, tall, big);
+      held = step === last ? held + 0.25 : 0;
+      assert.ok(held <= 2.75, `size ${size}: stuck on one drawing for ${held}px`);
+      assert.ok((step - last + 8) % 8 < 0.51, `size ${size}: skipped from ${last} to ${step}`);
+      last = step;
+    }
+  }
+  assert.ok(highAt(BIGGEST) > 4 * highAt(0), 'it gets a lot bigger');
+  for (let n = 0; n < 30; n++) assert.ok(highAt(sizeFor(n + 1)) > highAt(sizeFor(n)));
+  console.log('wendigo: walks evenly at every size');
+}
+
+// Every pet is listed once, as an animal or a creature of myth, and says something of its own.
+{
+  const myths = PETS.filter((p) => p.myth).map((p) => p.id).sort().join(' ');
+  assert.equal(myths, 'baku bakunawa cerberus dragon ghost kitsune mimic phoenix raiju unicorn wendigo xiuhcoatl');
+  assert.equal(new Set(PETS.map((p) => p.hint)).size, PETS.length);
+  assert.equal(new Set(PETS.map((p) => p.show)).size, PETS.length);
+  console.log('pets: animals and mythical creatures are listed apart');
+}

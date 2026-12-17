@@ -10,7 +10,7 @@ import { NEAR, NIBBLE, REACTS, type Power, type ReactStage, type Reaction } from
 import { DOT_ACTS, catchDots, dropDots, keepDots, readyDots, type DotRef, type DotStage } from '../lib/petDots';
 import { breatheFire, douse, ember, smoke, tickFire, type Nozzle } from '../lib/petFire';
 import { jump, type Trip } from '../lib/petJumps';
-import { ART_H, ART_W, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, SETTLES, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseHeight, poseKey, longer, runFrame, runHeight, walkStep, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { ART_H, ART_W, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, buildOf, highAt, POOF_COUNT, RUN_FRAMES, SETTLES, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseHeight, poseKey, longer, runFrame, runHeight, walkStep, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
 /*
@@ -163,6 +163,8 @@ interface Pet {
   fresh: boolean; // phoenix: reborn for something overdue you finished
   /** Wendigo: how much it has grown (see Pose.tall), what from and to, and since when (null: it's only just come out). */
   tall: number;
+  big: number; // …(see buildOf)
+  size: number;
   grow: { from: number; to: number; at: number } | null;
   stance: { pose: Pose['pose']; high: number; k: number }; // …and the last way it stood, so it gets up and sits down smoothly
   hover: number; // disguised as a flier: how far off the ground it flutters
@@ -561,7 +563,7 @@ function ledgeOf(el: Element, ceiling: number): Ledge | null {
 function perchSpot(host: Pet): { x: number; y: number } {
   const pose = host.pose === 'jump' || host.pose === 'run' || host.pose === 'glide' || host.pose === 'climb' ? 'walk' : host.pose;
   const t = headTop(host.as ?? host.kind, pose, SCALE, Math.round(host.tall * 36) / 36);
-  const size = (host.as ?? host.kind) === 'cerberus' ? (host.split && performance.now() >= host.split.at ? WOLF : FUSED) : 1;
+  const size = (host.as ?? host.kind) === 'cerberus' ? (host.split && performance.now() >= host.split.at ? WOLF : FUSED) : host.big;
   const hx = W / 2 + ((host.dir === 1 ? t.x : W - t.x) - W / 2) * size;
   return { x: host.x + hx - BIRD_FEET, y: host.base + host.y + t.y * size };
 }
@@ -682,6 +684,8 @@ export function Pets({ page }: { page: string }) {
         broodUntil: 0,
         fresh: false,
         tall: 0,
+        big: 1,
+        size: 0,
         grow: null,
         stance: { pose: 'sit', high: 0, k: 1 },
         hover: 0,
@@ -847,8 +851,8 @@ export function Pets({ page }: { page: string }) {
       let least = Infinity;
       for (const p of pets.current) {
         if (p.hidden) continue;
-        const size = (p.as ?? p.kind) === 'cerberus' ? FUSED : 1;
-        const tall = H * ((p.as ?? p.kind) === 'wendigo' ? (p.down < 0.5 ? UPRIGHT : BOWED) : size) + p.tall * GROWTH;
+        const size = (p.as ?? p.kind) === 'cerberus' ? FUSED : p.big;
+        const tall = (p.as ?? p.kind) === 'wendigo' ? (H * (p.down < 0.5 ? UPRIGHT : BOWED) + p.tall * GROWTH) * size : H * size;
         const dx = e.clientX - (p.x + W / 2);
         const dy = up - (p.base + p.y + p.hover + tall / 2);
         if (Math.abs(dx) > (W * size) / 2 + reach || Math.abs(dy) > tall / 2 + reach) continue;
@@ -1055,7 +1059,7 @@ export function Pets({ page }: { page: string }) {
         if (to && !p.info.climbs) return start(p, 'idle', 3000); // (however it got the idea: it can't climb)
         const y0 = p.base + p.y;
         start(p, 'leap', 1e9);
-        p.leap = { x0: p.x, y0, x1, y1, to, fall, tall: p.tall, mem: {} };
+        p.leap = { x0: p.x, y0, x1, y1, to, fall, tall: p.tall, big: p.big, mem: {} };
         p.base = 0;
         p.y = y0;
         p.ledge = null;
@@ -1072,7 +1076,7 @@ export function Pets({ page }: { page: string }) {
       const descend = (p: Pet) => leapTo(p, clampX(p.x + p.dir * rand(14, 34)), 0, null);
       /** Head for a window it can reach and jump up onto it. */
       const tryClimb = (p: Pet) => {
-        const reach = ledges.filter((l) => l.y < window.innerHeight * 0.62 && (!p.tall || window.innerHeight - l.y > H * 2.3 + p.tall * GROWTH)); // (and has the headroom for)
+        const reach = ledges.filter((l) => l.y < window.innerHeight * 0.62 && (!p.tall || window.innerHeight - l.y > highAt(p.size) + 8)); // (and has the headroom for)
         if (!p.info.climbs || !reach.length) return false;
         const l = pick(reach);
         const goal = clampX(rand(l.left, l.right));
@@ -1604,7 +1608,7 @@ export function Pets({ page }: { page: string }) {
         const flutter = !!p.as && lookInfo.move === 'fly'; // disguised as a flier: flutters low over the ground
         const gait = flutter ? 'walk' : lookInfo.move;
         const gaits = !fly && !flutter && !still ? GAITS[look] : undefined;
-        const runs = gaits && p.tall ? { ...gaits, stride: gaits.stride * longer(p.tall) } : gaits;
+        const runs = gaits && p.tall ? { ...gaits, stride: gaits.stride * longer(p.tall) * p.big } : gaits;
 
         // ── What to do next ──
         if (!p.napOnBreak && now >= p.until) {
@@ -1788,7 +1792,12 @@ export function Pets({ page }: { page: string }) {
             }
           } else p.dir = dx > 0 ? 1 : -1;
         }
-        if (p.mode === 'flee' && p.target) p.dir = p.x < p.target.x ? -1 : 1;
+        // Tag: one sets off away from the other (and doubles back at the edge, rather than running on the spot); the other gives it a head start.
+        if (p.mode === 'flee' && p.target && !p.hop) (p.hop = 1), (p.dir = p.x < p.target.x ? -1 : 1);
+        if (p.mode === 'chase' && p.target && !p.hop) {
+          if (p.t < 0.6 && Math.abs(p.target.x - p.x) < W * 0.6) moving = false;
+          else p.hop = 1;
+        }
         // Tag! (Caught.)
         if (p.mode === 'chase' && p.target && p.t > 0.6 && Math.abs(p.target.x - p.x) < W * 0.35) {
           const q = p.target;
@@ -1802,7 +1811,7 @@ export function Pets({ page }: { page: string }) {
         const run = runs && moving && RUNNING.includes(p.mode) ? runs : undefined;
         let hopH = 0;
         if (moving && !still) {
-          let v = info.speed * mult;
+          let v = info.speed * mult * (1 + 0.25 * p.size); // (longer legs get there sooner)
           if (gait === 'hop' && !run) {
             // Hops: in the air 60% of the time, a little pause on the ground between.
             p.phase += dt * (mult > 1.5 ? 2.3 : 1.5);
@@ -2027,7 +2036,9 @@ export function Pets({ page }: { page: string }) {
           const u = p.t * rate;
           const hop = Math.floor(u);
           const h = Math.abs(Math.sin(Math.PI * u));
+          const left = (p.until - now) / 1000;
           if (p.mode === 'greet' && hop >= 1) p.y = 0; // greet: one little hop
+          else if (hop > 0 && (hop + 1) / rate - p.t > left + 0.03) p.y = 0; // (no time for another: it'd be cut off in mid-air)
           else {
             p.y = h * height;
             if (hop !== p.hop) {
@@ -2043,7 +2054,7 @@ export function Pets({ page }: { page: string }) {
         // A hop that was cut short (time's up, or something else came along): it falls the rest of the way, and its knees bend as it lands.
         if (fly || shot || still || was === 'leap' || p.mode === 'leap') p.falling = false;
         else {
-          if (!p.falling && y0 - p.y > Math.max(330 * dt, 1.5)) {
+          if (!p.falling && (y0 - p.y > Math.max(330 * dt, 1.5) || (p.rise > 30 && p.y < 0.1 && y0 > 1.5))) {
             p.falling = true;
             p.vy = Math.min(Math.max(p.rise, -160), 60);
           }
@@ -2238,7 +2249,7 @@ export function Pets({ page }: { page: string }) {
           pose = { pose: p.y > 2 ? 'jump' : 'sit', tail, eyes, mouth: happyFace, fire };
         else if (look === 'penguin' && RUNNING.includes(p.mode)) pose = { pose: 'slide', step: still ? undefined : Math.floor(p.dist / 11) % 4, eyes, mouth: true };
         else if (moving) {
-          const { step: s, bob: bounce } = walkStep(look, p.dist, p.tall);
+          const { step: s, bob: bounce } = walkStep(look, p.dist, p.tall, p.big);
           if (!still && bounce) bob = SCALE; // a little bounce in every step
           if (gait === 'waddle' && !still) rot = s === 1 ? 7 : s === 3 ? -7 : 0; // side to side
           pose = { pose: 'walk', step: s, tail, eyes, mouth: RUNNING.includes(p.mode), fire };
@@ -2255,11 +2266,15 @@ export function Pets({ page }: { page: string }) {
         }
         // The wendigo: as tall as what it's eaten, growing and shrinking whatever else it's up to.
         if (p.kind === 'wendigo' && shown.current.meals >= 0) {
-          const to = sizeFor(shown.current.meals);
+          let to = sizeFor(shown.current.meals);
+          while (to > 0.1 && highAt(to) > window.innerHeight * 0.62) to -= 0.1; // (a small window only has room for so much)
           if (!p.grow || still) p.grow = { from: to, to, at: now };
-          else if (p.grow.to !== to) p.grow = { from: p.tall, to, at: now };
+          else if (p.grow.to !== to) p.grow = { from: p.size, to, at: now };
           const { from, at } = p.grow;
-          p.tall = from + (to - from) * spurts((now - at) / 1000 / (to < from ? SHRINKS : GROWS));
+          p.size = from + (to - from) * spurts((now - at) / 1000 / (to < from ? SHRINKS : GROWS));
+          ({ tall: p.tall, big: p.big } = buildOf(p.size));
+          sx *= p.big;
+          sy *= p.big;
           pose = { ...pose, tall: Math.round(p.tall * 36) / 36 };
         }
         // Lying down, and getting up, from one picture to the next (some lie down first, and then curl up). Each time it
@@ -2295,7 +2310,7 @@ export function Pets({ page }: { page: string }) {
             p.sprite.innerHTML = petSvg(look, pose);
             p.frame = key;
           }
-          p.sprite.style.transformOrigin = shot?.origin ? shot.origin : p.mode === 'roll' ? '50% 69%' : fly && !perched && p.y - floor > 3 ? '50% 50%' : '50% 100%';
+          p.sprite.style.transformOrigin = shot?.origin && p.big === 1 ? shot.origin : p.mode === 'roll' ? '50% 69%' : fly && !perched && p.y - floor > 3 ? '50% 50%' : '50% 100%';
           p.sprite.style.transform = `scale(${(p.dir * sx).toFixed(3)}, ${sy.toFixed(3)})${rot ? ` rotate(${rot.toFixed(1)}deg)` : ''}`;
         }
         if (p.el) {
@@ -2303,7 +2318,11 @@ export function Pets({ page }: { page: string }) {
           p.el.classList.toggle('cinder', look === 'cerberus');
           p.el.classList.toggle('big', look === 'cerberus' && !three);
           p.el.classList.toggle('antlers', look === 'wendigo');
-          if (look === 'wendigo') p.el.style.setProperty('--grown', `${Math.round(p.tall * (pose.pose === 'sit' ? 50 : pose.pose === 'sleep' ? 24 : GROWTH))}px`);
+          if (look === 'wendigo') {
+            const [high, more] = pose.pose === 'sit' ? [92, 50] : pose.pose === 'sleep' ? [76, 24] : [106, GROWTH];
+            p.el.style.setProperty('--grown', `${Math.round((high + more * p.tall) * p.big - high)}px`);
+          }
+          p.el.classList.toggle('giant', p.big > 1.05);
           p.el.classList.toggle('bowed', look === 'wendigo' && pose.pose === 'sleep');
           p.el.classList.toggle('upright', look === 'wendigo' && ['walk', 'jump', 'run'].includes(pose.pose));
           p.el.classList.toggle('static', look === 'raiju' && !!pose.fire);

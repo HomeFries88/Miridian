@@ -72,7 +72,7 @@ export interface Pose {
   /** Axolotl: how much of its tail has grown back (0–1; left out: all of it).
    *  Bakunawa: where the moon it swallowed is (1 in its neck – 0 in its belly; left out: it hasn't). */
   grow?: number;
-  /** Wendigo: how much it has grown with what it's eaten today (0: not at all; 1: to about twice its height, sitting). It shoots up far more than it fills out, so it's as gaunt as ever. */
+  /** Wendigo: how much it has grown with what it's eaten today (0: not at all; 1: to about twice its height, sitting; see buildOf). It shoots up far more than it fills out, so it's as gaunt as ever. */
   tall?: number;
 }
 
@@ -2444,12 +2444,23 @@ const bend = (a: [number, number], b: [number, number], c: [number, number], u: 
 ];
 /** These take a step in eight drawings instead of four, so they flow: how many screen px each one covers. */
 const FLOWS: Partial<Record<PetKind, number>> = { bakunawa: 4, xiuhcoatl: 3.6, wendigo: 5.4 };
+/**
+ * The wendigo's build, at `size` (0: as it starts the day; up to 4). It shoots up (`tall`, see Pose), but on its own
+ * that would leave a tiny head on a beanpole, so all of it gets bigger as well (`big`: how many times).
+ */
+export const buildOf = (size: number) => ({ tall: 0.3 * size, big: 1 + 0.37 * size });
+/** How high it is then, on its feet, from its hooves to the tips of its antlers (screen px). */
+export const highAt = (size: number) => (106 + 76 * buildOf(size).tall) * buildOf(size).big;
 /** How much longer the wendigo's legs and strides are, having grown this much (see Pose.tall). */
 export const longer = (tall: number) => 1 + 0.9 * tall;
 /** Which step of its walk it's on after `dist` px, and how much it bobs (those that flow don't). */
-export function walkStep(kind: PetKind, dist: number, tall = 0): { step: number; bob: boolean } {
-  const px = FLOWS[kind] && FLOWS[kind] * longer(tall); // (the longer its legs, the further each step goes)
-  if (px) return { step: Math.floor(dist / px) % 8, bob: false };
+export function walkStep(kind: PetKind, dist: number, tall = 0, big = 1): { step: number; bob: boolean } {
+  const px = FLOWS[kind] && FLOWS[kind] * longer(tall) * big; // (the longer its legs, the further each step goes)
+  if (px) {
+    // Those on legs are drawn often enough that no picture moves it more than a couple of px, however long its strides.
+    const fine = kind === 'wendigo' ? Math.max(Math.ceil(px / 2.4), 2) : 1;
+    return { step: (Math.floor((dist / px) * fine) % (8 * fine)) / fine, bob: false };
+  }
   const step = Math.floor(dist / 6) % 4;
   return { step, bob: step % 2 === 1 };
 }
@@ -2931,25 +2942,40 @@ function wendigo(s: Pose): Pix {
   const leap = s.pose === 'jump';
   const fast = s.pose === 'run';
   const ph = (st / (fast ? RUN_FRAMES : 8)) * Math.PI * 2;
-  const open = Math.abs(Math.cos(ph));
+  /** A leg, walking: planted, its foot goes back exactly as fast as the body goes forward, and then swings through: how far forward (-1 to 1), and how high. */
+  const stride = (a: number): [number, number] => {
+    const u = (((ph + a) / (Math.PI * 2)) % 1 + 1) % 1;
+    return u < 0.5 ? [1 - 4 * u, 0] : [-Math.cos((2 * u - 1) * Math.PI), Math.sin((2 * u - 1) * Math.PI)];
+  };
+  const open = fast ? Math.abs(Math.cos(ph)) : Math.abs(stride(0)[0]);
   const dip = leap ? 0 : (fast ? (1 - open) * 1.8 : open * 1.2) * R; // walking, lower as its stride opens; running, as its weight comes down on a leg
   const at = wendigoStands(T);
   const hip: [number, number] = [at.hip[0], at.hip[1] + dip];
   const sh: [number, number] = fast ? [hip[0] + 8 + 6 * T, hip[1] - 8 - 9 * T] : [at.sh[0], at.sh[1] + dip];
-  const foot = (a: number): [number, number] => (leap ? (a ? [6, 19] : [12, 22]) : fast ? [10 + Math.cos(ph + a) * 9 * R, GROUND - (Math.max(-Math.sin(ph + a), 0) * 7 + Math.max(-Math.cos(ph + a), 0) * 2) * R] : [9.8 + Math.cos(ph + a) * 5.4 * R, GROUND - Math.max(-Math.sin(ph + a), 0) * 3 * R]);
+  const foot = (a: number): [number, number] => (leap ? (a ? [6, 19] : [12, 22]) : fast ? [10 + Math.cos(ph + a) * 9 * R, GROUND - (Math.max(-Math.sin(ph + a), 0) * 7 + Math.max(-Math.cos(ph + a), 0) * 2) * R] : [9.8 + stride(a)[0] * 5.4 * R, GROUND - stride(a)[1] * 3.2 * R]);
   const wrist = (a: number): [number, number] => {
     const c = Math.cos(ph + a);
     if (leap) return [sh[0] + (a ? 11 : 9) * R, sh[1] + (a ? 2 : 6)]; // (reaching out)
-    if (fast) return [sh[0] + 2 - c * 8.4 * R, sh[1] + 1 + (12 - Math.max(-c, 0) * 6 - Math.max(c, 0) * 1.6) * R];
-    return [sh[0] + 4 - c * 5 * R, sh[1] + 1 + (15.4 - Math.abs(c) * 1.2) * R];
+    return [sh[0] + 2 - c * 8.4 * R, sh[1] + 1 + (12 - Math.max(-c, 0) * 6 - Math.max(c, 0) * 1.6) * R];
   };
-  arm([sh[0] + 1.6, sh[1] + 2.6], wrist(Math.PI), v, 2 * R);
+  /** An arm hanging from shoulder (x, y). Walking, it swings like a pendulum, well out in front and right back behind, with a loose elbow that folds as it comes forward. */
+  const swing = (x: number, y: number, a: number, c: string, bend: number) => {
+    if (leap || fast) return arm([x, y], wrist(a), c, bend);
+    const back = Math.cos(ph + a);
+    const upper = -0.02 - back * 0.56;
+    const fore = upper + 0.22 - back * 0.18;
+    const elbow: [number, number] = [x + Math.sin(upper) * 7.4 * R, y + Math.cos(upper) * 7.4 * R];
+    const hx = elbow[0] + Math.sin(fore) * 7.2 * R, hy = elbow[1] + Math.cos(fore) * 7.2 * R;
+    rod([[x, y], elbow, [hx, hy]], c);
+    hand(Math.round(hx), Math.round(hy) + 1);
+  };
+  swing(sh[0] + 1.6, sh[1] + 2.6, Math.PI, v, 2 * R);
   leg(hip, foot(Math.PI), v);
   mane([[sh[0] - 4, sh[1] + 8 + 5 * T, -2.95, 3], [sh[0] - 3.6, sh[1] + 4.8 + 2 * T, -2.8, 4]]);
   trunk(hip, [hip[0] - 1 - 2 * T, mixTo(hip[1], sh[1], 0.7)], sh);
   leg([hip[0] - 0.6, hip[1]], foot(0), hi);
   bust(sh, at.neck - (fast ? 1.6 : 0), fast ? 5 : 2.6);
-  arm([sh[0], sh[1] + 2.8], wrist(0), rib, -0.6 * R);
+  swing(sh[0], sh[1] + 2.8, 0, rib, -0.6 * R);
   return done();
 }
 
@@ -2966,6 +2992,8 @@ const draw = (kind: PetKind, s: Pose): Pix => {
 export interface PetInfo {
   id: PetKind;
   name: string;
+  /** A creature of myth or legend, not an everyday animal: listed separately. */
+  myth?: boolean;
   /** What it says when you click it. */
   sound: string;
   hint: string;
@@ -2984,34 +3012,34 @@ export interface PetInfo {
 }
 
 export const PETS: PetInfo[] = [
-  { id: 'cat', name: 'Cat', sound: 'meow', hint: 'Strolls, sits, curls up to nap', show: 'Move a due date and it slowly pushes the old one off a ledge', speed: 28, move: 'walk', awake: 'any', climbs: true },
-  { id: 'dog', name: 'Dog', sound: 'woof!', hint: 'Trots and wags its tail', show: 'Finish a daily assignment or a to-do and it fetches a ball', speed: 40, move: 'walk', awake: 'day' },
-  { id: 'fox', name: 'Fox', sound: 'yip!', hint: 'Quick, with a big bushy tail', show: 'Add an assignment and it dives in headfirst after it', speed: 46, move: 'walk', awake: 'any', climbs: true },
-  { id: 'redpanda', name: 'Red Panda', sound: 'squeak!', hint: 'Ambles about with its ringed tail', show: 'Finish a project and it stands up tall, arms in the air', speed: 30, move: 'walk', awake: 'any', climbs: true },
-  { id: 'raccoon', name: 'Raccoon', sound: 'chrrr!', hint: 'Night explorer, always finds a snack', show: 'Import from email or a calendar and it rummages through the box', speed: 34, move: 'walk', awake: 'night', climbs: true },
-  { id: 'panda', name: 'Panda', sound: '*munch*', hint: 'Munches bamboo, then a slow roll', show: 'While a study block runs, its bamboo shrinks with your time left', speed: 18, move: 'walk', awake: 'any' },
-  { id: 'capybara', name: 'Capybara', sound: '…chill', hint: 'Very calm. Everyone likes to sit by it', show: 'When a break starts, it opens a hot spring for everyone', speed: 18, move: 'walk', awake: 'any' },
-  { id: 'bunny', name: 'Bunny', sound: '*thump*', hint: 'Hops in little bursts', show: 'Finish something in Quick Wins for a happy twisting leap', speed: 44, move: 'hop', awake: 'day' },
-  { id: 'frog', name: 'Frog', sound: 'ribbit', hint: 'Big leaps; snaps at flies', show: 'Delete something and it snaps it up with its tongue', speed: 54, move: 'hop', awake: 'any', climbs: true },
-  { id: 'duck', name: 'Duck', sound: 'quack!', hint: 'Two ducklings follow it everywhere', show: 'Add a repeating assignment and more ducklings join the line', speed: 22, move: 'waddle', awake: 'day' },
-  { id: 'penguin', name: 'Penguin', sound: 'squawk!', hint: 'Waddles, belly-slides when excited', show: 'Each study block you finish adds a pebble to today’s nest', speed: 22, move: 'waddle', awake: 'day' },
-  { id: 'axolotl', name: 'Axolotl', sound: 'blub!', hint: 'Wiggles, smiles, blows bubbles', show: 'Regenerate your plan and it regrows its tail', speed: 16, move: 'walk', awake: 'any' },
-  { id: 'otter', name: 'Otter', sound: 'eek eek!', hint: 'Floats on its back, juggling its favourite pebble', show: 'Check off one task in a shared block and it cracks open a clam', speed: 36, move: 'walk', awake: 'day' },
-  { id: 'bird', name: 'Little Bird', sound: 'tweet!', hint: 'Flutters about, perches on friends', show: 'Open Miridian for the first time each day and it sings what’s due', speed: 50, move: 'fly', awake: 'day', lands: true },
-  { id: 'owl', name: 'Owl', sound: 'hoo hoo', hint: 'Sleeps by day, flies at night', show: 'Pop out the timer and it reads beside you until you’re done', speed: 34, move: 'fly', awake: 'night', lands: true },
-  { id: 'bat', name: 'Bat', sound: 'eep eep!', hint: 'Hangs from its own twig by day, out at night', show: 'Search your list and it finds the matches by sound', speed: 48, move: 'fly', awake: 'night', lands: true },
-  { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'Swoops down breathing fire; whips up wind', show: 'Finish something in Do Now and it burns it up', speed: 36, move: 'fly', awake: 'any', lands: true },
-  { id: 'phoenix', name: 'Phoenix', sound: 'kreee!', hint: 'Trails embers; reborn from ash', show: 'Finish something overdue and it’s reborn: a fresh start', speed: 40, move: 'fly', awake: 'any', lands: true },
-  { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'Fox fire and disguises. Glows at night', show: 'Finished work earns it more tails, all the way up to nine', speed: 40, move: 'walk', awake: 'night', climbs: true },
-  { id: 'unicorn', name: 'Unicorn', sound: 'neigh~', hint: 'Leaves sparkles; its horn glows', show: 'Finish everything planned for today and it trails a rainbow', speed: 42, move: 'walk', awake: 'day' },
-  { id: 'ghost', name: 'Ghost', sound: 'boo!', hint: 'Fades in and out, spooks friends', show: 'Undo a delete or a check-off and it brings it back from the dead', speed: 24, move: 'fly', awake: 'night' },
-  { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'A fiery sword; splits into three wolves', show: 'Finish an exam and it splits into three to howl', speed: 38, move: 'walk', awake: 'any' },
-  { id: 'baku', name: 'Baku', sound: 'pfff~', hint: 'The dream eater: nibbles the z’s off sleeping friends', show: 'Finish your last overdue assignment and it swallows the nightmare whole', speed: 24, move: 'walk', awake: 'night' },
-  { id: 'mimic', name: 'Mimic', sound: '*creak*', hint: 'Just a treasure chest. Go on, look inside', show: 'Export or print and it spits out the pages', speed: 38, move: 'hop', awake: 'any' },
-  { id: 'bakunawa', name: 'Bakunawa', sound: 'ssshhh~', hint: 'Philippine sea serpent. Swims through the air and swallows the moon', show: 'Change the theme and it swallows the old moon, then gives you a new one', speed: 36, move: 'fly', awake: 'night', lands: true },
-  { id: 'raiju', name: 'Raiju', sound: 'krrr-KOW!', hint: 'Japanese thunder beast. Crackles, and calls the lightning down', show: 'Finish something two or more days early and it strikes like lightning', speed: 48, move: 'walk', awake: 'any', climbs: true },
-  { id: 'xiuhcoatl', name: 'Xiuhcoatl', sound: 'tssss!', hint: 'Aztec fire serpent. Its tail is always lit; coils up as warm as the sun', show: 'The first assignment you finish each day lights a new sun', speed: 30, move: 'walk', awake: 'day', climbs: true },
-  { id: 'wendigo', name: 'Wendigo', sound: 'hooo…', hint: 'Algonquian winter spirit with a deer’s skull and a heart of ice. The more it eats, the taller and hungrier it gets', show: 'Finish an assignment and it eats the node off your Matrix, growing with every one until midnight', speed: 28, move: 'walk', awake: 'night', climbs: true },
+  { id: 'cat', name: 'Cat', sound: 'meow', hint: 'Does as it pleases. Climbs your windows, finds the best spot, and curls up in it', show: 'Move a due date and it looks you in the eye, then nudges the old date off a ledge', speed: 28, move: 'walk', awake: 'any', climbs: true },
+  { id: 'dog', name: 'Dog', sound: 'woof!', hint: 'Your biggest fan. Trots everywhere with its tail going, and is always glad to see you', show: 'Finish a daily assignment or a to-do and it races off to fetch a ball', speed: 40, move: 'walk', awake: 'day' },
+  { id: 'fox', name: 'Fox', sound: 'yip!', hint: 'Quick and clever, with a tail nearly as big as it is. A nimble climber', show: 'Add an assignment and it pounces on it, headfirst, like a fox into snow', speed: 46, move: 'walk', awake: 'any', climbs: true },
+  { id: 'redpanda', name: 'Red Panda', sound: 'squeak!', hint: 'A gentle climber with a ringed tail. Tries to look fierce; only ever looks huggable', show: 'Finish a project and it stands up tall with both arms in the air', speed: 30, move: 'walk', awake: 'any', climbs: true },
+  { id: 'raccoon', name: 'Raccoon', sound: 'chrrr!', hint: 'A masked night owl with busy little paws. There’s always a snack somewhere', show: 'Import from email or a calendar and it rummages through the box to see what you got', speed: 34, move: 'walk', awake: 'night', climbs: true },
+  { id: 'panda', name: 'Panda', sound: '*munch*', hint: 'In no hurry at all. Munches bamboo, then rolls over for the fun of it', show: 'Start a study block and it starts a bamboo stalk: what’s left of it is the time you have left', speed: 18, move: 'walk', awake: 'any' },
+  { id: 'capybara', name: 'Capybara', sound: '…chill', hint: 'The calmest one here. Nothing bothers it, and everybody wants to sit next to it', show: 'When a break starts, it opens a hot spring and the others climb in', speed: 18, move: 'walk', awake: 'any' },
+  { id: 'bunny', name: 'Bunny', sound: '*thump*', hint: 'Never walks when it can hop. Early to rise, and quick to bolt if something startles it', show: 'Finish something in Quick Wins and it does a binky: a twisting leap for joy', speed: 44, move: 'hop', awake: 'day' },
+  { id: 'frog', name: 'Frog', sound: 'ribbit', hint: 'Sits very still, then goes a very long way at once. Sticky toes can climb anything', show: 'Delete an assignment and its tongue snaps it right up', speed: 54, move: 'hop', awake: 'any', climbs: true },
+  { id: 'duck', name: 'Duck', sound: 'quack!', hint: 'A proud parent, with two ducklings paddling along behind in a perfect line', show: 'Add a repeating assignment and more ducklings join the line', speed: 22, move: 'waddle', awake: 'day' },
+  { id: 'penguin', name: 'Penguin', sound: 'squawk!', hint: 'Waddles when it’s calm, and toboggans on its belly when it’s not', show: 'Each study block you finish adds a pebble to today’s nest', speed: 22, move: 'waddle', awake: 'day' },
+  { id: 'axolotl', name: 'Axolotl', sound: 'blub!', hint: 'Frilly, wiggly and always smiling. Takes life slowly and blows bubbles at it', show: 'Regenerate your plan and it regrows its tail, good as new', speed: 16, move: 'walk', awake: 'any' },
+  { id: 'otter', name: 'Otter', sound: 'eek eek!', hint: 'Playful all day long. Lies back as if it’s floating and juggles its favorite pebble', show: 'Check off one task in a shared block and it cracks open a clam', speed: 36, move: 'walk', awake: 'day' },
+  { id: 'bird', name: 'Little Bird', sound: 'tweet!', hint: 'Flits about by day and likes to ride on its friends’ heads', show: 'Open Miridian for the first time each day and it sings you what’s due', speed: 50, move: 'fly', awake: 'day', lands: true },
+  { id: 'owl', name: 'Owl', sound: 'hoo hoo', hint: 'Wise, quiet, and asleep until dark. Then it glides about on silent wings', show: 'Pop out the timer and it gets out a book and reads beside you until you’re done', speed: 34, move: 'fly', awake: 'night', lands: true },
+  { id: 'bat', name: 'Bat', sound: 'eep eep!', hint: 'Spends the day upside down on a twig it brought itself. Out and about after dark', show: 'Search your list and it finds the matches by echo', speed: 48, move: 'fly', awake: 'night', lands: true },
+  { id: 'dragon', name: 'Dragon', sound: 'rawr~', hint: 'An old fire-breather with a glowing chest. Swoops low over the ground, and its wings whip up the wind', show: 'Finish something in Do Now and it burns it to nothing', myth: true, speed: 36, move: 'fly', awake: 'any', lands: true },
+  { id: 'phoenix', name: 'Phoenix', sound: 'kreee!', hint: 'A bird of living flame. Trails embers wherever it flies, and never stays gone for long', show: 'Finish something overdue and it bursts into flames, then rises from the ashes: a fresh start', myth: true, speed: 40, move: 'fly', awake: 'any', lands: true },
+  { id: 'kitsune', name: 'Kitsune', sound: 'kon kon!', hint: 'Japan’s fox spirit. Conjures blue fox fire, borrows its friends’ shapes, and glows after dark', show: 'Finished work earns it more tails, all the way up to nine', myth: true, speed: 40, move: 'walk', awake: 'night', climbs: true },
+  { id: 'unicorn', name: 'Unicorn', sound: 'neigh~', hint: 'Proud, shy and a little bit magic. Its horn glows, and it leaves sparkles where it steps', show: 'Finish everything planned for today and it gallops out a rainbow', myth: true, speed: 42, move: 'walk', awake: 'day' },
+  { id: 'ghost', name: 'Ghost', sound: 'boo!', hint: 'Friendly, mostly. Fades in and out after dark, and can’t resist a good “boo!”', show: 'Undo a delete or a check-off and it brings it back from the dead', myth: true, speed: 24, move: 'fly', awake: 'night' },
+  { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'Guards the gates of the underworld, when it isn’t chasing its tails. Three heads, one fiery sword', show: 'Finish an exam and it splits into three wolves to howl about it', myth: true, speed: 38, move: 'walk', awake: 'any' },
+  { id: 'baku', name: 'Baku', sound: 'pfff~', hint: 'Japan’s dream eater. Pads about at night, nibbling the z’s off sleeping friends', show: 'Finish your last overdue assignment and it swallows the nightmare whole', myth: true, speed: 24, move: 'walk', awake: 'night' },
+  { id: 'mimic', name: 'Mimic', sound: '*creak*', hint: 'An ordinary treasure chest. Nothing to see here. Go on, open it…', show: 'Export or print and it coughs up the pages', myth: true, speed: 38, move: 'hop', awake: 'any' },
+  { id: 'bakunawa', name: 'Bakunawa', sound: 'ssshhh~', hint: 'The moon-eating sea serpent of the Philippines. Swims through the night air, and gives the moon back if its friends make enough noise', show: 'Change the theme and it swallows the old moon, then brings up a new one', myth: true, speed: 36, move: 'fly', awake: 'night', lands: true },
+  { id: 'raiju', name: 'Raiju', sound: 'krrr-KOW!', hint: 'Japan’s thunder beast. Its fur crackles when a storm is near, and it’s the one who calls the storm', show: 'Finish something two or more days early and it strikes like lightning', myth: true, speed: 48, move: 'walk', awake: 'any', climbs: true },
+  { id: 'xiuhcoatl', name: 'Xiuhcoatl', sound: 'tssss!', hint: 'The Aztec fire serpent, a weapon of the sun itself. Its tail never goes out, so friends coil up close to keep warm', show: 'The first assignment you finish each day lights a new sun', myth: true, speed: 30, move: 'walk', awake: 'day', climbs: true },
+  { id: 'wendigo', name: 'Wendigo', sound: 'hooo…', hint: 'A gaunt winter spirit from Algonquian legend, with a deer’s skull and a heart of ice. The more it eats, the bigger and hungrier it gets', show: 'Finish an assignment and it eats the node right off your Matrix, towering higher with every one until midnight', myth: true, speed: 28, move: 'walk', awake: 'night', climbs: true },
 ];
 
 /** How each creature runs: its 6-frame stride, and what its feet kick up. (Fliers don't run; the penguin toboggans.) */

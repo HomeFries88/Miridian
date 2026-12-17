@@ -133,6 +133,6 @@ export const toNextTail = (assignments: Assignment[], tails: number) => Math.max
 /** How many of the assignments it ate that `day` it still has inside it (undo finishing one, and it has to give it back). */
 export const mealsOn = (meals: Settings['petMeals'], assignments: Assignment[], day: string) =>
   meals?.day === day ? meals.ids.filter((id) => !assignments.some((a) => a.id === id && !a.completed)).length : 0;
-/** How tall that makes it (see Pose.tall): always taller, but by a little less each time, or it would never fit on the screen. */
-const TALLEST = 1.2;
-export const sizeFor = (meals: number) => TALLEST * (1 - 0.78 ** Math.max(meals, 0));
+/** How big that makes it (see buildOf in petArt): always bigger, but by a little less each time, or it would never fit on the screen. */
+export const BIGGEST = 4;
+export const sizeFor = (meals: number) => BIGGEST * (1 - 0.9 ** Math.max(meals, 0));

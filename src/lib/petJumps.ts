@@ -21,6 +21,7 @@ export interface Trip {
   fall?: boolean;
   /** Wendigo: how much it has grown (see Pose.tall): it hangs that much further down. */
   tall?: number;
+  big?: number;
   /** What's already happened (dust kicked up, and so on). */
   mem: Record<string, number>;
 }
@@ -132,7 +133,7 @@ function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | nu
   const glow = kind === 'raiju' ? BOLTS : FOXFIRE;
   const kick = (x: number, up: number) => fx.kick(x, y0 + up, sparks?.[Math.floor(t * 50) % 2]);
 
-  const under = (who.hang ?? HANG) + 64 * (trip.tall ?? 0);
+  const under = ((who.hang ?? HANG) + 64 * (trip.tall ?? 0)) * (trip.big ?? 1);
   const claws = who.up === 'claw' && H > under + 46;
   const hops = who.step && who.up !== 'claw' ? Math.max(Math.round(H / who.step), 1) : 1;
   /** It goes up the wall itself (rather than one leap, or through the air). */

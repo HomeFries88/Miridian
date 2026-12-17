@@ -333,38 +333,46 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
                   <p className="dim small">They have to be close enough to notice. Anyone not listed just carries on.</p>
                 </details>
               </fieldset>
-              <fieldset data-tour="pets-who">
-                <legend>Who comes out</legend>
-                <div className="choice-grid">
-                  {PETS.map((p) => {
-                    const chosen: PetKind[] = settings.pets?.length ? settings.pets : ['cat'];
-                    const on = chosen.includes(p.id);
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        aria-pressed={on}
-                        className={`choice-card ${on ? 'on' : ''}`}
-                        onClick={() => {
-                          if (on && chosen.length === 1) return; // keep at least one
-                          const pets = on ? chosen.filter((x) => x !== p.id) : [...chosen, p.id];
-                          // Picking a pet while they're hidden brings them out.
-                          actions.setSettings(on ? { pets } : { pets, petsOn: true });
-                        }}
-                      >
-                        <span className={`choice-pic pet-pic${p.id === 'wendigo' ? ' tall' : ''}`} aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, { pose: p.move === 'fly' && !p.lands ? 'walk' : 'sit', tails: p.id === 'kitsune' ? tails : undefined }) }} />
-                        <span className="choice-name">{p.name}</span>
-                        <span className="choice-hint">{p.hint}</span>
-                        <span className="choice-hint pet-show">
-                          ✦ {p.show}
-                          {p.id === 'kitsune' && ` (${tails} so far${next ? `; next in ${next} point${next === 1 ? '' : 's'}` : ''})`}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="dim small">Pick as many as you like. Your pick is saved with your other settings.</p>
-              </fieldset>
+              <div className="pet-kinds" data-tour="pets-who">
+                {[
+                  { name: 'Animals', about: 'Ones you could meet outside. They act like the real thing, give or take.', who: PETS.filter((p) => !p.myth) },
+                  { name: 'Mythical creatures', about: 'Straight out of legends from all over the world. They’re friendly. Probably.', who: PETS.filter((p) => p.myth) },
+                ].map((group) => (
+                  <fieldset key={group.name}>
+                    <legend>{group.name}</legend>
+                    <p className="dim small">{group.about}</p>
+                    <div className="choice-grid">
+                      {group.who.map((p) => {
+                        const chosen: PetKind[] = settings.pets?.length ? settings.pets : ['cat'];
+                        const on = chosen.includes(p.id);
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            aria-pressed={on}
+                            className={`choice-card ${on ? 'on' : ''}`}
+                            onClick={() => {
+                              if (on && chosen.length === 1) return; // keep at least one
+                              const pets = on ? chosen.filter((x) => x !== p.id) : [...chosen, p.id];
+                              // Picking a pet while they're hidden brings them out.
+                              actions.setSettings(on ? { pets } : { pets, petsOn: true });
+                            }}
+                          >
+                            <span className={`choice-pic pet-pic${p.id === 'wendigo' ? ' tall' : ''}`} aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, { pose: p.move === 'fly' && !p.lands ? 'walk' : 'sit', tails: p.id === 'kitsune' ? tails : undefined }) }} />
+                            <span className="choice-name">{p.name}</span>
+                            <span className="choice-hint">{p.hint}</span>
+                            <span className="choice-hint pet-show">
+                              ✦ {p.show}
+                              {p.id === 'kitsune' && ` (${tails} so far${next ? `; next in ${next} point${next === 1 ? '' : 's'}` : ''})`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                ))}
+                <p className="dim small">Pick as many as you like, from either list. Your pick is saved with your other settings.</p>
+              </div>
             </>
           )}
           {cat === 'alerts' && (
