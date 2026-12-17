@@ -1012,14 +1012,19 @@ console.log('tour: every step has something to point at');
     assert.ok(fills.includes('red') && fills.includes('green'), `${p.id}: red and green for winter, beanie and all`);
   }
   assert.notEqual(coatColor('#c08552', 'winter'), '#c08552');
-  // Every hat stands out from the head it's on: every creature, pose, look and coat.
+  // Every hat stands out from the head it's on (every creature, look and coat, in all its poses), and stays the same
+  // colors as it moves: walking, running, sitting and asleep.
   for (const p of PETS)
     for (const wear of SEASONS)
       for (const coat of [undefined, ...SEASONS])
-        for (const look of [undefined, LOOKS[p.id]?.id])
-          for (const pose of ['sit', 'walk', 'run', 'sleep'] as const) {
-            const fit = hatFit(p.id, { pose, step: pose === 'walk' || pose === 'run' ? 1 : undefined, wear }, look, coat);
-            if (fit) assert.ok(fit.gap >= 100, `${p.id} ${pose} in ${wear}${coat ? `, ${coat} coat` : ''}${look ? `, ${look}` : ''}: its hat blends in (${Math.round(fit.gap)})`);
+        for (const look of [undefined, LOOKS[p.id]?.id]) {
+          const fit = hatFit(p.id, wear, look, coat);
+          const what = `${p.id} in ${wear}${coat ? `, ${coat} coat` : ''}${look ? `, ${look}` : ''}`;
+          assert.ok(fit.gap >= 100, `${what}: its hat blends in (${Math.round(fit.gap)})`);
+          for (const pose of [{ pose: 'sit' }, { pose: 'walk', step: 2 }, { pose: 'run', step: 3 }, { pose: 'stand' }, { pose: 'jump' }] as Pose[]) {
+            const svg = petSvg(p.id, { ...pose, wear }, look, coat);
+            if (svg.includes('#241c2c')) assert.ok(fit.main.every((c) => svg.includes(`fill="${c}"`)), `${what}: the same hat when it's ${pose.pose}ing`);
           }
+        }
   console.log('seasons: outfits for everyone, hats that stand out, and coats only while the season lasts');
 }
