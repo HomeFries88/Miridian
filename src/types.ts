@@ -98,6 +98,8 @@ export interface Settings {
   petPlanDone?: { day: string; at: number };
   /** Pets: days something overdue was deleted or pushed back (so the day doesn't count as a clean record). */
   petBlots?: string[];
+  /** The days you've been in, for the daily streak (see lib/streak). */
+  visits?: import('./lib/streak').Visits;
 }
 
 export interface PlanSegment {

@@ -18,6 +18,7 @@ import type { PetKind } from './petArt';
 import { addDays, daysBetween, daysUntilDue, parseLocal, toISODate } from './dates';
 import { linesOf, score } from './scoring';
 import { segDone } from './scheduler';
+import { streakOf } from './streak';
 
 /** How long before you finish something it has to have been on your list, as it is (ms). */
 export const AGED = 3 * 3600e3;
@@ -40,6 +41,8 @@ const STREAK = 21;
 /** How far back the clean-record days are looked at (days). */
 const LOOKBACK = 90;
 const DAY = 86_400e3;
+/** The dog's: a daily streak this long. */
+const LOYAL = 30;
 /** The kitsune's: points for each kind of work (as for its tails). */
 const POINTS: Record<AssignmentType, number> = { task: 1, daily: 1, quiz: 2, project: 4, exam: 5, event: 0 };
 
@@ -48,12 +51,13 @@ export interface Milestone {
   what: string;
   goal: number;
   /** What counts: one assignment at a time, a day at a time, or points. */
-  by: 'task' | 'day' | 'points';
+  by: 'task' | 'day' | 'points' | 'visits';
   /** Another way to earn it: by keeping a clean record. */
   or?: { what: string; goal: number; by: 'streak' | 'day' };
 }
 export const MILESTONES: Partial<Record<PetKind, Milestone>> = {
   dragon: { what: 'Finish 25 Do Now assignments', goal: 25, by: 'task' },
+  dog: { what: `Come back to Miridian ${LOYAL} days in a row`, goal: LOYAL, by: 'visits' },
   cerberus: { what: 'Finish 10 exams you studied for in your plan', goal: 10, by: 'task' },
   phoenix: {
     what: 'Finish 10 overdue assignments',
@@ -76,8 +80,9 @@ export const MILESTONES: Partial<Record<PetKind, Milestone>> = {
   kitsune: { what: 'Earn 200 points of finished work (a task 1, a daily 1, a quiz 2, a project 4, an exam 5)', goal: 200, by: 'points' },
 };
 
-/** How far along it is toward its look. */
-export const progressOf = (p: PetProgress | undefined, m: Milestone) => (p?.got ?? []).reduce((n, g) => n + (m.by === 'points' ? (g[2] ?? 0) : 1), 0);
+/** How far along it is toward its look (for the daily streak: today's streak, from `s`). */
+export const progressOf = (p: PetProgress | undefined, m: Milestone, s?: { settings: Settings; today: string }) =>
+  m.by === 'visits' ? (s ? streakOf(s.settings.visits, s.today) : 0) : (p?.got ?? []).reduce((n, g) => n + (m.by === 'points' ? (g[2] ?? 0) : 1), 0);
 /** How far along the clean-record way is: the days that counted (for a streak, since the last time something was overdue). */
 export function altOf(p: PetProgress | undefined, m: Milestone): number {
   if (!m.or) return 0;
@@ -168,6 +173,7 @@ export function settle(s: Scene, now: number): Settled | null {
   let changed = false;
   const done = s.assignments.filter((a) => counts(a, now)).sort((a, b) => ms(a.completedAt) - ms(b.completedAt));
   const dayOf = (a: Assignment) => toISODate(new Date(ms(a.completedAt)));
+  const reachedNow: PetKind[] = [];
   const own = (pet: PetKind): PetProgress => {
     const w = was[pet];
     return (progress[pet] ??= { got: [...(w?.got ?? [])], ...(w?.at && { at: w.at }), ...(w?.alt && { alt: [...w.alt] }), ...(w?.broke && { broke: [...w.broke] }) });
@@ -221,7 +227,10 @@ export function settle(s: Scene, now: number): Settled | null {
     else if (now - planDone.at >= SETTLE) add('unicorn', `plan:${s.today}`, s.today);
   } else if (planDone?.day === s.today) (planDone = undefined), (changed = true);
 
-  const reached: PetKind[] = [];
+  // A long enough daily streak (at any point).
+  for (const [pet, m] of Object.entries(MILESTONES) as [PetKind, Milestone][])
+    if (m.by === 'visits' && !was[pet]?.at && (s.settings.visits?.best ?? 0) >= m.goal) (own(pet).at = s.today), (changed = true), reachedNow.push(pet);
+  const reached: PetKind[] = [...reachedNow];
   for (const [pet, m] of Object.entries(MILESTONES) as [PetKind, Milestone][]) {
     const p = progress[pet];
     if (p && !p.at && reachedBy(p, m)) (p.at = s.today), reached.push(pet);

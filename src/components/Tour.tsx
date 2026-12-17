@@ -63,6 +63,13 @@ function steps(hasSamples: boolean): Step[] {
       title: 'Your day at a glance',
       body: 'Home counts what’s overdue, due and done. When something is due today or late, a Due soon bar shows it at the top of every window.',
     },
+    {
+      part: 'Start',
+      win: 'home',
+      target: 'streak',
+      title: 'Your daily streak',
+      body: 'Every day you come back adds to the flame, here and in the top bar. Miss a day and it starts again from one. Keep it going for 30 days and the dog earns a new look.',
+    },
     // ── Matrix ──
     {
       part: 'Matrix',

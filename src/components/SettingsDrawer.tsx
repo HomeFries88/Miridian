@@ -390,7 +390,7 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
                 </p>
                 <p className="dim small">
                   Never late? The phoenix and the baku can also be earned by keeping a clean record. Deleting something overdue, or pushing back its due date, spoils
-                  that day.
+                  that day. And the dog only asks that you keep coming back: your daily streak (the flame up top) counts toward its look.
                 </p>
                 <div className="choice-grid">
                   {(Object.entries(MILESTONES) as [PetKind, Milestone][]).map(([kind, m]) => {
@@ -428,7 +428,7 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
                           </div>
                         ) : (
                           <>
-                            {bar(progressOf(progress, m), m.goal, m.what)}
+                            {bar(progressOf(progress, m, { settings, today }), m.goal, m.what, m.by === 'visits' ? ' in a row' : '')}
                             {m.or && (
                               <>
                                 <span className="look-or">or</span>

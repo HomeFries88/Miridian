@@ -4,6 +4,7 @@ import { dueLabel, fmt12, fmtMinutes, hhmmToMin, prettyDate } from '../lib/dates
 import { QUADRANT_META, TYPE_META, linesOf, priorityColor, score } from '../lib/scoring';
 import { completedOn } from '../lib/tasks';
 import type { Quadrant } from '../types';
+import { Flame, useStreak } from './Streak';
 
 export type Win = 'home' | 'matrix' | 'plan' | 'calendar' | 'feedback';
 
@@ -28,6 +29,7 @@ export function HomeView({
   const today = useStore((s) => s.today);
   const now = useStore((s) => s.now);
   const plan = useStore((s) => s.plan);
+  const streak = useStreak();
 
   const open = useMemo(
     () =>
@@ -90,6 +92,15 @@ export function HomeView({
         <div className="home-stat">
           <b>{doneToday}</b>
           <span>done today</span>
+        </div>
+        <div className="home-stat streak" data-tour="streak" title={`Your best: ${streak.best} day${streak.best === 1 ? '' : 's'} in a row`}>
+          <b>
+            <Flame size={26} out={!streak.days} />
+            {streak.days}
+          </b>
+          <span>
+            day streak{streak.best > streak.days && <i> · best {streak.best}</i>}
+          </span>
         </div>
       </div>
 

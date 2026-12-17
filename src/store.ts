@@ -1,5 +1,6 @@
 import { THEME_STARS, blockStars, emitMoment, finishStars, partStars } from './lib/moments';
 import { blot, settle } from './lib/milestones';
+import { visit } from './lib/streak';
 import { LOOKS, type PetKind } from './lib/petArt';
 import { MAX_STEPS, applyStep, makeStep, type Step, type StepKind } from './lib/history';
 import { useSyncExternalStore } from 'react';
@@ -565,6 +566,14 @@ export const actions = {
     set({ ...state, settings: { ...state.settings, ...rest, ...(reached.length && { petLooks }) } }); // (not through setSettings, which would rebuild today's plan)
     const names = reached.flatMap((pet) => LOOKS[pet]?.name ?? []);
     if (names.length) actions.toast(`✦ New look unlocked: the ${names.join(' and the ')}! Change looks any time in Settings → Pets.`, undefined, 8000);
+  },
+  /** You're here today: it counts toward the daily streak (once a day, and only while the app is actually in front of you). */
+  markVisit() {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    const visits = visit(state.settings.visits, todayISO());
+    if (visits === state.settings.visits) return;
+    set({ ...state, settings: { ...state.settings, visits } }); // (not through setSettings, which would rebuild today's plan)
+    actions.settleMilestones();
   },
   /** Dress a pet in one of its looks (or, with none, back in its own). */
   setPetLook(pet: PetKind, look: string | null) {

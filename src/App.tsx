@@ -23,6 +23,7 @@ import { Tour, isFirstVisit } from './components/Tour';
 import { SettingsDrawer, type Cat } from './components/SettingsDrawer';
 import { DueSoon } from './components/DueSoon';
 import { CommunityBar } from './components/CommunityBar';
+import { StreakChip } from './components/Streak';
 import { maybeNotifyDueSoon } from './lib/notify';
 import { heartbeat } from './lib/sync';
 import { resync, startAutoSync, useAutoSync } from './lib/autosync';
@@ -177,11 +178,20 @@ export function App() {
   useEffect(() => {
     const check = () => actions.tick();
     actions.settleMilestones(); // (anything that's counted while the app was closed)
+    // The daily streak: today counts the first time you use the app (not just for a tab left open overnight).
+    const here = () => actions.markVisit();
+    here();
+    window.addEventListener('pointerdown', here, { capture: true, passive: true });
+    window.addEventListener('keydown', here, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', here);
     const t = setInterval(check, 60_000);
     window.addEventListener('focus', check);
     document.addEventListener('visibilitychange', check);
     return () => {
       clearInterval(t);
+      window.removeEventListener('pointerdown', here, { capture: true });
+      window.removeEventListener('keydown', here, { capture: true });
+      document.removeEventListener('visibilitychange', here);
       window.removeEventListener('focus', check);
       document.removeEventListener('visibilitychange', check);
     };
@@ -317,6 +327,7 @@ export function App() {
         </nav>
         <div className="top-actions">
           {!phone && <CommunityBar />}
+          <StreakChip />
           {autoSync.user ? (
             // Username auto-sync is on: show its state (click to open Settings / the conflict choice).
             <button

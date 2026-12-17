@@ -16,6 +16,8 @@ import { calledOff } from '../src/lib/petDots';
 import { grabFrom } from '../src/lib/petActs';
 import { AGED, CAP, MILESTONES, SETTLE, altOf, blot, mergeProgress, progressOf, settle } from '../src/lib/milestones';
 import { LOOKS } from '../src/lib/petArt';
+import { mergeVisits, streakOf, visit } from '../src/lib/streak';
+import { addDays as plusDays } from '../src/lib/dates';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
 const today = '2026-11-25';
@@ -919,4 +921,34 @@ console.log('tour: every step has something to point at');
   assert.deepEqual(Object.keys(MILESTONES).sort(), Object.keys(LOOKS).sort());
   assert.ok(AGED >= 3600e3);
   console.log('pets: new looks only for real, settled work');
+}
+
+// The daily streak.
+{
+  let v = visit(undefined, '2026-12-01');
+  assert.equal(streakOf(v, '2026-12-01'), 1, 'day one');
+  assert.equal(visit(v, '2026-12-01'), v, 'once a day');
+  for (let i = 1; i < 5; i++) v = visit(v, plusDays('2026-12-01', i));
+  assert.equal(streakOf(v, '2026-12-05'), 5, 'five in a row');
+  assert.equal(streakOf(v, '2026-12-06'), 5, 'not in yet today: still going');
+  assert.equal(streakOf(v, '2026-12-07'), 0, 'missed a day: gone');
+  v = visit(v, '2026-12-07');
+  assert.deepEqual([streakOf(v, '2026-12-07'), v.best], [1, 5], 'starts again, best kept');
+  // Two devices: the days join up.
+  const phone = { days: ['2026-12-10', '2026-12-12'], best: 1 };
+  const laptop = { days: ['2026-12-11', '2026-12-13'], best: 1 };
+  const both = mergeVisits(phone, laptop, '2026-12-13')!;
+  assert.deepEqual([streakOf(both, '2026-12-13'), both.best], [4, 4], 'merged');
+  // A long run keeps all its days, and old ones beyond it go.
+  let long = visit(undefined, '2026-01-01');
+  for (let i = 1; i < 100; i++) long = visit(long, plusDays('2026-01-01', i));
+  assert.equal(streakOf(long, plusDays('2026-01-01', 99)), 100, 'a hundred days');
+  // The dog's look: a long enough streak.
+  const S = (visits: typeof v, petProgress = {}) => settle({ assignments: [], settings: { ...DEFAULT_SETTINGS, visits, petProgress }, today: '2026-12-31' }, Date.parse('2026-12-31T12:00:00'));
+  assert.equal(S({ days: [], best: 29 }), null, 'not yet');
+  const got = S({ days: [], best: 30 })!;
+  assert.deepEqual(got.reached, ['dog'], 'thirty days');
+  assert.equal(S({ days: [], best: 31 }, got.petProgress), null, 'only once');
+  assert.equal(progressOf(undefined, MILESTONES.dog!, { settings: { ...DEFAULT_SETTINGS, visits: long }, today: plusDays('2026-01-01', 99) }), 100);
+  console.log('streak: counts the days in a row, joins up across devices, and earns the dog its look');
 }

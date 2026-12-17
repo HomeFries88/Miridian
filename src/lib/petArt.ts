@@ -3160,6 +3160,10 @@ export interface Look {
   swap: Record<string, string>;
 }
 export const LOOKS: Partial<Record<PetKind, Look>> = {
+  dog: {
+    id: 'husky', name: 'Snow husky', about: 'A month of mornings by your side, and it’s grown a thick winter coat (and ice-blue eyes) to keep them going.',
+    swap: { '#c08552': '#8d97a6', '#7b4a2a': '#4b5361', '#f6e3c8': '#f4f7fb', '#3a2312': '#1f242c', '#1f140c': '#2f8fe0', '#2a1a12': '#15181d' },
+  },
   dragon: {
     id: 'hoard', name: 'Gold-hoard dragon', about: 'It has slept on its treasure so long its scales have turned to gold.',
     swap: { '#35ab9a': '#e6b83f', '#1d7173': '#b9852a', '#164f54': '#8c5d1d', '#0b2a2f': '#3d2508', '#0c1f22': '#2b1906', '#c9774a': '#f3d98a', '#8a4a30': '#a8762a', '#e9c07a': '#fff1b8', '#c99a52': '#e8c060' },

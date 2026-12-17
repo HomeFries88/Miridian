@@ -11,6 +11,8 @@
  */
 import type { Assignment, PersistedState, Tombstone } from '../types';
 import { mergeProgress } from './milestones';
+import { mergeVisits } from './streak';
+import { toISODate } from './dates';
 
 /** JSON with sorted keys — the server (Postgres jsonb) reorders object keys, so plain JSON.stringify can't compare. */
 export const stable = (v: unknown): string =>
@@ -80,7 +82,9 @@ export function merge(local: PersistedState, remote: PersistedState, now = Date.
   // (Progress toward the pets' new looks is kept from both: whatever either device counted.)
   const petProgress = mergeProgress(local.settings.petProgress, remote.settings.petProgress);
   const blots = [...new Set([...(local.settings.petBlots ?? []), ...(remote.settings.petBlots ?? [])])].sort();
-  const settings = { ...won, ...(petProgress && { petProgress }), ...(blots.length && { petBlots: blots }) };
+  // (So is the daily streak: a day either device was in counts.)
+  const visits = mergeVisits(local.settings.visits, remote.settings.visits, toISODate(new Date(now)));
+  const settings = { ...won, ...(petProgress && { petProgress }), ...(blots.length && { petBlots: blots }), ...(visits && { visits }) };
 
   return { schemaVersion: 1, assignments, settings, settingsAt: Math.max(lt, rt), deleted, plan: local.plan };
 }
