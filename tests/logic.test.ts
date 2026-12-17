@@ -18,7 +18,7 @@ import { AGED, CAP, MILESTONES, SETTLE, altOf, blot, mergeProgress, progressOf, 
 import { LOOKS } from '../src/lib/petArt';
 import { mergeVisits, streakOf, visit } from '../src/lib/streak';
 import { SEASON_GOAL, mergeSeasons, outfitOf, seasonOf, settleSeason } from '../src/lib/seasons';
-import { SEASONS, coatColor } from '../src/lib/petArt';
+import { SEASONS, coatColor, hatFit } from '../src/lib/petArt';
 import { addDays as plusDays } from '../src/lib/dates';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
@@ -1009,8 +1009,17 @@ console.log('tour: every step has something to point at');
   };
   for (const p of PETS) {
     const fills = [...petSvg(p.id, { pose: 'sit', wear: 'winter' }, undefined, 'winter').matchAll(/fill="(#[0-9a-f]{6})"/g)].map((m) => hue(m[1]));
-    assert.ok(fills.includes('red') && fills.includes('green'), `${p.id}: red and green for winter`);
+    assert.ok(fills.includes('red') && fills.includes('green'), `${p.id}: red and green for winter, beanie and all`);
   }
   assert.notEqual(coatColor('#c08552', 'winter'), '#c08552');
-  console.log('seasons: outfits for everyone, and coats only while the season lasts');
+  // Every hat stands out from the head it's on: every creature, pose, look and coat.
+  for (const p of PETS)
+    for (const wear of SEASONS)
+      for (const coat of [undefined, ...SEASONS])
+        for (const look of [undefined, LOOKS[p.id]?.id])
+          for (const pose of ['sit', 'walk', 'run', 'sleep'] as const) {
+            const fit = hatFit(p.id, { pose, step: pose === 'walk' || pose === 'run' ? 1 : undefined, wear }, look, coat);
+            if (fit) assert.ok(fit.gap >= 100, `${p.id} ${pose} in ${wear}${coat ? `, ${coat} coat` : ''}${look ? `, ${look}` : ''}: its hat blends in (${Math.round(fit.gap)})`);
+          }
+  console.log('seasons: outfits for everyone, hats that stand out, and coats only while the season lasts');
 }

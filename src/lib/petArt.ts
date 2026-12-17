@@ -3217,15 +3217,27 @@ export type Season = 'winter' | 'spring' | 'summer' | 'autumn';
 export const SEASONS: Season[] = ['winter', 'spring', 'summer', 'autumn'];
 
 /** Each season's outfit, facing right, drawn so its bottom row sits on the top of the head. */
-const OUTFITS: Record<Season, { name: string; short: string; rows: string[]; pal: Palette }> = {
+/**
+ * Each season's outfit, facing right, drawn so its bottom row sits on the top of the head. `main` is what has to stand
+ * out from the head under it, and `alts` are other colors for it when its own are too like the head's (see fitHat).
+ */
+const OUTFITS: Record<Season, { name: string; short: string; rows: string[]; pal: Palette; main: string; alts: Palette[] }> = {
   // A red knit beanie with a white pompom and turn-up.
-  winter: { name: 'a knit beanie', short: 'Knit beanie', rows: ['...w...', '..rRr..', '.rRrRr.', 'rRrRrRr', 'wwwwwww'], pal: { r: '#d0403f', R: '#b02e33', w: '#f4f6f8' } },
+  winter: { name: 'a knit beanie', short: 'Knit beanie', rows: ['...w...', '..rRr..', '.rRrRr.', 'rRrRrRr', 'wwwwwww'], pal: { r: '#d0403f', R: '#b02e33', w: '#f4f6f8' }, main: 'rR',
+    alts: [{ r: '#2f8a46', R: '#23703a' }, { r: '#3a63c4', R: '#2b4c9e' }, { r: '#f4f6f8', R: '#d8dde3', w: '#d0403f' }] },
   // Three little flowers on a green vine.
-  spring: { name: 'a flower crown', short: 'Flower crown', rows: ['.p..y..p.', 'pYpyOypYp', '.ggggggg.'], pal: { p: '#ff8fbf', Y: '#ffe36b', y: '#fff4b0', O: '#ff9f43', g: '#5fb35f' } },
+  spring: { name: 'a flower crown', short: 'Flower crown', rows: ['.p..y..p.', 'pYpyOypYp', '.ggggggg.'], pal: { p: '#ff8fbf', Y: '#ffe36b', y: '#fff4b0', O: '#ff9f43', g: '#5fb35f' }, main: 'pg',
+    alts: [{ p: '#9b6bff', g: '#2f7a3e' }, { p: '#ffffff', y: '#ffd84a', g: '#2f7a3e' }, { p: '#e0336e', g: '#7ccf5a' }] },
   // A straw sun hat with a red band.
-  summer: { name: 'a straw sun hat', short: 'Sun hat', rows: ['...sSs...', '..sSsSs..', '..bbbbb..', 'sSsSsSsSs'], pal: { s: '#ecd07e', S: '#d9b45a', b: '#d9534f' } },
+  summer: { name: 'a straw sun hat', short: 'Sun hat', rows: ['...sSs...', '..sSsSs..', '..bbbbb..', 'sSsSsSsSs'], pal: { s: '#ecd07e', S: '#d9b45a', b: '#d9534f' }, main: 'sS',
+    alts: [{ s: '#f6f3ec', S: '#dcd6c8', b: '#3a63c4' }, { s: '#9a6a36', S: '#7d5429', b: '#2f8a46' }, { s: '#3b3f63', S: '#2c2f4c', b: '#f2b630' }] },
   // Autumn leaves, and an acorn.
-  autumn: { name: 'a crown of autumn leaves', short: 'Autumn leaves', rows: ['.o...y.', 'ooo.yyy', 'rOrnYyr'], pal: { o: '#e8832f', O: '#c96a1f', y: '#f2b630', Y: '#d99a1c', r: '#c8442a', n: '#7a4a26' } },
+  autumn: { name: 'a crown of autumn leaves', short: 'Autumn leaves', rows: ['.o...y.', 'ooo.yyy', 'rOrnYyr'], pal: { o: '#e8832f', O: '#c96a1f', y: '#f2b630', Y: '#d99a1c', r: '#c8442a', n: '#7a4a26' }, main: 'oy',
+    alts: [
+      { o: '#b3262e', O: '#8f1d25', y: '#f2c94c', Y: '#d9ac2e', r: '#7a4a26' },
+      { o: '#2f6b3a', O: '#24552e', y: '#9b2335', Y: '#7d1c2b', r: '#c8442a', n: '#5a3a22' }, // (evergreen and berries)
+      { o: '#5b3a8a', O: '#472d6e', y: '#e8832f', Y: '#c96a1f', r: '#f2b630' },
+    ] },
 };
 export const outfitName = (s: Season) => OUTFITS[s].name;
 export const hatName = (s: Season) => OUTFITS[s].short;
@@ -3319,18 +3331,89 @@ function headAt(kind: PetKind, s: Pose): XY | null {
   return at;
 }
 /** Its outfit, added to the picture: on top of everything, in its own colors. */
+/** How different two colors look (0 the same, ~765 black and white): weighted for the eye. */
+function colorGap(a: string, b: string): number {
+  const [r1, g1, b1] = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
+  const [r2, g2, b2] = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
+  const rm = (r1 + r2) / 2;
+  return Math.sqrt((2 + rm / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - rm) / 256) * (b1 - b2) ** 2);
+}
+/** Enough of a difference that a hat stands out from the head under it. */
+const HAT_GAP = 150;
+const HAT_INK = '#241c2c';
+
+/** The picture's pixels and their colors ('' for theme colors), from its SVG. */
+function pixelsOf(svg: string): Map<string, string> {
+  const pix = new Map<string, string>();
+  for (const m of svg.matchAll(/<path (?:fill="(#[0-9a-fA-F]{6})"|style="[^"]*") d="([^"]*)"/g))
+    for (const q of m[2].matchAll(/M(-?\d+) (-?\d+)h/g)) pix.set(`${q[1]},${q[2]}`, m[1]?.toLowerCase() ?? '');
+  return pix;
+}
+
+/**
+ * The hat's colors on this head: its own, unless they're too like the head's (a straw hat on a sandy bunny, autumn
+ * leaves on a fox, a red beanie on a red coat). Then whichever of its other colors stands out most. Also how well it
+ * stands out (the smallest gap between the hat's main colors and the head's), for the tests.
+ */
+function fitHat(pix: Map<string, string>, wear: Season, x0: number, y0: number, coat?: Season): { pal: Palette; gap: number } {
+  const o = OUTFITS[wear];
+  const w = Math.max(...o.rows.map((r) => r.length));
+  // The head's colors round where the hat sits (under it, and just below), the most of them first.
+  const count = new Map<string, number>();
+  for (let y = y0; y <= y0 + o.rows.length + 1; y++)
+    for (let x = x0 - 1; x <= x0 + w; x++) {
+      const c = pix.get(`${x},${y}`);
+      if (c && toHsl(c)[2] >= 0.16) count.set(c, (count.get(c) ?? 0) + 1); // (not its eyes or outline)
+    }
+  const head = [...count].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c]) => c);
+  // (Each of its main colors against the head color it's nearest, on average: a hat of two colors stands out if they do.)
+  const gapOf = (pal: Palette) => (head.length ? [...o.main].reduce((n, ch) => n + Math.min(...head.map((c) => colorGap(pal[ch], c))), 0) / o.main.length : Infinity);
+  let options = [o.pal, ...o.alts.map((alt) => ({ ...o.pal, ...alt }))];
+  // (In the festive coat, the beanie keeps to Christmas colors too: green, else red, else white.)
+  if (wear === 'winter' && coat === 'winter') options = [options[1], options[0], options[3]];
+  const scored = options.map((pal) => ({ pal, gap: gapOf(pal) }));
+  return scored.find((x) => x.gap >= HAT_GAP) ?? scored.reduce((best, x) => (x.gap > best.gap ? x : best));
+}
+
+/** Where its hat goes, and in what colors (for the tests). */
+export function hatFit(kind: PetKind, pose: Pose, look?: string, coat?: Season): { gap: number } | null {
+  if (!pose.wear) return null;
+  const head = headAt(kind, pose);
+  if (!head) return null;
+  const rows = OUTFITS[pose.wear].rows;
+  const w = Math.max(...rows.map((r) => r.length));
+  return fitHat(pixelsOf(petSvg(kind, { ...pose, wear: undefined }, look, coat)), pose.wear, head[0] - Math.floor(w / 2), head[1] - rows.length + 1, coat);
+}
+
 function dress(svg: string, kind: PetKind, s: Pose, coat?: Season): string {
   const head = s.wear && !(kind === 'bat' && s.pose === 'sleep') && headAt(kind, s); // (not while it hangs upside down: it'd fall off)
   if (!s.wear || !head) return svg;
   const { rows } = OUTFITS[s.wear];
-  // (A red beanie on a red coat would vanish into it: with the festive coat on, it's a green one.)
-  const pal = s.wear === 'winter' && coat === 'winter' ? { ...OUTFITS.winter.pal, r: '#2f8a46', R: '#23703a' } : OUTFITS[s.wear].pal;
   const w = Math.max(...rows.map((r) => r.length));
   const x0 = head[0] - Math.floor(w / 2);
   const y0 = head[1] - rows.length + 1; // (its bottom row over the top row of the head)
+  const pix = pixelsOf(svg);
+  const { pal } = fitHat(pix, s.wear, x0, y0, coat);
   const byColor = new Map<string, string[]>();
-  rows.forEach((row, j) => [...row].forEach((ch, i) => pal[ch] && byColor.set(pal[ch], [...(byColor.get(pal[ch]) ?? []), `M${x0 + i} ${y0 + j}h1v1h-1z`])));
-  const paths = [...byColor].map(([c, d]) => `<path fill="${c}" d="${d.join('')}"/>`).join('');
+  const hat = new Set<string>();
+  rows.forEach((row, j) =>
+    [...row].forEach((ch, i) => {
+      if (!pal[ch]) return;
+      byColor.set(pal[ch], [...(byColor.get(pal[ch]) ?? []), `M${x0 + i} ${y0 + j}h1v1h-1z`]);
+      hat.add(`${x0 + i},${y0 + j}`);
+    }),
+  );
+  // A dark outline round it, like the creatures have, wherever it's against the background (not over its head).
+  const ink: string[] = [];
+  for (const at of hat) {
+    const [x, y] = at.split(',').map(Number);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const k = `${x + dx},${y + dy}`;
+      if (!hat.has(k) && !pix.has(k) && !ink.includes(k)) ink.push(k);
+    }
+  }
+  const outline = ink.length ? `<path fill="${HAT_INK}" d="${ink.map((k) => { const [x, y] = k.split(','); return `M${x} ${y}h1v1h-1z`; }).join('')}"/>` : '';
+  const paths = outline + [...byColor].map(([c, d]) => `<path fill="${c}" d="${d.join('')}"/>`).join('');
   const open = svg.includes('overflow:visible') ? svg : svg.replace('<svg ', '<svg style="overflow:visible" ');
   return open.replace('</svg>', `${paths}</svg>`);
 }
@@ -3384,7 +3467,7 @@ function festive(svg: string): string {
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
   const to = new Map<string, string>();
   for (const [c, [h, s, l]] of hsl) {
-    if (l < 0.16) to.set(c, c); // (eyes, noses, outlines)
+    if (l < 0.12) to.set(c, c); // (eyes, noses, outlines: but not its dark fur, a red panda's legs, which go pine)
     else if (family(h, s, l) && l < bl - 0.1) to.set(c, toHex(138, 0.5, clamp(0.34 + (l - bl) * 0.6, 0.18, 0.36))); // its shading and stripes: pine, like a Christmas sweater
     else if (family(h, s, l)) to.set(c, toHex(354, 0.68, clamp(0.46 + (l - bl) * 0.9, 0.3, 0.66))); // red
     else if (l >= 0.7) to.set(c, toHex(40, 0.25, clamp(0.9 + (l - 0.85) * 0.5, 0.86, 0.98))); // snow
