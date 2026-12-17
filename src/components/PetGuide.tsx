@@ -1,8 +1,8 @@
 // ── The pet guide: every creature, what it's like, its special move, how it gets on with the others, and its new look ──
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { actions, useStore } from '../store';
-import { LOOKS, PETS, petSvg, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { GAITS, LOOKS, PETS, petSvg, runFrame, runHeight, walkStep, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import { AGED, CAP, MILESTONES, SETTLE, altOf, progressOf, type Milestone } from '../lib/milestones';
 import { POWERS, REACTS, type Power } from '../lib/petReacts';
 import { FIRST_TAILS, tailsFor, toNextTail } from '../lib/moments';
@@ -53,57 +53,80 @@ function Bar({ n, goal, what, unit = '' }: { n: number; goal: number; what: stri
 
 const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** One frame of a preview: a pose, and how far off the ground it is (as a share of the picture's height). */
+/** A preview at time `t` (ms): its pose, how far off the ground it is (a share of the picture's height), and any tilt. */
 interface Frame {
   pose: Pose;
   lift?: number;
+  rot?: number;
 }
-const differ = (kind: PetKind, fs: Frame[]) => new Set(fs.map((f) => petSvg(kind, f.pose))).size > 1;
+/** Its tail swings across and back (as on screen), so a loop never snaps back to the start. */
+const TAIL = [0, 1, 2, 1];
+const tailAt = (t: number, every: number) => TAIL[Math.floor(t / every) % 4];
+/** About how tall a picture is, in the screen px the gaits are measured in. */
+const PIC = 60;
 
-/** Each preview as the creature really does it: hoppers hop, the penguin belly-slides, and fliers with no run of their own beat their wings faster. */
-function framesFor(pet: PetInfo, preview: Preview, tails: number): { frames: Frame[]; ms: number } {
+/**
+ * Each preview as the creature really does it on screen, with the same timing: hoppers hop, the penguin belly-slides, the
+ * frog leaps, runners bounce through their stride, waddlers rock, and fliers dash with faster wingbeats. Everything
+ * repeats on a whole cycle, so the loop is seamless.
+ */
+function frameAt(pet: PetInfo, preview: Preview, tails: number, t: number): Frame {
   const base = stillPose(pet, tails);
-  const walk: Frame[] = [0, 1, 2, 3].map((s) => ({ pose: { ...base, pose: 'walk', step: s, tail: s % 3 } }));
-  const hop: Frame[] = [
-    { pose: { ...base, pose: 'sit' } },
-    { pose: { ...base, pose: 'jump' }, lift: 0.1 },
-    { pose: { ...base, pose: 'jump', mouth: true }, lift: 0.18 },
-    { pose: { ...base, pose: 'jump' }, lift: 0.1 },
-    { pose: { ...base, pose: 'sit' } },
-    { pose: { ...base, pose: 'sit', tail: 1 } },
-  ];
-  if (preview === 'sleep') return { frames: [{ pose: { ...base, pose: 'sleep' } }], ms: 0 };
-  if (preview === 'walk') return pet.move === 'hop' || !differ(pet.id, walk) ? { frames: hop, ms: 140 } : { frames: walk, ms: 190 };
-  if (preview === 'run') {
-    if (pet.id === 'penguin') return { frames: [0, 1, 2, 3].map((s) => ({ pose: { ...base, pose: 'slide', step: s, mouth: true } })), ms: 130 };
-    const run: Frame[] = [0, 1, 2, 3, 4, 5].map((s) => ({ pose: { ...base, pose: 'run', step: s, mouth: true } }));
-    return differ(pet.id, run) ? { frames: run, ms: 110 } : { frames: walk, ms: 90 };
+  const k = pet.id;
+  const flaps = (every: number): Frame => ({ pose: { ...base, pose: 'walk', step: k === 'bakunawa' ? Math.floor(t / 95) % 8 : Math.floor(t / every) % 4, tail: tailAt(t, 260) } });
+  if (preview === 'sleep') return { pose: { ...base, pose: 'sleep' } };
+  if (preview === 'idle') {
+    if (base.pose === 'walk') return flaps(165); // (never lands: hovers)
+    return { pose: { ...base, tail: tailAt(t, 430), eyes: t % 4000 > 3860 ? 'blink' : 'open' } };
   }
-  return { frames: [0, 1, 2, 3, 4, 5, 6, 7, 8].map((f) => ({ pose: { ...base, step: f % 4, eyes: f % 9 === 8 ? 'blink' : 'open', tail: Math.floor(f / 2) % 3 } })), ms: 420 };
+  if (pet.move === 'fly') return flaps(preview === 'run' ? 75 : 115);
+  if (preview === 'walk') {
+    if (pet.move === 'hop') {
+      const u = (t % 760) / 760;
+      const h = u < 0.6 ? Math.sin((u / 0.6) * Math.PI) : 0;
+      return { pose: { ...base, pose: h > 0.12 ? 'jump' : 'sit', tail: tailAt(t, 260) }, lift: h * 0.16 };
+    }
+    const { step, bob } = walkStep(k, (t / 1000) * pet.speed);
+    const rot = pet.move === 'waddle' ? (step === 1 ? 7 : step === 3 ? -7 : 0) : 0;
+    return { pose: { ...base, pose: 'walk', step, tail: tailAt(t, 260) }, lift: bob ? 2 / PIC : 0, rot };
+  }
+  // Running.
+  if (k === 'penguin') return { pose: { ...base, pose: 'slide', step: Math.floor(((t / 1000) * pet.speed * 2.4) / 11) % 4, mouth: true } };
+  if (k === 'frog') {
+    const u = (t % 640) / 640;
+    return u < 0.6 ? { pose: { ...base, pose: 'run', step: Math.min(Math.floor((u / 0.6) * 4), 3) }, lift: Math.sin((u / 0.6) * Math.PI) * 0.22 } : { pose: base };
+  }
+  const gait = GAITS[k];
+  if (gait) {
+    const u = (((t / 1000) * pet.speed * 2.4 * (gait.pace ?? 1)) / gait.stride) % 1;
+    return { pose: { ...base, pose: 'run', step: runFrame(gait, u), mouth: true }, lift: runHeight(gait, u) / PIC };
+  }
+  const { step, bob } = walkStep(k, (t / 1000) * pet.speed * 2.2); // (no run of its own: it hurries)
+  return { pose: { ...base, pose: 'walk', step, mouth: true, tail: tailAt(t, 110) }, lift: bob ? 2 / PIC : 0 };
 }
 /** What to call its "walk" and "run": how it really gets about. */
-function labelFor(pet: PetInfo, preview: Preview, tails: number): string {
+function labelFor(pet: PetInfo, preview: Preview): string {
   if (preview === 'idle') return 'Idle';
   if (preview === 'sleep') return 'Sleep';
   if (preview === 'walk') return pet.move === 'fly' ? 'Fly' : pet.move === 'hop' ? 'Hop' : pet.move === 'waddle' ? 'Waddle' : 'Walk';
-  if (pet.id === 'penguin') return 'Slide';
-  return framesFor(pet, 'run', tails).ms === 90 ? 'Dash' : 'Run';
+  return pet.move === 'fly' ? 'Dash' : pet.id === 'penguin' ? 'Slide' : 'Run';
 }
 
 /** The big picture: sitting about, on the move, or asleep. */
 function Stage({ pet, look, preview, tails }: { pet: PetInfo; look?: string; preview: Preview; tails: number }) {
-  const [f, setF] = useState(0);
-  const { frames, ms } = useMemo(() => framesFor(pet, preview, tails), [pet, preview, tails]);
+  const [t, setT] = useState(0);
   useEffect(() => {
-    setF(0);
-    if (still || !ms) return;
-    const t = setInterval(() => setF((x) => x + 1), ms);
-    return () => clearInterval(t);
-  }, [frames, ms]);
-  const frame = frames[f % frames.length];
+    setT(0);
+    if (still || preview === 'sleep') return;
+    const from = performance.now();
+    const id = setInterval(() => setT(performance.now() - from), 40);
+    return () => clearInterval(id);
+  }, [pet, preview]);
+  const frame = frameAt(pet, preview, tails, t);
+  const move = [frame.lift ? `translateY(-${(frame.lift * 100).toFixed(1)}%)` : '', frame.rot ? `rotate(${frame.rot}deg)` : ''].join(' ').trim();
   return (
     <div className={`guide-stage pet-pic${pet.id === 'wendigo' ? ' tall' : ''}`} aria-hidden>
-      <div className="guide-sprite" style={{ transform: frame.lift ? `translateY(-${frame.lift * 100}%)` : undefined }} dangerouslySetInnerHTML={{ __html: petSvg(pet.id, frame.pose, look) }} />
+      <div className="guide-sprite" style={{ transform: move || undefined }} dangerouslySetInnerHTML={{ __html: petSvg(pet.id, frame.pose, look) }} />
     </div>
   );
 }
@@ -137,7 +160,7 @@ export function PetGuide({ onClose, start }: { onClose: () => void; start?: PetK
   const list = PETS.filter(
     (p) =>
       (filter === 'all' || (filter === 'animals' && !p.myth) || (filter === 'myth' && p.myth) || (filter === 'out' && chosen.includes(p.id)) || (filter === 'looks' && !!LOOKS[p.id])) &&
-      (!words || `${p.name} ${p.hint} ${p.show} ${LOOKS[p.id]?.name ?? ''}`.toLowerCase().includes(words)),
+      (!words || `${p.name} ${p.hint} ${p.show} ${got(p.id) ? LOOKS[p.id]?.name : ''}`.toLowerCase().includes(words)),
   );
   const pet = PETS.find((p) => p.id === sel)!;
   const out = chosen.includes(pet.id);
@@ -175,7 +198,7 @@ export function PetGuide({ onClose, start }: { onClose: () => void; start?: PetK
           <input className="guide-search" type="search" placeholder="Search creatures…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search creatures" />
           {soon && (
             <button type="button" className="guide-soon" onClick={() => pick(soon.kind)}>
-              <span>✦ Up next:</span> {LOOKS[soon.kind]?.name ?? petName(soon.kind)} look, {soon.n} / {soon.goal}
+              <span>✦ Up next:</span> the {petName(soon.kind).toLowerCase()}’s new look, {soon.n} / {soon.goal}
             </button>
           )}
           <div className="guide-grid">
@@ -208,7 +231,7 @@ export function PetGuide({ onClose, start }: { onClose: () => void; start?: PetK
           <div className="seg guide-poses" role="radiogroup" aria-label="Show it">
             {(['idle', 'walk', 'run', 'sleep'] as Preview[]).map((v) => (
               <button key={v} type="button" role="radio" aria-checked={preview === v} className={preview === v ? 'on' : ''} onClick={() => setPreview(v)}>
-                {labelFor(pet, v, tails)}
+                {labelFor(pet, v)}
               </button>
             ))}
           </div>

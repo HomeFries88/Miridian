@@ -1141,7 +1141,7 @@ html[data-mode='light'] .pet-flake { background: #8ec9e6; }
 .guide-back { display: none; align-self: flex-start; }
 .guide-stage { height: 150px; background: var(--ink); border: 1px solid var(--space-2); padding: 14px; display: flex; justify-content: center; }
 .guide-stage { overflow: hidden; align-items: flex-end; }
-.guide-sprite { width: 100%; height: 82%; display: flex; justify-content: center; transition: transform 0.1s linear; } /* (room above it for a hop) */
+.guide-sprite { width: 100%; height: 82%; display: flex; justify-content: center; transform-origin: 50% 100%; } /* (room above it for a hop) */
 .guide-stage svg, .guide-card-pic svg, .pet-crew-pic svg { display: block; width: 100%; height: 100%; }
 .guide-poses { display: flex; }
 .guide-poses button { flex: 1; padding: 3px 6px; font-size: 12px; }

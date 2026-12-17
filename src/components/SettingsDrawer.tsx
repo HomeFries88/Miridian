@@ -7,7 +7,7 @@ import { SyncSettings } from './SyncSettings';
 import { THEME_GROUPS } from '../lib/themes';
 import { FIRST_TAILS, tailsFor } from '../lib/moments';
 import { LOOKS, PETS, petSvg, type PetKind } from '../lib/petArt';
-import { chosenPets, stillPose, upNext } from './PetGuide';
+import { chosenPets, petName, stillPose, upNext } from './PetGuide';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { IMPORTANT_THRESHOLD, URGENT_DAYS, linesOf, typeColor } from '../lib/scoring';
 import { Modal } from './EditModal';
@@ -338,7 +338,7 @@ export function SettingsDrawer({ onClose, page, onGuide }: { onClose: () => void
                 </div>
                 {soon && (
                   <button type="button" className="guide-soon" onClick={() => onGuide(soon.kind)}>
-                    <span>✦ Up next:</span> {LOOKS[soon.kind]?.name ?? soon.kind} look, {soon.n} / {soon.goal}
+                    <span>✦ Up next:</span> the {petName(soon.kind).toLowerCase()}’s new look, {soon.n} / {soon.goal}
                   </button>
                 )}
                 <button type="button" className="btn primary" onClick={() => onGuide()}>
