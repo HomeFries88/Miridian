@@ -1026,5 +1026,29 @@ console.log('tour: every step has something to point at');
             if (svg.includes('#241c2c')) assert.ok(fit.main.every((c) => svg.includes(`fill="${c}"`)), `${what}: the same hat when it's ${pose.pose}ing`);
           }
         }
-  console.log('seasons: outfits for everyone, hats that stand out, and coats only while the season lasts');
+  // A coat colors every pose the same way: each of a creature's own colors turns into one color, in every frame (so
+  // nothing flickers as it moves: the dragon's spread wings on a wingbeat once turned it the wrong colors for a moment).
+  const pixels = (svg: string) => {
+    const pix = new Map<string, string>();
+    for (const m of svg.matchAll(/fill="(#[0-9a-f]{6})" d="([^"]*)"/g)) for (const q of m[2].matchAll(/M(-?\d+) (-?\d+)h/g)) pix.set(`${q[1]},${q[2]}`, m[1]);
+    return pix;
+  };
+  const frames: Pose[] = [
+    { pose: 'sit' }, { pose: 'sleep' }, { pose: 'stand' }, { pose: 'jump' }, { pose: 'reach' }, { pose: 'tuck' }, { pose: 'float' }, { pose: 'chest' },
+    ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap((step) => [{ pose: 'walk', step }, { pose: 'run', step }, { pose: 'rise', step }, { pose: 'glide', step, neck: 0, down: 0 }] as Pose[]),
+  ];
+  for (const p of PETS)
+    for (const coat of SEASONS)
+      for (const look of [undefined, LOOKS[p.id]?.id]) {
+        const turns = new Map<string, string>();
+        for (const f of frames) {
+          const own = pixels(petSvg(p.id, f, look));
+          for (const [at, c] of pixels(petSvg(p.id, f, look, coat))) {
+            const was = own.get(at)!;
+            assert.equal(turns.get(was) ?? c, c, `${p.id}${look ? ` (${look})` : ''} in the ${coat} coat: ${was} changes color when it's ${f.pose}ing`);
+            turns.set(was, c);
+          }
+        }
+      }
+  console.log('seasons: outfits for everyone, hats that stand out, coats the same in every pose, and only while the season lasts');
 }

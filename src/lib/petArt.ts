@@ -3470,35 +3470,52 @@ export function coatColor(hex: string, season: Season): string {
   const mix = (i: number) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - c.mix) + parseInt(tone.slice(i, i + 2), 16) * c.mix);
   return '#' + [1, 3, 5].map((i) => mix(i).toString(16).padStart(2, '0')).join('');
 }
+/** The poses a creature's festive colors are worked out from (all together, so they're the same in every pose). */
+const COAT_POSES: Pose[] = [{ pose: 'sit' }, ...[0, 1, 2, 3].map((step) => ({ pose: 'walk' as const, step })), ...[0, 2, 4].map((step) => ({ pose: 'run' as const, step })), { pose: 'sleep' }];
+const festives = new Map<string, (c: string) => string>();
 /**
  * Winter's coat, in Christmas colors: its main color (the one it has most of, and its shades) goes red, its lightest
- * ones snowy white, and the rest pine green. (So it needs the whole picture, not one color at a time.)
+ * ones snowy white, and the rest pine green. Which is its main color is worked out once for the creature (in its look),
+ * over its everyday poses together, and then every pose is colored the same way: otherwise a pose where something else
+ * shows more (the dragon's wings, spread wide on a wingbeat) would turn it a different color for a moment.
  */
-function festive(svg: string): string {
+function festiveFor(kind: PetKind, look?: string): (c: string) => string {
+  const key = `${kind}:${look ?? ''}`;
+  const known = festives.get(key);
+  if (known) return known;
   const area = new Map<string, number>();
-  for (const m of svg.matchAll(/fill="(#[0-9a-fA-F]{6})" d="([^"]*)"/g)) {
-    const c = m[1].toLowerCase();
-    area.set(c, (area.get(c) ?? 0) + (m[2].match(/M/g)?.length ?? 0));
-  }
-  const hsl = new Map([...area.keys()].map((c) => [c, toHsl(c)]));
+  for (const pose of COAT_POSES)
+    for (const m of petSvg(kind, pose, look).matchAll(/fill="(#[0-9a-fA-F]{6})" d="([^"]*)"/g)) {
+      const c = m[1].toLowerCase();
+      area.set(c, (area.get(c) ?? 0) + (m[2].match(/M/g)?.length ?? 0));
+    }
   // Its main color: the most of it that isn't white (a ghost's, a panda's) or an eye or an outline.
-  const body = [...area].filter(([c]) => hsl.get(c)![2] >= 0.16 && hsl.get(c)![2] < 0.8).sort((x, y) => y[1] - x[1])[0]?.[0];
-  const [bh, bs, bl] = body ? hsl.get(body)! : [0, 0, 0.5];
+  const body = [...area].filter(([c]) => toHsl(c)[2] >= 0.16 && toHsl(c)[2] < 0.8).sort((x, y) => y[1] - x[1])[0]?.[0];
+  const [bh, bs, bl] = body ? toHsl(body) : [0, 0, 0.5];
   const family = (h: number, s: number, l: number) =>
     bs < 0.15 ? s < 0.18 && Math.abs(l - bl) < 0.22 : s >= 0.12 && Math.abs(((h - bh + 540) % 360) - 180) < 22 && Math.abs(l - bl) < 0.3;
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
   const to = new Map<string, string>();
-  for (const [c, [h, s, l]] of hsl) {
-    if (l < 0.12) to.set(c, c); // (eyes, noses, outlines: but not its dark fur, a red panda's legs, which go pine)
-    else if (family(h, s, l) && l < bl - 0.1) to.set(c, toHex(138, 0.5, clamp(0.34 + (l - bl) * 0.6, 0.18, 0.36))); // its shading and stripes: pine, like a Christmas sweater
-    else if (family(h, s, l)) to.set(c, toHex(354, 0.68, clamp(0.46 + (l - bl) * 0.9, 0.3, 0.66))); // red
-    else if (l >= 0.7) to.set(c, toHex(40, 0.25, clamp(0.9 + (l - 0.85) * 0.5, 0.86, 0.98))); // snow
-    else to.set(c, toHex(138, 0.5, clamp(l * 0.75, 0.2, 0.42))); // pine
-  }
-  return svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (_, c: string) => `fill="${to.get(c.toLowerCase()) ?? c}"`);
+  const turn = (c: string): string => {
+    const got = to.get(c);
+    if (got) return got;
+    const [h, s, l] = toHsl(c);
+    let out: string;
+    if (l < 0.12) out = c; // (eyes, noses, outlines: but not its dark fur, a red panda's legs, which go pine)
+    else if (family(h, s, l) && l < bl - 0.1) out = toHex(138, 0.5, clamp(0.34 + (l - bl) * 0.6, 0.18, 0.36)); // its shading and stripes: pine, like a Christmas sweater
+    else if (family(h, s, l)) out = toHex(354, 0.68, clamp(0.46 + (l - bl) * 0.9, 0.3, 0.66)); // red
+    else if (l >= 0.7) out = toHex(40, 0.25, clamp(0.9 + (l - 0.85) * 0.5, 0.86, 0.98)); // snow
+    else out = toHex(138, 0.5, clamp(l * 0.75, 0.2, 0.42)); // pine
+    to.set(c, out);
+    return out;
+  };
+  festives.set(key, turn);
+  return turn;
 }
-const coated = (svg: string, season: Season) =>
-  season === 'winter' ? festive(svg) : svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (_, c: string) => `fill="${coatColor(c.toLowerCase(), season)}"`);
+const coated = (svg: string, season: Season, kind: PetKind, look?: string) => {
+  const turn = season === 'winter' ? festiveFor(kind, look) : (c: string) => coatColor(c, season);
+  return svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (_, c: string) => `fill="${turn(c.toLowerCase())}"`);
+};
 
 const recolor = (svg: string, swap: Record<string, string>) => svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (all, c: string) => (swap[c.toLowerCase()] ? `fill="${swap[c.toLowerCase()]}"` : all));
 
@@ -3512,7 +3529,7 @@ export function petSvg(kind: PetKind, pose: Pose, look?: string, coat?: Season):
   let svg = cache.get(key);
   if (svg) return svg;
   if (pose.wear) svg = dress(petSvg(kind, { ...pose, wear: undefined }, look, coat), kind, pose, look, coat);
-  else if (coat) svg = coated(petSvg(kind, pose, look), coat);
+  else if (coat) svg = coated(petSvg(kind, pose, look), coat, kind, look);
   else svg = swap ? recolor(petSvg(kind, pose), swap) : toSvg(draw(kind, pose));
   cache.set(key, svg);
   return svg;
