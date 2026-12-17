@@ -3282,7 +3282,9 @@ function headAt(kind: PetKind, s: Pose): XY | null {
     while (!wide(y, x) && y < g.length - 1 && g[y + 1][x]) y++; // (…and back down off the tips of its ears)
     let x2 = x; // (an ear right over the eye: the skull's top is the widest bit under it)
     if (!wide(y, x)) for (let d = 1; d <= 3; d++) for (const c of [x - d, x + d]) if (x2 === x && wide(y, c)) x2 = c;
-    if (top - y >= 3 && wide(y + 1, x2)) y++; // (pulled down snug, if that leaves its eyes clear)
+    // Pulled down to its brow, the way a hat's worn: tall ears (a bunny's, a bat's, a fox's) then poke up out of it,
+    // instead of holding it up off its head.
+    y = Math.max(y, top - 1);
     at = seat(x2, y);
   } else {
     const filled = g.map((row) => row.map(Boolean));
