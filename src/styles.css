@@ -1023,17 +1023,14 @@ html.pet-near { cursor: pointer; }
 .pet.static .pet-sprite { filter: drop-shadow(0 0 3px rgba(255, 225, 77, 0.85)); } /* the raiju, charged up */
 .pet.blaze .pet-sprite { filter: drop-shadow(0 0 4px rgba(255, 138, 61, 0.9)); } /* the phoenix, about to be reborn */
 .pet.near .pet-sprite { filter: drop-shadow(0 0 1px var(--white)) drop-shadow(0 0 4px var(--sky)); } /* the one you're pointing at */
-.pet-ember, .pet-bub { position: absolute; bottom: 35%; font-size: 9px; color: #ff8a3d; pointer-events: none; opacity: 0; animation: pet-ember 1.2s ease-out forwards; }
-.pet-bub { bottom: 45%; font-size: 13px; color: #a5e6ff; animation-name: pet-bub; }
-@keyframes pet-ember { 0% { transform: translateY(0) scale(1); opacity: 1; } 100% { transform: translateY(16px) scale(0.4); opacity: 0; } }
+.pet-bub { position: absolute; bottom: 45%; font-size: 13px; color: #a5e6ff; pointer-events: none; opacity: 0; animation: pet-bub 1.2s ease-out forwards; }
 @keyframes pet-bub { 0% { transform: translate(0, 0) scale(0.5); opacity: 0.9; } 50% { transform: translate(4px, -18px) scale(1); } 100% { transform: translate(-2px, -38px) scale(1.2); opacity: 0; } }
-/* the dragon: its fire, and the wind off its wings (in the theme's text color, so it shows on every theme) */
-.pet-breath { position: absolute; left: 0; top: 0; pointer-events: none; transform-origin: 0 50%; filter: drop-shadow(0 0 5px rgba(255, 122, 47, 0.75)); }
-.pet-breath.own { top: auto; bottom: 0; }
+/* the dragon: the wind off its wings (in the theme's text color, so it shows on every theme) */
+.pet-fire { position: fixed; left: 0; bottom: 0; pointer-events: none; image-rendering: pixelated; } /* everything that's burning (petFire) */
 .pet-burn.eaten { scale: 0.1; transition: scale 0.25s ease-in; } /* (cerberus) */
 .pet-burn { position: absolute; bottom: 0; pointer-events: none; transform-origin: 50% 100%; filter: drop-shadow(0 0 4px rgba(255, 122, 47, 0.7)); animation: pet-burn 2s ease-out forwards; }
 @keyframes pet-burn { 0% { transform: scale(0.3, 0.2); } 12% { transform: scale(1.1, 1.25); } 25%, 60% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.7, 0.15); opacity: 0; } }
-.pet-breath svg, .pet-gust svg, .pet-burn svg { display: block; width: 100%; height: 100%; }
+.pet-gust svg, .pet-burn svg { display: block; width: 100%; height: 100%; }
 .pet-gust, .pet-dust { position: absolute; pointer-events: none; opacity: 0; color: var(--white); animation: pet-gust 0.85s ease-out forwards; }
 .pet-gust.draft { animation: pet-draft 0.6s ease-out forwards; }
 @keyframes pet-draft { 0% { transform: rotate(calc(var(--dir) * 50deg)) scale(calc(var(--dir) * 0.4), 0.5); opacity: 0; } 25% { opacity: 0.75; } 100% { transform: translate(var(--reach), 26px) rotate(calc(var(--dir) * 50deg)) scale(var(--dir), 0.9); opacity: 0; } }
@@ -1059,6 +1056,9 @@ body:has(.pets .pet) .toast { bottom: 92px; }
 .pet-dot i.gem { border-radius: 0; transform: rotate(45deg) scale(0.85); }
 .pet-dot.moon i { box-shadow: 0 0 10px 3px color-mix(in srgb, var(--sky) 70%, transparent); }
 .pet-dot.sun i { border-color: #ff8a2b; background: radial-gradient(circle at 42% 40%, #fff3c4 20%, #ffc23d 55%, #ff8a2b); box-shadow: 0 0 3px 1px #ffc23d, 0 0 10px 2px rgba(255, 138, 43, 0.6); }
+/* (burning in Cerberus's fire) */
+.pet-dot i { transition: background 0.45s, border-color 0.45s; }
+.pet-dot.burnt i { background: #3a3231; border-color: #ff7a2b; box-shadow: 0 0 8px 2px rgba(255, 122, 47, 0.7); }
 .pet-dot.charred { animation: pet-char 0.85s ease-in forwards; }
 .pet-ring { position: absolute; width: 16px; height: 16px; margin: 0 0 -8px -8px; border: 2px solid currentColor; border-radius: 50%; pointer-events: none; animation: pet-ring 0.65s ease-out forwards; }
 @keyframes pet-ring { from { transform: scale(0.6); opacity: 1; } to { transform: scale(3.4); opacity: 0; } }

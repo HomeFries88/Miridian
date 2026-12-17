@@ -24,8 +24,8 @@ export interface ReactStage extends Stage {
   patch(x: number): number | null;
   /** Eat the burning patches around x. */
   gobble(x: number): void;
-  /** Breathe some fire of its own from (x, y); `out` and `gone` say how far each end of it has got (0–1). */
-  flame(x: number, y: number, dir: 1 | -1, size: number, tilt: number, out: number, gone: number): void;
+  /** Breathe some fire of its own from (x, y), tipped `tilt`° down, this frame. */
+  flame(x: number, y: number, dir: 1 | -1, size: number, tilt: number): void;
   /** Mimic: somebody looked inside. SNAP! */
   spring(): void;
   /** Bakunawa: somebody's making a racket about the moon. */
@@ -164,10 +164,9 @@ const feast: Move = (c) => {
   if (b < 1) {
     if (once(c, 'woof', true)) c.say('WOOF!', 1200);
     const [x, y] = jaws(p);
-    c.flame(x, y, p.dir, 0.85, -16, ease(b / 0.25), ease((b - 0.6) / 0.4));
+    if (b < 0.7) c.flame(x, y, p.dir, 0.85, -16);
     return { pose: { pose: 'sit', tail: wag(c, 60), eyes: 'open', mouth: b < 0.75 }, sx: 1.12 - 0.12 * b, sy: 1.07 - 0.07 * b };
   }
-  c.drop('flame');
   if (once(c, 'pals', true)) c.answer('RAWR!', true), c.float('pet-heart', '♥');
   return s > GULP + BLOW + 1.6 ? null : { pose: { pose: 'sit', tail: wag(c, 70), eyes: 'happy', mouth: true } };
 };
@@ -337,8 +336,8 @@ const puff = (words: string): Move => (c) => {
   if (b > 0 && b < 1) {
     if (once(c, 'r', true)) c.say(words, 1600);
     const [x, y] = at(p, p.y > 3 ? 30 : p.kind === 'xiuhcoatl' ? 24 : 28, p.kind === 'xiuhcoatl' ? 11 : 7);
-    c.flame(x, y, p.dir, 0.55, 0, ease(b / 0.3), ease((b - 0.55) / 0.45));
-  } else c.drop('flame');
+    if (b < 0.65) c.flame(x, y, p.dir, 0.55, 0);
+  }
   return t > 2.8 ? null : rest(c, { mouth: b > 0 && b < 0.7, fire: t > 0.3 && b < 0.7 });
 };
 /** Flies round and round with them. */

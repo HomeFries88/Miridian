@@ -2781,30 +2781,16 @@ function wendigo(s: Pose): Pix {
     head(14, -8);
     return done();
   }
-  if (s.pose === 'run') {
-    // Down on all fours, loping over the snow on those long arms.
-    const g = running(p, s, SUPPLE, { hip: [6.6, 10.4], sh: [17.6, 6.6], r: [2.2, 1.8, 3.4], legs: [13, 17], reach: 1.2, flex: 1, rock: 1.1, coat: o, near: hi, far: v, paw: claw, farPaw: '#837c6c' });
-    g.legs('far');
-    const [bx, by] = g.back(0.8);
-    mane([[bx - 9, by, -2.6, 4], [bx - 5, by - 0.5, -2.5, 5], [bx - 1, by - 1.5, -2.4, 6.4]]);
-    g.body();
-    for (const t of [0.05, 0.25, 0.45, 0.65]) {
-      const [x, y] = g.back(t);
-      ragged(Math.round(x - 1), Math.round(y + 2), 3, hi);
-    }
-    g.legs('near');
-    p.ell(g.sh[0] + 2.4, g.sh[1] - 1.4, 3, 3, o); // neck
-    head(Math.round(17.6 + g.head[0]), Math.round(-2 + g.head[1]));
-    return done();
-  }
-  // On its hind legs, stooped, its long arms swinging.
+  // On its hind legs, stooped, its long arms swinging. Running, it throws itself forward: great long strides, knees high, arms pumping.
   const leap = s.pose === 'jump';
-  const ph = (st / 8) * Math.PI * 2;
-  const dip = leap ? 0 : Math.abs(Math.cos(ph)) * 1.2; // lower as its stride opens
-  const hip: [number, number] = [10, 7.4 + dip];
-  const sh: [number, number] = [13.4, -5.4 + dip];
-  const foot = (a: number): [number, number] => (leap ? (a ? [6, 19] : [12, 22]) : [9.6 + Math.cos(ph + a) * 5.4, GROUND - Math.max(-Math.sin(ph + a), 0) * 3]);
-  const hand = (a: number): [number, number] => (leap ? (a ? [23, 1] : [21, 5]) : [sh[0] + 2.6 - Math.cos(ph + a) * 4.4, 11.6 + dip * 0.6 - Math.abs(Math.cos(ph + a)) * 1.2]);
+  const fast = s.pose === 'run';
+  const ph = (st / (fast ? RUN_FRAMES : 8)) * Math.PI * 2;
+  const open = Math.abs(Math.cos(ph));
+  const dip = leap ? 0 : fast ? (1 - open) * 1.8 : open * 1.2; // walking, lower as its stride opens; running, as its weight comes down on a leg
+  const hip: [number, number] = [fast ? 9 : 10, 7.4 + dip];
+  const sh: [number, number] = [fast ? 16.6 : 13.4, (fast ? -3.4 : -5.4) + dip];
+  const foot = (a: number): [number, number] => (leap ? (a ? [6, 19] : [12, 22]) : fast ? [10 + Math.cos(ph + a) * 9, GROUND - Math.max(-Math.sin(ph + a), 0) * 7 - Math.max(-Math.cos(ph + a), 0) * 2] : [9.6 + Math.cos(ph + a) * 5.4, GROUND - Math.max(-Math.sin(ph + a), 0) * 3]);
+  const hand = (a: number): [number, number] => (leap ? (a ? [23, 1] : [21, 5]) : fast ? [sh[0] + 2 - Math.cos(ph + a) * 8.4, sh[1] + 12.4 - Math.max(-Math.cos(ph + a), 0) * 6 - Math.max(Math.cos(ph + a), 0) * 1.6] : [sh[0] + 2.6 - Math.cos(ph + a) * 4.4, 11.6 + dip * 0.6 - Math.abs(Math.cos(ph + a)) * 1.2]);
   arm([sh[0] + 1.4, sh[1]], hand(Math.PI), v);
   leg(hip, foot(Math.PI), v);
   mane([[sh[0] - 2.6, sh[1] + 7.4, -2.95, 3.6], [sh[0] - 3, sh[1] + 4.4, -2.85, 4.6], [sh[0] - 3, sh[1] + 1.6, -2.65, 5.2], [sh[0] - 1.8, sh[1] - 1, -2.35, 5]]);
@@ -2886,6 +2872,8 @@ export interface Gait {
   air: 0 | 1 | 2;
   /** Floats: it glides along, barely rising and falling, and is drawn with six times the frames. */
   floats?: boolean;
+  /** On two legs: one step is as high as the next. */
+  even?: boolean;
   /** Runs faster than its walking speed would suggest. */
   pace?: number;
   kicks: 'dust' | 'foxfire' | 'embers' | 'sparkles' | 'bubbles' | 'bolts' | 'snow';
@@ -2908,14 +2896,14 @@ export const GAITS: Partial<Record<PetKind, Gait>> = {
   cerberus: { stride: 66, lift: 7, air: 2, pace: 1.1, kicks: 'embers' },
   raiju: { stride: 78, lift: 5, air: 2, pace: 1.35, kicks: 'bolts' },
   xiuhcoatl: { stride: 58, lift: 0, air: 0, floats: true, pace: 1.25, kicks: 'embers' },
-  wendigo: { stride: 84, lift: 8, air: 2, pace: 1.35, kicks: 'snow' },
+  wendigo: { stride: 104, lift: 9, air: 2, floats: true, even: true, pace: 1.35, kicks: 'snow' },
 };
 /** Which frame to draw, `u` (0–1) of the way through its stride. */
 export const runFrame = ({ floats }: Gait, u: number) => (floats ? Math.floor(u * RUN_FRAMES * 6) / 6 : Math.floor(u * RUN_FRAMES));
 /** How high a runner is, `u` (0–1) of the way through its stride. */
-export function runHeight({ lift, air, floats }: Gait, u: number): number {
+export function runHeight({ lift, air, floats, even }: Gait, u: number): number {
   const v = u - 0.5 / RUN_FRAMES; // gathered in the middle of frame 0, stretched in the middle of frame 3
-  if (floats) return (0.5 + 0.5 * Math.cos(v * Math.PI * 4)) * lift * (u > 1 / 3 && u < 5 / 6 ? 1 : 0.7);
+  if (floats) return (0.5 + 0.5 * Math.cos(v * Math.PI * 4)) * lift * (even || (u > 1 / 3 && u < 5 / 6) ? 1 : 0.7);
   if (air === 1) return Math.max(Math.cos(v * Math.PI * 2), 0) * lift;
   if (air === 2) return Math.max(Math.cos(v * Math.PI * 4), 0) * lift * (u > 0.33 && u < 0.83 ? 1 : 0.6);
   return 0;
@@ -3002,43 +2990,8 @@ export function flameSvg(i: number, fiery = false): string {
   return `<svg viewBox="0 0 ${FLAME_W} ${FLAME_H}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${out}</svg>`;
 }
 
-// ── The dragon's fire: a roaring cone, widening from its mouth (drawn facing right) ──
+/** How far the dragon's fire reaches (see petFire). */
 export const BREATH_W = 30;
-export const BREATH_H = 15;
-export const BREATH_COUNT = 4;
-const breaths = new Map<string, string>();
-/**
- * `from` and `to` (0–1): how much of the stream is there. It pours out as `to` goes up to 1;
- * once the mouth shuts, `from` goes up to 1 as the last of it flies on to the target.
- */
-export function breathSvg(i: number, from = 0, to = 1): string {
-  const n = i % BREATH_COUNT;
-  const key = `${n}|${from.toFixed(2)}|${to.toFixed(2)}`;
-  const had = breaths.get(key);
-  if (had) return had;
-  const p = new Pix();
-  const mid = BREATH_H / 2;
-  /** One layer of flame: puffs along the cone, flickering from frame to frame. */
-  const layer = (len: number, girth: number, c: string) => {
-    const lo = from * BREATH_W, hi = Math.max(to * len, 2);
-    for (let x = 1 + lo; x < hi; x += 1.5) {
-      const u = x / BREATH_W;
-      const wob = Math.sin(x * 0.75 - n * 1.6) * u * 2.2;
-      const r = (0.7 + u * 6.2) * girth * (x > hi - 5 ? 0.72 : 1) * (from ? Math.min((x - lo + 1) / 6, 1) : 1); // (tapering to nothing at the tail end)
-      p.ell(x, mid + wob, 1.8, Math.max(r, 0.6), c);
-    }
-  };
-  layer(27, 1, '#d8402a');
-  layer(25, 0.78, '#ff7a2b');
-  layer(20, 0.55, '#ffc23d');
-  layer(12, 0.38, '#fff3c4');
-  // Tongues and sparks breaking off the end.
-  const bits: XY[] = [[27, 3], [28, 8], [26, 12], [29, 5]];
-  if (to > 0.9) bits.forEach(([x, y], j) => p.px(x - ((n + j) % 3), y + ((n + j) % 2), j % 2 ? '#ffc23d' : '#ff7a2b'));
-  const svg = toSvg(p, BREATH_W, BREATH_H);
-  breaths.set(key, svg);
-  return svg;
-}
 
 // ── Wind: a curling gust, drawn blowing to the right ──
 export const GUST_W = 18;

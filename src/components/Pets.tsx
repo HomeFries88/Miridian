@@ -8,8 +8,9 @@ import { boltSvg, type PropName } from '../lib/petProps';
 import { popoutOpen } from '../lib/popout';
 import { NEAR, NIBBLE, REACTS, type Power, type ReactStage, type Reaction } from '../lib/petReacts';
 import { DOT_ACTS, catchDots, dropDots, keepDots, readyDots, type DotRef, type DotStage } from '../lib/petDots';
+import { breatheFire, douse, ember, smoke, tickFire, type Nozzle } from '../lib/petFire';
 import { jump, type Trip } from '../lib/petJumps';
-import { ART_H, ART_W, BREATH_COUNT, BREATH_H, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, breathSvg, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseHeight, poseKey, runFrame, runHeight, walkStep, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { ART_H, ART_W, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseHeight, poseKey, runFrame, runHeight, walkStep, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
 /*
@@ -139,7 +140,8 @@ interface Pet {
   beat: number;
   effort: number;
   tilt: number;
-  breath: HTMLElement | null; // its fire, while it's breathing it
+  breath: boolean; // breathing fire this very moment
+  nozzle: Nozzle | null; // …and where from (see petFire)
   neck: number; // how far its neck is stretched out to breathe fire in a swoop (0–1)
   /** …and its swoop: where it starts and ends (x), its height at the start and top, and where it last set alight. */
   swoop: { x0: number; x1: number; y0: number; top: number; burnt: number; pulledUp: boolean } | null;
@@ -200,11 +202,11 @@ const SPRAY = 1.7;
 const PULL = 1;
 const SWOOP = CLIMB + DIVE + SPRAY + PULL;
 const LOW = 21;
-/** …and how much further its fire reaches then. */
+/** …how long before it levels out it opens its mouth, and how much further its fire reaches then. */
+const EARLY = 0.42;
 const STRETCH = 1.25;
 /** How steeply it points its neck, and so its fire, at the ground in a swoop (px down per px across). */
 const AT_GROUND = 0.5;
-const SWOOP_AIM = (Math.atan(AT_GROUND) * 180) / Math.PI;
 const smooth = (u: number) => {
   const v = Math.min(Math.max(u, 0), 1);
   return v * v * (3 - 2 * v);
@@ -507,33 +509,6 @@ function burn(wrap: HTMLElement | null, x: number) {
   next();
 }
 
-/**
- * The dragon shuts its mouth: the last of its fire leaves it and flies on to where it was aimed,
- * trailing off from the mouth end. `vx`: how fast the dragon was flying, so the fire keeps up with it.
- */
-function letFly(wrap: HTMLElement | null, fire: HTMLElement, pet: HTMLElement, vx: number) {
-  if (!wrap) return fire.remove();
-  const at = new DOMMatrix(getComputedStyle(pet).transform);
-  const aim = fire.style.transform;
-  wrap.appendChild(fire);
-  fire.style.top = 'auto';
-  fire.style.bottom = `${H - BREATH_H * SCALE}px`; // (its top lines up with the top of the sprite, as before)
-  const t0 = performance.now();
-  const frame = () => {
-    const u = (performance.now() - t0) / 480;
-    if (u >= 1 || !fire.isConnected) return fire.remove();
-    const key = `${Math.floor(u * 10)}`;
-    if (fire.dataset.n !== `out${key}`) {
-      fire.dataset.n = `out${key}`;
-      fire.innerHTML = breathSvg(+key, 0.04 + u * 0.86, 1);
-    }
-    fire.style.transform = `translate(${(at.e + vx * u * 0.48).toFixed(1)}px, ${at.f.toFixed(1)}px) ${aim} translateX(${(u * 16).toFixed(1)}px)`;
-    fire.style.opacity = `${Math.min((1 - u) / 0.3, 1).toFixed(2)}`;
-    requestAnimationFrame(frame);
-  };
-  frame();
-}
-
 /** Cerberus is this much bigger as one three-headed pup than the other pets; each wolf on its own is WOLF. */
 const FUSED = 1.2;
 const WOLF = 0.88;
@@ -669,7 +644,8 @@ export function Pets({ page }: { page: string }) {
         beat: 0,
         effort: 0,
         tilt: 0,
-        breath: null,
+        breath: false,
+        nozzle: null,
         neck: 0,
         swoop: null,
         fusedAt: 0,
@@ -749,8 +725,7 @@ export function Pets({ page }: { page: string }) {
     for (const w of p.split?.twins ?? []) w.el.remove();
     p.split = null;
     p.fusedAt = 0;
-    p.breath?.remove();
-    p.breath = null;
+    p.breath = false;
     p.neck = 0;
     p.swoop = null;
     endAct(p);
@@ -762,7 +737,8 @@ export function Pets({ page }: { page: string }) {
     if (lastPage.current === page) return;
     lastPage.current = page;
     const now = performance.now();
-    wrap.current?.querySelectorAll('.pet-burn, .pet-rainbow, .pets > .pet-breath').forEach((el) => el.remove());
+    wrap.current?.querySelectorAll('.pet-burn, .pet-rainbow').forEach((el) => el.remove());
+    douse();
     pets.current.forEach((p, i) => {
       if (p.hidden) return;
       p.hidden = true;
@@ -1247,7 +1223,7 @@ export function Pets({ page }: { page: string }) {
           ...stageFor(p, dt),
           from,
           spot: () => (x !== null ? [x, 8] : power === 'fire' ? fireTip(from) : [from.x + W / 2, from.base + from.y + 20]),
-          on: () => (power === 'fire' ? (x !== null ? patch(x) !== null : !!from.breath) : power === 'rebirth' ? from.mode === 'rebirth' : power === 'howl' ? !!from.split : power === 'dream' ? from.mode === 'sleep' && !from.hidden : HABITS[from.kind] ? !!from.act?.mem.on : true),
+          on: () => (power === 'fire' ? (x !== null ? patch(x) !== null : from.breath) : power === 'rebirth' ? from.mode === 'rebirth' : power === 'howl' ? !!from.split : power === 'dream' ? from.mode === 'sleep' && !from.hidden : HABITS[from.kind] ? !!from.act?.mem.on : true),
           racket: () => void (from.act && (from.act.mem.noise = 1)),
           spring: () => {
             if (from.kind !== 'mimic' || from.mode !== 'cast' || from.sprungAt) return; // (it's gone off, or somebody else got there first)
@@ -1270,22 +1246,8 @@ export function Pets({ page }: { page: string }) {
                 setTimeout(() => el.remove(), 260);
               }
           },
-          flame: (fx, fy, dir, size, tilt, out, gone) => {
-            let f = a.props.get('flame');
-            if (!f) {
-              f = { el: document.createElement('div'), name: 'page' };
-              f.el.className = 'pet-breath own';
-              f.el.style.width = `${BREATH_W * SCALE}px`;
-              f.el.style.height = `${BREATH_H * SCALE}px`;
-              wrap.current?.appendChild(f.el);
-              a.props.set('flame', f);
-            }
-            const key = `${Math.floor(now / 75) % BREATH_COUNT}|${out.toFixed(1)}|${gone.toFixed(1)}`;
-            if (f.el.dataset.n !== key) {
-              f.el.dataset.n = key;
-              f.el.innerHTML = gone >= 0.95 ? '' : breathSvg(Math.floor(now / 75) % BREATH_COUNT, gone * 0.9, Math.max(out, 0.1));
-            }
-            f.el.style.transform = `translate(${fx.toFixed(1)}px, ${((BREATH_H * SCALE) / 2 - fy).toFixed(1)}px) scaleX(${dir}) rotate(${tilt}deg) scale(${size})`;
+          flame: (fx, fy, dir, size, tilt) => {
+            p.nozzle = breatheFire(p.nozzle, now, fx, fy, dir, (-tilt * Math.PI) / 180, BREATH_W * SCALE * size, size);
           },
           answer: (text, heart) => {
             if (from.hidden || !all.includes(from)) return;
@@ -1413,7 +1375,7 @@ export function Pets({ page }: { page: string }) {
         if (p.cue && p.act?.habit) endAct(p), start(p, 'idle', 500); // (drops what it was doing)
         if (p.cue && !p.act) {
           if (modal) p.cue.until = Math.max(p.cue.until, now + 4000); // (waits for a dialog to close)
-          const busy = modal || breakNow || p.napOnBreak || !!p.split || !!p.shift || p.mode === 'spawn' || p.mode === 'leap' || p.mode === 'rebirth' || p.mode === 'swoop' || !!p.breath;
+          const busy = modal || breakNow || p.napOnBreak || !!p.split || !!p.shift || p.mode === 'spawn' || p.mode === 'leap' || p.mode === 'rebirth' || p.mode === 'swoop' || p.breath;
           // On its feet first: out of bed, and down from mid-hop.
           const ready = p.down <= 0 && (fly || p.y < 1);
           if (now > p.cue.until) endCue(p);
@@ -1960,7 +1922,7 @@ export function Pets({ page }: { page: string }) {
               p.y += p.vy * (p.vy > 0 && !still ? 1 + w.heave * p.effort * Math.sin(2 * Math.PI * (p.beat - 0.08)) : 1) * dt;
               if (!still && (p.effort > 0.6 || braking) && Math.floor(p.beat - 0.4) > Math.floor(before - 0.4)) {
                 if (p.kind === 'dragon' && p.y - floor > 14) downdraft(wrap.current, p.x + W / 2, p.y - 4);
-                if (p.kind === 'phoenix') for (let i = 0; i < 4; i++) float(p, 'pet-ember', '▪', pick(['#ff8a3d', '#ffd166', '#e2504f']));
+                if (p.kind === 'phoenix') for (let i = 0; i < 4; i++) ember(p.x + rand(0.2, 0.8) * W, p.y + rand(10, 26), { vx: rand(-26, 26), vy: rand(-50, -10) });
               }
               if (down && p.y <= floor + 0.5) {
                 p.grounded = true;
@@ -2143,10 +2105,10 @@ export function Pets({ page }: { page: string }) {
         const swooping = p.mode === 'swoop' && !!p.swoop;
         const blowFor = swooping ? SPRAY : FIRE;
         const blow = swooping ? SPRAY + PULL - (p.until - now) / 1000 : p.kind === 'dragon' && p.mode === 'cast' ? FIRE - (p.until - now) / 1000 : -1;
-        const breathing = blow >= 0 && blow < blowFor;
+        const breathing = blow >= (swooping ? -EARLY : 0) && blow < blowFor;
         if (p.kind === 'dragon') {
           // Swooping, its neck stretches out straight as it breathes in, and curls back up once the fire's out.
-          const aiming = swooping && blow > -0.6 && blow < SPRAY;
+          const aiming = swooping && blow > -EARLY - 0.5 && blow < SPRAY;
           p.neck = aiming && breathing ? 1 : Math.min(Math.max(p.neck + (aiming ? dt / 0.45 : -dt / 0.4), 0), 1);
         }
         const reachOut = Math.round(smooth(p.neck) * 6) / 6;
@@ -2279,7 +2241,7 @@ export function Pets({ page }: { page: string }) {
           p.el.classList.toggle('cinder', look === 'cerberus');
           p.el.classList.toggle('big', look === 'cerberus' && !three);
           p.el.classList.toggle('antlers', look === 'wendigo' && pose.pose !== 'sleep');
-          p.el.classList.toggle('upright', look === 'wendigo' && (pose.pose === 'walk' || pose.pose === 'jump'));
+          p.el.classList.toggle('upright', look === 'wendigo' && ['walk', 'jump', 'run'].includes(pose.pose));
           p.el.classList.toggle('static', look === 'raiju' && !!pose.fire);
           p.el.classList.toggle('blaze', (p.mode === 'rebirth' && !!p.ashAt && p.burst === 0) || !!p.act?.mem.blaze);
         }
@@ -2288,8 +2250,9 @@ export function Pets({ page }: { page: string }) {
         if (!still) {
           const every = (n: number) => Math.random() < dt * n;
           if (look === 'unicorn' && (p.mode === 'cast' ? every(7) : moving && every(1.4))) float(p, 'pet-spark', '✦', pick(PASTELS));
-          if (look === 'phoenix' && pose.pose !== 'sleep' && (p.mode === 'rebirth' ? every(6) : moving && every(3))) float(p, 'pet-ember', '▪', pick(['#ff8a3d', '#ffd166', '#e2504f']));
-          if (look === 'cerberus' && pose.pose !== 'sleep' && (pose.mouth ? every(5) : every(0.5))) float(p, 'pet-bub', '▪', pick(['#ff6a2b', '#ffa63d'])); // sparks
+          if (look === 'phoenix' && pose.pose !== 'sleep' && (p.mode === 'rebirth' ? every(14) : moving && every(8))) ember(p.x + W / 2 - p.dir * rand(-6, 24), p.base + p.y + rand(8, 28));
+          if (look === 'cerberus' && pose.pose !== 'sleep' && (pose.mouth || run ? every(8) : every(0.6))) ember(p.x + rand(0.2, 0.8) * W, p.base + p.y + rand(14, 40), { vy: rand(18, 44), colors: ['#ff6a2b', '#ffa63d'] }); // sparks
+          if (look === 'xiuhcoatl' && moving && !shot && every(run ? 16 : 6)) ember(p.x + W / 2 - p.dir * 42, p.base + p.y + 14, { vy: rand(8, 34) }); // its burning tail
           if (look === 'axolotl' && (p.mode === 'cast' ? every(5) : every(0.12))) float(p, 'pet-bub', '○');
           if (look === 'bakunawa' && moving && every(0.7)) float(p, 'pet-bub', '○');
           if (look === 'raiju' && pose.pose !== 'sleep' && (pose.fire ? every(6) : moving && every(0.6))) float(p, 'pet-spark', '▪', pick(['#ffe14d', '#fffbe0']));
@@ -2300,31 +2263,26 @@ export function Pets({ page }: { page: string }) {
 
         // ── Dragon fire: pours out of its mouth, angled down a little when it's in the air ──
         if (p.kind === 'dragon' && p.el) {
+          // Where its mouth is on the screen, tipped as far as it is.
+          const [mx, my] = swooping ? glideMouth(AT_GROUND) : DRAGON_MOUTH[p.aloft ? 'fly' : 'sit'];
+          const tip = (rot * Math.PI) / 180;
+          const [lx, ly] = [mx * SCALE - W / 2, my * SCALE - H / 2];
+          const x = W / 2 + p.dir * (lx * Math.cos(tip) - ly * Math.sin(tip));
+          const high = p.base + p.y + bob + H / 2 - (lx * Math.sin(tip) + ly * Math.cos(tip));
           if (!breathing) {
             if (p.breath) {
-              letFly(wrap.current, p.breath, p.el, swooping && p.swoop ? ((p.swoop.x1 - p.swoop.x0) * 0.4) / SPRAY : 0);
-              p.breath = null;
+              p.breath = false;
               if (p.alt > 70) p.alt = rand(24, 52); // back down from the chart
-              for (let i = 0; i < 3; i++) float(p, 'pet-bub', '▪', pick(['#9aa3ad', '#c3c9d0'])); // a little smoke
+              for (let i = 0; i < 3; i++) smoke(p.x + x + p.dir * rand(0, 8), high);
             }
           } else {
             if (!p.breath) {
-              p.breath = document.createElement('div');
-              p.breath.className = 'pet-breath';
-              p.breath.style.width = `${BREATH_W * SCALE}px`;
-              p.breath.style.height = `${BREATH_H * SCALE}px`;
-              p.el.appendChild(p.breath);
+              p.breath = true;
               say(p, 'RAWR!', 1300);
             }
-            const n = Math.floor(blow * 13) % BREATH_COUNT;
-            const out = Math.min(Math.ceil((blow / 0.28) * 8) / 8 || 0.125, 1); // the front of it rushing out
-            if (p.breath.dataset.n !== `${n}|${out}`) {
-              p.breath.dataset.n = `${n}|${out}`;
-              p.breath.innerHTML = breathSvg(n, 0, out);
-            }
-            const [mx, my] = swooping ? glideMouth(AT_GROUND) : DRAGON_MOUTH[p.aloft ? 'fly' : 'sit'];
-            const size = swooping ? STRETCH : 1;
-            const x = p.dir === 1 ? mx * SCALE : W - mx * SCALE;
+            // Every lick of it is on its own from here: it stays about where it was breathed, and the dragon flies on.
+            const speed = swooping && p.swoop ? ((p.swoop.x1 - p.swoop.x0) * 0.47) / SPRAY : 0;
+            p.nozzle = breatheFire(p.nozzle, now, p.x + x, high, p.dir, -tip - (swooping ? Math.atan(AT_GROUND) : ((p.aloft ? 14 : 4) * Math.PI) / 180), BREATH_W * SCALE * (swooping ? STRETCH : 1) * 1.1, 1, speed);
             if (p.prey && !swooping && blow > 0.5) char(wrap.current, p);
             if (p.swoop && swooping && blow > 0.25) {
               // Where the fire hits the ground, it catches.
@@ -2344,7 +2302,6 @@ export function Pets({ page }: { page: string }) {
                   }
               }
             }
-            p.breath.style.transform = `translate(${x}px, ${my * SCALE - (BREATH_H * SCALE) / 2}px) scaleX(${p.dir}) rotate(${swooping ? SWOOP_AIM : p.aloft ? 14 : 4}deg) scale(${size}, 1)`;
           }
         }
 
@@ -2444,6 +2401,7 @@ const extra = p.kids.length - DUCKLINGS;
           } else p.bubble.classList.remove('on');
         }
       }
+      tickFire(wrap.current, dt);
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);

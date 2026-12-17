@@ -8,6 +8,7 @@
  * if the dot isn't in view, the pets do their usual moves (petActs).
  */
 import { ART_H, ART_W, type PetKind } from './petArt';
+import { blaze, crumble } from './petFire';
 import { ACTS, newSun, SCALE, arc, at, clamp, digest, ease, faceRoom, go, hop, once, trunk, wag, type Frame, type Stage } from './petActs';
 
 const W = ART_W * SCALE;
@@ -106,6 +107,8 @@ interface At {
   glow?: boolean;
   /** …like the sun, not the moon. */
   sun?: boolean;
+  /** On fire, and going black. */
+  burnt?: boolean;
 }
 function put(wrap: HTMLElement, ref: DotRef, x: number, y: number, o: At = {}) {
   const el = stand(wrap, ref);
@@ -113,6 +116,7 @@ function put(wrap: HTMLElement, ref: DotRef, x: number, y: number, o: At = {}) {
   el.style.opacity = `${o.opacity ?? 1}`;
   el.classList.toggle('moon', !!o.glow);
   el.classList.toggle('sun', !!o.sun);
+  el.classList.toggle('burnt', !!o.burnt);
 }
 
 /**
@@ -172,6 +176,8 @@ export interface DotStage extends Stage {
   /** Dragon: where to be, facing `dir`, for its fire to reach (x, y). */
   aimAt(x: number, y: number, dir: 1 | -1): [number, number];
 }
+/** So many a second: how many this frame. */
+const every = (c: DotStage, rate: number) => Math.floor(rate * c.dt + Math.random());
 /** A ripple and a few bits flying off at (x, y). */
 function ring(c: DotStage, x: number, y: number, color = 'var(--sky)') {
   const el = document.createElement('div');
@@ -692,15 +698,33 @@ export const DOT_ACTS: Partial<Record<PetKind, DotAct>> = {
     return f;
   },
 
-  /** Done (exam): it swells into a moon, and the three wolves howl at it. */
+  /** Done (exam): it swells into a moon, the three wolves howl at it, and it bursts into flames: all that's left is ash on the wind. */
   cerberus(c) {
     const { p, t, mem: m, dots: [dot] } = c;
     const f = ACTS.cerberus!(c);
     const u = ease((t - 0.2) / 1.5);
     m.x ??= dot.from.x;
     m.x += (p.x + W / 2 - m.x) * Math.min(c.dt * 2.5, 1);
-    const set = ease((t - (m.there || t) - 4) / 0.7); // fades as they come back together
-    put(c.wrap, dot, m.x, lerp(dot.from.y, clamp(dot.from.y, 130, 190), u) - set * 20, { sx: lerp(1, 24 / dot.from.r, u), opacity: 1 - set, glow: u > 0.5 });
+    const s = m.there ? t - m.there : 0; // (since it split: it howls from 1.1 to 3.7)
+    const CATCH = 1.8, CRUMBLE = 2.9;
+    const R = 24;
+    const y = lerp(dot.from.y, clamp(dot.from.y, 130, 190), u);
+    if (s > CRUMBLE) {
+      if (once(c, 'ash', true)) {
+        dot.stand?.remove();
+        dot.stand = null;
+        crumble(m.x, y, R);
+        [m.ax, m.ay] = [m.x, y];
+      }
+      if (s < CRUMBLE + 0.35) blaze(m.ax, m.ay, R * 0.8, every(c, 40)); // the last of the flames
+      return f;
+    }
+    const lit = s - CATCH;
+    if (lit > 0) {
+      if (once(c, 'whoosh', true)) blaze(m.x, y, R, 46, 34);
+      blaze(m.x, y, R, every(c, 95));
+    }
+    put(c.wrap, dot, m.x + (lit > 0 ? Math.sin(t * 58) * 1.2 : 0), y, { sx: lerp(1, R / dot.from.r, u), glow: u > 0.5 && lit < 0, burnt: lit > 0.1 });
     return f;
   },
 };
