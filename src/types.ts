@@ -18,11 +18,17 @@ export interface Assignment {
   updatedAt?: number; // epoch ms of the last change (set by the store) — newest wins when syncing
   /** Epoch ms its type, due date or importance last changed (from when it was added; unset: its createdAt). See lib/milestones. */
   shapedAt?: number;
+  /** Minutes of it checked off in the daily plan (unlike minutesLogged, which can also be typed in by hand). See lib/milestones. */
+  planMinutes?: number;
 }
 /** A creature's progress toward its new look: what has counted ([assignment id, or a day's key; the day; points]), and the day it was reached. */
 export interface PetProgress {
   got: [string, string, number?][];
   at?: string;
+  /** The clean-record way (for the creatures that have one): the days that counted… */
+  alt?: string[];
+  /** …and the days something was overdue (which start a streak over). */
+  broke?: string[];
 }
 
 /** Marker left when an assignment is deleted, so sync doesn't bring it back from an older copy. */
@@ -90,6 +96,8 @@ export interface Settings {
   petLooks?: Partial<Record<import('./lib/petArt').PetKind, string>>;
   /** Pets: today's plan was all done at `at` (it counts toward the unicorn's look if it's still done a little later). */
   petPlanDone?: { day: string; at: number };
+  /** Pets: days something overdue was deleted or pushed back (so the day doesn't count as a clean record). */
+  petBlots?: string[];
 }
 
 export interface PlanSegment {

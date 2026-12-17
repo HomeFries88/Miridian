@@ -79,7 +79,8 @@ export function merge(local: PersistedState, remote: PersistedState, now = Date.
   const won = newer(local.settings, lt, remote.settings, rt);
   // (Progress toward the pets' new looks is kept from both: whatever either device counted.)
   const petProgress = mergeProgress(local.settings.petProgress, remote.settings.petProgress);
-  const settings = petProgress ? { ...won, petProgress } : won;
+  const blots = [...new Set([...(local.settings.petBlots ?? []), ...(remote.settings.petBlots ?? [])])].sort();
+  const settings = { ...won, ...(petProgress && { petProgress }), ...(blots.length && { petBlots: blots }) };
 
   return { schemaVersion: 1, assignments, settings, settingsAt: Math.max(lt, rt), deleted, plan: local.plan };
 }

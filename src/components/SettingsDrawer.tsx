@@ -7,7 +7,7 @@ import { SyncSettings } from './SyncSettings';
 import { THEME_GROUPS } from '../lib/themes';
 import { FIRST_TAILS, tailsFor, toNextTail } from '../lib/moments';
 import { LOOKS, PETS, petSvg, type PetKind } from '../lib/petArt';
-import { AGED, CAP, MILESTONES, SETTLE, progressOf, type Milestone } from '../lib/milestones';
+import { AGED, CAP, MILESTONES, SETTLE, altOf, progressOf, type Milestone } from '../lib/milestones';
 import { POWERS, REACTS, type Power } from '../lib/petReacts';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { IMPORTANT_THRESHOLD, URGENT_DAYS, linesOf, typeColor } from '../lib/scoring';
@@ -385,14 +385,27 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
                 <p className="dim small">
                   Some creatures earn a whole new look by doing their thing. Only real work counts toward them: each assignment once, if it was on your list as it is
                   (same type, due date and importance) at least {AGED / 3600e3} hours before you finished it, and it’s still done {SETTLE / 60e3} minutes later. Up to {CAP} a day count toward
-                  each look, and the sample assignments don’t count.
+                  each look, and the sample assignments don’t count. Overdue work only counts if it was on your list before it went late, early work if it was on your
+                  list for a day or more, and exams and projects if you checked off at least half their time (and at least 30 minutes) in your plan.
+                </p>
+                <p className="dim small">
+                  Never late? The phoenix and the baku can also be earned by keeping a clean record. Deleting something overdue, or pushing back its due date, spoils
+                  that day.
                 </p>
                 <div className="choice-grid">
                   {(Object.entries(MILESTONES) as [PetKind, Milestone][]).map(([kind, m]) => {
                     const look = LOOKS[kind]!;
                     const info = PETS.find((p) => p.id === kind)!;
                     const progress = settings.petProgress?.[kind];
-                    const n = Math.min(progressOf(progress, m), m.goal);
+                    const bar = (n: number, goal: number, what: string, unit = '') => (
+                      <span className="look-bar" role="progressbar" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={Math.min(n, goal)} aria-label={what}>
+                        <i style={{ width: `${(Math.min(n, goal) / goal) * 100}%` }} />
+                        <em>
+                          {Math.min(n, goal)} / {goal}
+                          {unit}
+                        </em>
+                      </span>
+                    );
                     const got = !!progress?.at;
                     const wearing = settings.petLooks?.[kind] === look.id;
                     return (
@@ -414,12 +427,16 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
                             </button>
                           </div>
                         ) : (
-                          <span className="look-bar" role="progressbar" aria-valuemin={0} aria-valuemax={m.goal} aria-valuenow={n} aria-label={m.what}>
-                            <i style={{ width: `${(n / m.goal) * 100}%` }} />
-                            <em>
-                              {n} / {m.goal}
-                            </em>
-                          </span>
+                          <>
+                            {bar(progressOf(progress, m), m.goal, m.what)}
+                            {m.or && (
+                              <>
+                                <span className="look-or">or</span>
+                                <span className="choice-hint">{m.or.what}</span>
+                                {bar(altOf(progress, m), m.or.goal, m.or.what, m.or.by === 'streak' ? ' in a row' : ' days')}
+                              </>
+                            )}
+                          </>
                         )}
                       </div>
                     );

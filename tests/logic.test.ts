@@ -14,7 +14,7 @@ import { BACKS } from '../src/lib/petBacks';
 import { CLIMBERS, jump } from '../src/lib/petJumps';
 import { calledOff } from '../src/lib/petDots';
 import { grabFrom } from '../src/lib/petActs';
-import { AGED, CAP, MILESTONES, SETTLE, mergeProgress, progressOf, settle } from '../src/lib/milestones';
+import { AGED, CAP, MILESTONES, SETTLE, altOf, blot, mergeProgress, progressOf, settle } from '../src/lib/milestones';
 import { LOOKS } from '../src/lib/petArt';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
@@ -830,7 +830,7 @@ console.log('tour: every step has something to point at');
   };
   const run = (assignments: Assignment[], settings: Partial<typeof DEFAULT_SETTINGS> = {}, when = now) => settle({ assignments, settings: { ...DEFAULT_SETTINGS, ...settings }, today }, when);
   const got = (r: ReturnType<typeof run>, pet: PetKind) => r?.petProgress?.[pet]?.got.length ?? 0;
-  const exam = (o: Parameters<typeof job>[0] = {}) => job({ type: 'exam', ...o });
+  const exam = (o: Parameters<typeof job>[0] = {}) => job({ type: 'exam', planMinutes: 30, ...o });
 
   assert.equal(got(run([exam()]), 'cerberus'), 1, 'a real exam counts');
   assert.equal(run([exam({ added: 1 })]), null, 'added and ticked off straight away: no');
@@ -839,6 +839,13 @@ console.log('tour: every step has something to point at');
   assert.equal(run([exam({ completed: false })]), null, 'undone: no');
   assert.equal(run([exam({ id: 'sample-1' })]), null, 'samples: no');
   assert.equal(run([job({ type: 'event' })]), null, 'events: no');
+  // Exams and projects: only if you studied for them in the plan.
+  assert.equal(got(run([exam({ planMinutes: 0, minutesLogged: 60 })]), 'cerberus'), 0, 'typed-in minutes: no');
+  assert.equal(got(run([exam({ estimatedMinutes: 120, planMinutes: 40 })]), 'cerberus'), 0, 'not half of it');
+  assert.equal(got(run([exam({ estimatedMinutes: 120, planMinutes: 60 })]), 'cerberus'), 1, 'half of it');
+  assert.equal(got(run([exam({ estimatedMinutes: 10, planMinutes: 10 })]), 'cerberus'), 0, 'at least half an hour');
+  assert.equal(got(run([job({ type: 'project', planMinutes: 0 })]), 'redpanda'), 0, 'an unstudied project');
+  assert.equal(progressOf(run([exam({ planMinutes: 0 })])!.petProgress!.kitsune, MILESTONES.kitsune!), 1, 'an unstudied exam is worth a task to the kitsune');
   // Once each, ever.
   const one = exam();
   const first = run([one])!;
@@ -850,13 +857,16 @@ console.log('tour: every step has something to point at');
   assert.equal(got(run(day), 'xiuhcoatl'), 1, 'one day');
   assert.equal(progressOf(run(day)!.petProgress!.kitsune, MILESTONES.kitsune!), CAP * 5, 'points');
   // Overdue, and the last of them.
-  const late = (o: Parameters<typeof job>[0] = {}) => job({ dueDate: '2026-12-10', ...o });
+  const late = (o: Parameters<typeof job>[0] = {}) => job({ dueDate: '2026-12-10', added: 24 * 9, ...o });
+  assert.equal(got(run([late({ added: 5 })]), 'phoenix'), 0, 'added already overdue: no');
+  assert.equal(got(run([late({ added: 5 })]), 'baku'), 0, 'added already overdue: no');
   assert.equal(got(run([late()]), 'phoenix'), 1, 'overdue');
   assert.equal(got(run([late()]), 'baku'), 1, 'the last overdue one');
   assert.equal(got(run([late(), late({ completed: false, completedAt: undefined })]), 'baku'), 0, 'another still overdue');
   assert.equal(got(run([late({ done: 2 }), late({ done: 1 })]), 'baku'), 1, 'the second cleared the last');
   // Early.
-  assert.equal(got(run([job({ dueDate: '2026-12-20' })]), 'raiju'), 1, 'days early');
+  assert.equal(got(run([job({ dueDate: '2026-12-20', added: 25 })]), 'raiju'), 1, 'days early');
+  assert.equal(got(run([job({ dueDate: '2026-12-20', added: 5 })]), 'raiju'), 0, 'added the same day: no');
   assert.equal(got(run([job({ dueDate: '2026-12-18' })]), 'raiju'), 0, 'only a day early');
   // The wendigo's big days.
   assert.equal(got(run([0, 1, 2, 3, 4].map((i) => job({ done: 1 + i * 0.1 }))), 'wendigo'), 1, 'five in a day');
@@ -878,6 +888,33 @@ console.log('tour: every step has something to point at');
   const a = run([exam({ id: 'a' })])!.petProgress;
   const b = run([exam({ id: 'b' })])!.petProgress;
   assert.equal(mergeProgress(a, b)!.cerberus!.got.length, 2, 'merged');
+  // The clean record: a day at a time, once it's over.
+  const daysAgo = (k: number, o: Parameters<typeof job>[0] = {}) => job({ done: 24 * k, added: 5, ...o });
+  const tidy = Array.from({ length: 25 }, (_, k) => daysAgo(k + 1));
+  const clean = run(tidy)!;
+  assert.equal(altOf(clean.petProgress!.phoenix, MILESTONES.phoenix!), 25, 'every day clean');
+  assert.equal(altOf(clean.petProgress!.baku, MILESTONES.baku!), 25);
+  assert.deepEqual(clean.reached.sort(), ['baku', 'phoenix', 'xiuhcoatl'], 'never late: both earned');
+  // Something left overdue for a few days: the phoenix starts over, and the baku skips those days.
+  const slip = job({ dueDate: '2026-12-08', added: 24 * 20, completed: false, completedAt: undefined });
+  slip.completed = true;
+  slip.completedAt = new Date(Date.parse('2026-12-11T12:00:00')).toISOString(); // (late on the 9th, 10th and 11th)
+  const messy = run([...tidy, slip])!;
+  assert.equal(altOf(messy.petProgress!.phoenix, MILESTONES.phoenix!), 5, 'the streak starts again after it (the 12th to the 16th)');
+  assert.equal(altOf(messy.petProgress!.baku, MILESTONES.baku!), 25 - 2, 'the day it was cleared still ends clean');
+  // Days with nothing finished don't count, but don't break it either.
+  const gappy = run(Array.from({ length: 12 }, (_, k) => daysAgo(2 * k + 1)))!;
+  assert.equal(altOf(gappy.petProgress!.phoenix, MILESTONES.phoenix!), 12, 'gaps are fine');
+  // Deleting or pushing back something overdue spoils that day.
+  const gone = job({ dueDate: '2026-12-15', added: 24 * 5, completed: false, completedAt: undefined });
+  const s1 = blot(DEFAULT_SETTINGS, gone, Date.parse('2026-12-16T10:00:00'));
+  assert.deepEqual(s1.petBlots, ['2026-12-16'], 'noted');
+  assert.equal(blot(DEFAULT_SETTINGS, job({ completed: false, completedAt: undefined }), now), DEFAULT_SETTINGS, 'not overdue: nothing noted');
+  const spoiled = run(tidy, { petBlots: ['2026-12-16'] })!;
+  assert.ok(spoiled.petProgress!.phoenix!.broke!.includes('2026-12-16') && !spoiled.petProgress!.baku!.alt!.includes('2026-12-16'));
+  // Two devices: both lists kept.
+  const m2 = mergeProgress({ phoenix: { got: [], alt: ['2026-12-01'] } }, { phoenix: { got: [], alt: ['2026-12-02'], broke: ['2026-11-30'] } })!;
+  assert.deepEqual([m2.phoenix!.alt, m2.phoenix!.broke], [['2026-12-01', '2026-12-02'], ['2026-11-30']]);
   // Every creature with a milestone has a look to earn, and the other way round.
   assert.deepEqual(Object.keys(MILESTONES).sort(), Object.keys(LOOKS).sort());
   assert.ok(AGED >= 3600e3);

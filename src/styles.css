@@ -560,6 +560,7 @@ html[data-mode='light'] .look-card:not(.got) .choice-pic svg { filter: brightnes
 .look-card .seg { margin-top: 4px; }
 .look-card .seg button { padding: 3px 8px; min-height: 26px; font-size: 11px; }
 .look-bar { position: relative; display: block; width: 100%; height: 14px; margin-top: 4px; border: 1px solid var(--cerulean); }
+.look-or { display: block; margin: 4px 0 2px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; opacity: 0.7; }
 .look-bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--sky); opacity: 0.55; }
 .look-bar em { position: relative; display: block; font-style: normal; font-size: 10px; line-height: 12px; text-align: center; color: var(--white); }
 .pet-kinds .choice-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } /* (so both lists line up) */

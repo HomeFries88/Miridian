@@ -1,5 +1,5 @@
 import { THEME_STARS, blockStars, emitMoment, finishStars, partStars } from './lib/moments';
-import { settle } from './lib/milestones';
+import { blot, settle } from './lib/milestones';
 import { LOOKS, type PetKind } from './lib/petArt';
 import { MAX_STEPS, applyStep, makeStep, type Step, type StepKind } from './lib/history';
 import { useSyncExternalStore } from 'react';
@@ -276,6 +276,13 @@ function commitImported(cands: ImportCand[], sourceLabel: string, noun: string):
 }
 
 /** Remember what just happened, so it can be undone. */
+/** `minutes` more (or fewer) of it checked off in the plan. */
+const logged = (a: Assignment, minutes: number): Assignment => ({
+  ...a,
+  minutesLogged: Math.max(a.minutesLogged + minutes, 0),
+  planMinutes: Math.max((a.planMinutes ?? 0) + minutes, 0),
+});
+
 function remember(kind: StepKind, label: string, before: Assignment[], only?: string[]): Step {
   const step = makeStep(kind, label, before, state.assignments, only);
   if (step.changes.length) set({ ...state, past: [...state.past, step].slice(-MAX_STEPS), future: [] }, { persist: false });
@@ -380,14 +387,14 @@ export const actions = {
     // (Changing what kind of work it is, or when it's due, or how much it matters, starts its clock again: see lib/milestones.)
     const reshaped = !!was && (['type', 'dueDate', 'dueTime', 'importanceBoost'] as const).some((k) => k in patch && patch[k] !== was[k]);
     const assignments = state.assignments.map((a) => (a.id === id ? { ...a, ...patch, ...(reshaped && { shapedAt: Date.now() }) } : a));
-    set(syncPlan({ ...state, assignments }));
+    set(syncPlan({ ...state, settings: reshaped ? blot(state.settings, was, Date.now()) : state.settings, assignments }));
     if (was && patch.dueDate && patch.dueDate !== was.dueDate) emitMoment([[{ pet: 'cat' }]], [id]);
   },
   remove(id: string) {
     const before = state.assignments;
     const removed = before.find((a) => a.id === id);
     if (!removed) return;
-    set(syncPlan({ ...state, assignments: before.filter((a) => a.id !== id) }, !!state.plan?.locked));
+    set(syncPlan({ ...state, settings: blot(state.settings, removed, Date.now()), assignments: before.filter((a) => a.id !== id) }, !!state.plan?.locked));
     const step = remember('delete', `deleted “${removed.title}”`, before);
     emitMoment([[{ pet: 'frog' }]], [id]);
     actions.toast(`Deleted “${removed.title}”`, () => travel(step, 'undo'), 6000);
@@ -408,10 +415,10 @@ export const actions = {
     if (!plan) return;
     const block = plan.blocks.find((b) => b.id === blockId);
     if (!block || block.kind !== 'study') return;
-    const sign = block.done ? -1 : 1;
+    // (Only the parts that change count: checking off a block with some of it already done doesn't log those twice.)
     const assignments = state.assignments.map((a) => {
-      const seg = block.segments.filter((s) => s.assignmentId === a.id).reduce((t, s) => t + s.minutes, 0);
-      return seg ? { ...a, minutesLogged: Math.max(a.minutesLogged + sign * seg, 0) } : a;
+      const seg = block.segments.filter((s) => s.assignmentId === a.id && segDone(block, s) === block.done).reduce((t, s) => t + s.minutes, 0);
+      return seg ? logged(a, block.done ? -seg : seg) : a;
     });
     const blocks = plan.blocks.map((b) => (b.id === blockId ? { ...b, done: !b.done, segments: b.segments.map((x) => ({ ...x, done: !b.done })) } : b));
     const locked = blocks.some(anyDone);
@@ -428,7 +435,7 @@ export const actions = {
     const seg = segments[index];
     seg.done = !seg.done;
     const sign = seg.done ? 1 : -1;
-    const assignments = state.assignments.map((a) => (a.id === seg.assignmentId ? { ...a, minutesLogged: Math.max(a.minutesLogged + sign * seg.minutes, 0) } : a));
+    const assignments = state.assignments.map((a) => (a.id === seg.assignmentId ? logged(a, sign * seg.minutes) : a));
     const next: PlanBlock = { ...block, segments, done: segments.every((x) => x.done) };
     const blocks = plan.blocks.map((b) => (b.id === blockId ? next : b));
     set({ ...state, assignments, plan: { ...plan, blocks, locked: blocks.some(anyDone) } });
