@@ -74,6 +74,8 @@ export interface Pose {
   grow?: number;
   /** Wendigo: how much it has grown with what it's eaten today (0: not at all; 1: to about twice its height, sitting; see buildOf). It shoots up far more than it fills out, so it's as gaunt as ever. */
   tall?: number;
+  /** Wendigo: where it reaches out to with its near hand, standing still (step 0) or crouched (pixels). */
+  hand?: [number, number];
 }
 
 export const ART_W = 32;
@@ -2797,10 +2799,29 @@ const WENDIGO_SKULL = [
 /** The wendigo on its hind legs, having grown this much (`tall`): its hips, its shoulders, and how long its neck is. */
 const wendigoStands = (T: number) => ({ hip: [8.6, 6 - 24 * T] as [number, number], sh: [13.8 + 4 * T, -4 - 34 * T] as [number, number], neck: 8 + 4 * T });
 /** …and where its mouth is then (pixels). */
-export const wendigoMaw = (T: number): [number, number] => {
+export const wendigoMaw = (T: number, sit = false): [number, number] => {
+  if (sit) return [12.4 + 10, 2.6 - 21 * T - 7.4 - 4 * T + 2];
   const { sh, neck } = wendigoStands(T);
   return [sh[0] + 9, sh[1] - neck + 2];
 };
+/** Where a wendigo's arms join on: the middle of its ribcage (its spine from `hip` through `by` to `sh`), where that's deepest. */
+const ribs = (hip: [number, number], by: [number, number], sh: [number, number]): [number, number] => {
+  const [x, y] = bend(hip, by, sh, 0.74);
+  return [x - 0.2, y + 0.8];
+};
+/** The wendigo's near arm, standing still or crouched: where it hangs from (pixels), and how far it reaches. */
+export function wendigoArm(T: number, sit = false): { from: [number, number]; len: number } {
+  const R = longer(T);
+  const len = (UPPER + FORE) * R;
+  if (sit) return { from: ribs([8.4, 18.4], [5 - T, 8 - 14 * T], [12.4, 2.6 - 21 * T]), len };
+  const at = wendigoStands(T);
+  const hip: [number, number] = [at.hip[0], at.hip[1] + 1.2 * R];
+  const sh: [number, number] = [at.sh[0], at.sh[1] + 1.2 * R];
+  return { from: ribs(hip, [hip[0] - 1 - 2 * T, mixTo(hip[1], sh[1], 0.7)], sh), len };
+}
+/** Its upper arm and forearm (pixels, before it grows). */
+const UPPER = 7.4;
+const FORE = 7.2;
 /** Wendigo: a hungry spirit of the northern winter. Broad shoulders on a starved frame, a long shaggy neck, a deer's skull for a face and a heart of ice. */
 function wendigo(s: Pose): Pix {
   const o = '#262432', d = '#191722', hi = '#4d4a63', v = '#33313f', rib = '#676480', rim = '#646887', claw = '#b9b19c', frost = '#cfeefa', glow = '#8ce9ff';
@@ -2884,9 +2905,19 @@ function wendigo(s: Pose): Pix {
     heart(Math.floor(x + 2.6 + 0.6 * T), Math.round(y - 1)); // (just in front of its shoulder)
   };
   /** Where its arms join on: the middle of its ribcage, where that's deepest. (Any further up or forward and they seem to grow out of its neck.) */
-  const shoulder = (hip: [number, number], by: [number, number], sh: [number, number]): [number, number] => {
-    const [x, y] = bend(hip, by, sh, 0.74);
-    return [x - 0.2, y + 0.8];
+  const shoulder = ribs;
+  /** Its near arm, reaching from (x, y) to `to`: the elbow bent down and out of the way, the hand open around whatever's there. */
+  const reach = ([x, y]: [number, number], to: [number, number], c: string) => {
+    const [a, b] = [UPPER * R, FORE * R];
+    const [dx, dy] = [to[0] - x, to[1] - y];
+    const d = Math.max(Math.hypot(dx, dy), 0.01);
+    const [ux, uy] = [dx / d, dy / d];
+    // (Further than it reaches, it stretches: there's not much to it but sinew.)
+    const along = d >= a + b ? (a / (a + b)) * d : (a * a + d * d - b * b) / (2 * d);
+    const off = Math.sqrt(Math.max(a * a - along * along, 0));
+    const side = ux >= 0 ? 1 : -1;
+    rod([[x, y], [x + ux * along - uy * off * side, y + uy * along + ux * off * side], to], c);
+    p.rect(Math.round(to[0]) - 1, Math.round(to[1]) - 1, 3, 1, hi).rect(Math.round(to[0]) - 2, Math.round(to[1]), 1, 2, claw).rect(Math.round(to[0]) + 2, Math.round(to[1]) - 2, 1, 2, claw).rect(Math.round(to[0]) + 2, Math.round(to[1]) + 1, 1, 2, claw);
   };
   const done = () => {
     p.outline(rim); // (pale as moonlight, or a black spirit would be lost on a dark theme)
@@ -2941,7 +2972,8 @@ function wendigo(s: Pose): Pix {
     rod([[8, 18], [17, knee], [13, 20]], hi);
     p.rect(13, 22, 3, 1, claw);
     bust(sh, 7.4 + 4 * T, 3.6);
-    arm(ch, [18, knee], rib, 3 + 2 * T); // (resting on its knee)
+    if (s.hand) reach(ch, s.hand, rib);
+    else arm(ch, [18, knee], rib, 3 + 2 * T); // (resting on its knee)
     return done();
   }
   // On its hind legs, stooped, its long arms swinging. Running, it throws itself forward: great long strides, knees high, arms pumping.
@@ -2983,7 +3015,8 @@ function wendigo(s: Pose): Pix {
   trunk(hip, spine, sh);
   leg([hip[0] - 0.6, hip[1]], foot(0), hi);
   bust(sh, at.neck - (fast ? 1.6 : 0), fast ? 5 : 2.6);
-  swing(ch[0], ch[1], 0, rib, -0.6 * R);
+  if (s.hand && !leap && !fast) reach(ch, s.hand, rib);
+  else swing(ch[0], ch[1], 0, rib, -0.6 * R);
   return done();
 }
 
@@ -3116,7 +3149,7 @@ export function headTop(kind: PetKind, pose: Pose['pose'], scale: number, tall =
 }
 
 const cache = new Map<string, string>();
-const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?? 'open'}|${s.ear ? 1 : 0}|${s.mouth ? 1 : 0}|${s.fire ? 1 : 0}|${s.solo ?? 0}|${s.neck ?? 0}|${s.down ?? 0}|${s.tails ?? 0}|${s.grow ?? '-'}|${s.tall ?? 0}`;
+const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?? 'open'}|${s.ear ? 1 : 0}|${s.mouth ? 1 : 0}|${s.fire ? 1 : 0}|${s.solo ?? 0}|${s.neck ?? 0}|${s.down ?? 0}|${s.tails ?? 0}|${s.grow ?? '-'}|${s.tall ?? 0}|${s.hand ?? '-'}`;
 /** The SVG for one pose of one pet (drawn once, then cached). */
 export function petSvg(kind: PetKind, pose: Pose): string {
   const key = `${kind}:${poseKey(pose)}`;

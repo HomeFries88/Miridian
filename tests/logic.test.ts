@@ -13,6 +13,7 @@ import { PETS, SETTLES, petSvg, poseHeight, type PetKind, type Pose, buildOf, hi
 import { BACKS } from '../src/lib/petBacks';
 import { CLIMBERS, jump } from '../src/lib/petJumps';
 import { calledOff } from '../src/lib/petDots';
+import { grabFrom } from '../src/lib/petActs';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
 const today = '2026-11-25';
@@ -793,4 +794,22 @@ console.log('tour: every step has something to point at');
       assert.ok(last < 1 && Math.abs(x - 130) < 3, `ends at ${x}, ${last}`);
     }
   console.log('wendigo: climbs down without toppling');
+}
+
+// The wendigo grabs a node it can reach (crouching for a low one), and only jumps for one it can't.
+{
+  const at = (size: number) => ({ kind: 'wendigo' as const, info: PETS.find((p) => p.id === 'wendigo')!, x: 300, y: 0, base: 0, dir: 1 as const, dist: 0, seed: 0, ...buildOf(size) });
+  assert.equal(grabFrom(at(0), 300), null, 'too small to reach that high');
+  assert.equal(grabFrom(at(0), 40), 1, 'reaches one just above the ground');
+  assert.equal(grabFrom(at(BIGGEST), 300), 1, 'reaches it, grown');
+  assert.equal(grabFrom(at(BIGGEST), 60), 2, 'crouches for a low one');
+  assert.equal(grabFrom(at(BIGGEST), 900), null, 'jumps for one way up');
+  // Whatever its size, a node anywhere from the ground up to as high as it can reach: no gaps between crouching and standing.
+  for (let size = 0; size <= BIGGEST; size += 0.25) {
+    let top = 0;
+    while (grabFrom(at(size), top + 1)) top++;
+    assert.ok(top > 40, `reaches ${top}px at size ${size}`);
+    for (let y = 10; y < top; y += 2) assert.ok(grabFrom(at(size), y), `size ${size}: can't reach ${y}px, but can reach ${top}px`);
+  }
+  console.log('wendigo: grabs what it can reach');
 }

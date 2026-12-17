@@ -5,7 +5,7 @@
  * Three use the engine's own big moves instead (dragon's swoop, phoenix's rebirth, duck's ducklings),
  * and the capybara's hot spring is part of the breaks: see Pets.tsx.
  */
-import { ART_H, ART_W, BAKUNAWA_MOUTH, BAKU_TRUNK, GAITS, runFrame, runHeight, walkStep, type PetInfo, type PetKind, type Pose, longer, wendigoMaw } from './petArt';
+import { ART_H, ART_W, BAKUNAWA_MOUTH, BAKU_TRUNK, GAITS, runFrame, runHeight, walkStep, type PetInfo, type PetKind, type Pose, longer, wendigoArm, wendigoMaw } from './petArt';
 import { drawing, type PropName } from './petProps';
 
 export const SCALE = 2;
@@ -770,6 +770,9 @@ const looming = (c: Stage, extra: Partial<Pose>): Frame => {
 export function devour(c: Stage, spot: [number, number], show: (x: number, y: number, k: number) => void, bite: () => void): Frame | null {
   const { p, t, mem: m } = c;
   const [nx, ny] = spot;
+  // Tall enough that it's within arm's reach (standing, or crouched for one down low)? It just grabs it.
+  if (!m.there && !m.how) m.how = grabFrom(p, ny) ?? -1;
+  if (m.how > 0) return grab(c, spot, show, bite);
   if (!m.there) {
     // Where to stand, for its mouth to be right at the node: from the side it's on, unless there's no room there.
     const reach = Math.abs(maw(p)[0] - (p.x + W / 2));
@@ -820,6 +823,103 @@ export function devour(c: Stage, spot: [number, number], show: (x: number, y: nu
   if (once(c, 'grow', true)) c.resize(), c.say('more…', 1300), (m.on = 1), c.notice('grow');
   if (once(c, 'still', s > BIG + 0.1)) c.say('…STILL hungry.', 1800);
   // (Somebody threw it a snack.)
+  if (m.noise) m.fed ??= s;
+  if (once(c, 'fed', s > (m.fed ?? Infinity) + 0.1)) c.say('…MORE.', 1300);
+  if (s > END - 0.6) m.on = 0;
+  return s > END ? null : looming(c, { fire: s < BIG + 1.2, mouth: s >= BIG + 1.2 });
+}
+
+/** Screen px (from the middle of its feet, and up from them) to the wendigo's pixels, as it is now. */
+const toArt = (p: Actor, x: number, y: number): [number, number] => {
+  const k = p.big ?? 1;
+  return [Math.round(((W / 2 + ((x - p.x - W / 2) * p.dir) / k) / SCALE) * 2) / 2, Math.round(((H - (y - p.base - p.y) / k) / SCALE) * 2) / 2];
+};
+/** The wendigo's arm, in screen px: where its shoulder is (across from the middle of its feet, and up), and how far it reaches. */
+const armOf = (p: Actor, sit: boolean) => {
+  const k = p.big ?? 1;
+  const { from, len } = wendigoArm(p.tall ?? 0, sit);
+  const [x, y, reach] = [(from[0] * SCALE - W / 2) * k, (H - from[1] * SCALE) * k, len * SCALE * k];
+  // How far out in front its hand has to be for `up` px above its shoulder: well clear of its face and antlers, up high.
+  const clear = (wendigoMaw(p.tall ?? 0, sit)[0] + 5 - from[0]) * SCALE * k;
+  const ahead = (up: number) => (up > reach * 0.3 ? Math.max(clear, reach * 0.25) : reach * 0.4);
+  return { x, y, len: reach, ahead };
+};
+/** Can the wendigo reach a node `y` px up without jumping? 1: standing; 2: crouched (it's down low); null: no. */
+export function grabFrom(p: Actor, y: number): 1 | 2 | null {
+  const up = armOf(p, false);
+  const dy = y - up.y;
+  if (dy <= 0 ? -dy <= up.len * 0.88 : Math.hypot(up.ahead(dy), dy) <= up.len * 1.15) return 1; // (reaching up, it stretches: it's all sinew)
+  if (y < up.y && y - armOf(p, true).y <= armOf(p, true).len * 0.88) return 2;
+  return null;
+}
+/** Wendigo: walks up to the node, reaches out a long arm and snatches it, brings it to its mouth, crunches it up, and grows. */
+function grab(c: Stage, [nx, ny]: [number, number], show: (x: number, y: number, k: number) => void, bite: () => void): Frame | null {
+  const { p, t, mem: m } = c;
+  const sit = m.how === 2;
+  const T = () => Math.round((p.tall ?? 0) * 36) / 36; // (as it's drawn)
+  if (!m.there) {
+    // Where to stand: with the node out in front of its shoulder, nearly at arm's length.
+    const arm = armOf(p, sit);
+    const dy = ny - arm.y;
+    const across = arm.x + Math.max(Math.sqrt(Math.max((arm.len * 0.85) ** 2 - dy * dy, 0)), arm.ahead(dy));
+    const from = (way: number) => nx - way * across - W / 2;
+    m.way ||= nx > p.x + W / 2 ? 1 : -1;
+    if (from(m.way) < c.lo || from(m.way) > c.hi) m.way = -m.way;
+    if (once(c, 'go', true)) c.say('…food.', 1100);
+    show(nx, ny, 1);
+    if (t < 0.5) return (p.y = 0), { pose: { pose: 'sit', tail: 0, eyes: 'open', ear: true } };
+    m.speed ||= Math.max(Math.abs(from(m.way) - p.x) / 1.1, 240);
+    const f = go(c, from(m.way), m.speed);
+    if (f) return f;
+    m.there = t;
+    p.dir = m.way as 1 | -1;
+  }
+  p.y = 0;
+  const s = t - m.there;
+  const SET = sit ? 0.45 : 0.3, OUT = 0.45, HOLD = 0.2, IN = 0.55;
+  const SNATCH = SET + OUT, MOUTH = SNATCH + HOLD + IN, GROW = MOUTH + 0.95, BIG = GROW + GROWS, END = BIG + 2.5;
+  const still = (extra: Partial<Pose>): Frame => ({ pose: sit ? { pose: 'sit', tail: 0, eyes: 'open', ...extra } : { pose: 'walk', step: 0, eyes: 'open', ...extra } });
+  // Where its hand is (pixels): hanging at its side (or on its knee) → out at the node → up at its mouth.
+  const { from: sh, len } = wendigoArm(T(), sit);
+  const rest: [number, number] = sit ? [18, 10 - 13 * T()] : [sh[0] + 3, sh[1] + len * 0.85];
+  const node = toArt(p, nx, ny + p.base);
+  const [mx, my] = wendigoMaw(T(), sit);
+  const lips: [number, number] = [mx - 1, my + 1];
+  if (s < SET) {
+    show(nx, ny, 1);
+    return still({ ear: s < 0.15 });
+  }
+  if (s < SNATCH) {
+    const u = ease((s - SET) / OUT);
+    show(nx, ny, 1);
+    return still({ hand: [Math.round((rest[0] + (node[0] - rest[0]) * u) * 2) / 2, Math.round((rest[1] + (node[1] - rest[1]) * u - arc(u) * 2) * 2) / 2] });
+  }
+  if (once(c, 'snatch', true)) {
+    c.say('*snatch*', 800);
+    for (let i = 0; i < 3; i++) c.kick(nx, ny + p.base, i % 2 ? '#ffffff' : 'var(--sky)');
+  }
+  const h = s - SNATCH;
+  if (s < MOUTH) {
+    // Holds it up a moment (it wriggles), then brings it in.
+    const u = h < HOLD ? 0 : ease((h - HOLD) / IN);
+    const hand: [number, number] = [Math.round((node[0] + (lips[0] - node[0]) * u) * 2) / 2, Math.round((node[1] + (lips[1] - node[1]) * u - arc(u) * 3) * 2) / 2];
+    const [x, y] = at(p, ...hand);
+    show(x + (h < HOLD ? Math.sin(t * 50) * 1.5 : 0), y - p.base, 1 - 0.3 * u);
+    return still({ hand, fire: u > 0.5, eyes: h < HOLD ? 'happy' : 'open' });
+  }
+  if (once(c, 'bite', true)) {
+    bite();
+    c.say('*CHOMP*', 800);
+    for (let i = 0; i < 5; i++) c.kick(...at(p, mx, my), i % 2 ? '#ffffff' : 'var(--sky)');
+  }
+  if (s < GROW) {
+    const chew = s < GROW - 0.2 && Math.floor((s - MOUTH) / 0.12) % 2 === 1;
+    if (chew && Math.random() < c.dt * 26) c.kick(...maw(p), Math.random() < 0.5 ? '#ffffff' : 'var(--sky)');
+    if (once(c, 'crunch', s > MOUTH + 0.2)) c.say('*crunch crunch*', 900);
+    return s < MOUTH + 0.15 ? still({ hand: lips }) : looming(c, { mouth: chew });
+  }
+  if (once(c, 'grow', true)) c.resize(), c.say('more…', 1300), (m.on = 1), c.notice('grow');
+  if (once(c, 'still', s > BIG + 0.1)) c.say('…STILL hungry.', 1800);
   if (m.noise) m.fed ??= s;
   if (once(c, 'fed', s > (m.fed ?? Infinity) + 0.1)) c.say('…MORE.', 1300);
   if (s > END - 0.6) m.on = 0;
