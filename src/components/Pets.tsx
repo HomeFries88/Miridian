@@ -10,7 +10,7 @@ import { NEAR, NIBBLE, REACTS, type Power, type ReactStage, type Reaction } from
 import { DOT_ACTS, catchDots, dropDots, keepDots, readyDots, type DotRef, type DotStage } from '../lib/petDots';
 import { breatheFire, douse, ember, smoke, tickFire, type Nozzle } from '../lib/petFire';
 import { jump, type Trip } from '../lib/petJumps';
-import { ART_H, ART_W, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseHeight, poseKey, runFrame, runHeight, walkStep, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { ART_H, ART_W, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, POOF_COUNT, RUN_FRAMES, SETTLES, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseHeight, poseKey, runFrame, runHeight, walkStep, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
 
 /*
@@ -555,6 +555,8 @@ function perchSpot(host: Pet): { x: number; y: number } {
 const REACH = { mouse: 18, touch: 26 };
 /** How much taller than the rest the wendigo stands. */
 const UPRIGHT = 1.6;
+/** …and how tall it is asleep, sitting with its head on its knees. */
+const BOWED = 1.3;
 /** Things drawn over the pets. */
 const ABOVE = '[aria-modal="true"], .scrim, .tour, .toast';
 /** Can this be clicked (or typed in) itself? */
@@ -820,7 +822,7 @@ export function Pets({ page }: { page: string }) {
       for (const p of pets.current) {
         if (p.hidden) continue;
         const size = (p.as ?? p.kind) === 'cerberus' ? FUSED : 1;
-        const tall = H * ((p.as ?? p.kind) === 'wendigo' && p.down < 0.5 ? UPRIGHT : size);
+        const tall = H * ((p.as ?? p.kind) === 'wendigo' ? (p.down < 0.5 ? UPRIGHT : BOWED) : size);
         const dx = e.clientX - (p.x + W / 2);
         const dy = up - (p.base + p.y + p.hover + tall / 2);
         if (Math.abs(dx) > (W * size) / 2 + reach || Math.abs(dy) > tall / 2 + reach) continue;
@@ -2028,7 +2030,7 @@ export function Pets({ page }: { page: string }) {
         p.drowse = bed ? p.drowse + dt : 0;
         if (shot || p.mode === 'leap') p.down = 0;
         else if (still) p.down = bed ? 1 : 0;
-        else p.down = Math.min(Math.max(p.down + (bed && (p.down >= 1 || p.drowse > DROWSY) ? dt / LIE : -dt / RISE_UP), 0), 1);
+        else p.down = Math.min(Math.max(p.down + (bed && (p.down >= 1 || p.drowse > DROWSY) ? dt / LIE : -dt / RISE_UP) / (SETTLES.includes(look) ? 2 : 1), 0), 1);
         const lying = p.down >= 0.5;
         /** Sitting there trying to keep its eyes open: a slow blink, a yawn, another, and they stay shut. */
         const dozing = bed && !lying ? p.drowse : 0;
@@ -2214,15 +2216,20 @@ export function Pets({ page }: { page: string }) {
           sx *= size;
           sy *= size;
         }
-        // Lying down, and getting up: it sinks until it's halfway there, changes over, and settles the rest of the way.
+        // Lying down, and getting up, from one picture to the next (some lie down first, and then curl up). Each time it
+        // sinks until it's halfway there, changes over, and settles the rest of the way.
         if (p.down > 0 && !shot) {
           const nap: Pose = { pose: 'sleep', fire: look === 'cerberus' && fire, tails: pose.tails, solo: pose.solo };
-          const [a, b] = [poseHeight(look, pose), poseHeight(look, nap)];
+          const stages = SETTLES.includes(look) ? [pose, { ...nap, step: 1 }, nap] : [pose, nap];
+          const i = Math.min(Math.floor(p.down * (stages.length - 1)), stages.length - 2);
+          const u = p.down * (stages.length - 1) - i;
+          const over = u >= 0.5;
+          const [a, b] = [poseHeight(look, stages[i]), poseHeight(look, stages[i + 1])];
           const half = Math.sqrt(a * b);
-          const k = smooth(lying ? (1 - p.down) * 2 : p.down * 2);
-          sy *= 1 + (Math.min(Math.max(half / (lying ? b : a), 0.62), 1.5) - 1) * k;
-          sx *= 1 + (lying ? -0.1 : 0.1) * k * Math.sign(a - b);
-          if (lying) pose = nap;
+          const k = smooth(over ? (1 - u) * 2 : u * 2);
+          sy *= 1 + (Math.min(Math.max(half / (over ? b : a), 0.62), 1.5) - 1) * k;
+          sx *= 1 + (over ? -0.1 : 0.1) * k * Math.sign(a - b);
+          pose = stages[over ? i + 1 : i];
         }
         p.pose = pose.pose;
 
@@ -2240,7 +2247,8 @@ export function Pets({ page }: { page: string }) {
           p.el.classList.toggle('glow', glowing || !!p.fireAt);
           p.el.classList.toggle('cinder', look === 'cerberus');
           p.el.classList.toggle('big', look === 'cerberus' && !three);
-          p.el.classList.toggle('antlers', look === 'wendigo' && pose.pose !== 'sleep');
+          p.el.classList.toggle('antlers', look === 'wendigo');
+          p.el.classList.toggle('bowed', look === 'wendigo' && pose.pose === 'sleep');
           p.el.classList.toggle('upright', look === 'wendigo' && ['walk', 'jump', 'run'].includes(pose.pose));
           p.el.classList.toggle('static', look === 'raiju' && !!pose.fire);
           p.el.classList.toggle('blaze', (p.mode === 'rebirth' && !!p.ashAt && p.burst === 0) || !!p.act?.mem.blaze);

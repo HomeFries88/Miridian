@@ -44,7 +44,8 @@ export interface Pose {
    *  float: the otter, on its back in the water, juggling a pebble (fire: paws free, up on odd steps). chest: the mimic, pretending (step 1: peeking out).
    *  climb: going up a wall, seen from behind (steps: see petBacks.ts). */
   pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide' | 'stand' | 'reach' | 'tuck' | 'rise' | 'float' | 'chest' | 'climb';
-  /** Run: which of the 6 frames of the stride. Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
+  /** Asleep: 1 while it's still settling down (see SETTLES).
+   *  Run: which of the 6 frames of the stride. Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
   step?: number;
   /** Tail position, 0–2. */
   tail?: number;
@@ -149,6 +150,13 @@ export class Pix {
   stamp(x: number, y: number, rows: string[], pal: Palette) {
     rows.forEach((row, j) => [...row].forEach((ch, i) => ch !== '.' && pal[ch] && this.px(x + i, y + j, pal[ch])));
     return this;
+  }
+  /** Stamp a little drawing the other way round, rimmed in `rim` to stand out from what's behind it: a head curled back against its body. */
+  tuck(x: number, y: number, rows: string[], pal: Palette, rim: string) {
+    const back = rows.map((row) => [...row].reverse().join(''));
+    const edge = Object.fromEntries(Object.keys(pal).map((c) => [c, rim]));
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) this.stamp(x + dx, y + dy, back, edge);
+    return this.stamp(x, y, back, pal);
   }
   /** Ring every shape with a 1px outline (empty pixels touching a filled one, sideways or up/down). */
   outline(c: string) {
@@ -428,6 +436,15 @@ function cat(s: Pose): Pix {
     catHead(p, 13, 3, s, pal);
     return p.outline(k);
   }
+  if (s.pose === 'sleep' && !s.step) {
+    // Curled up nose to tail: its back a round hump, its head brought round against its side.
+    p.ell(16.6, 17.2, 9, 5.6, o);
+    for (const x of [15, 18, 21, 24]) p.pts([[x, x > 22 ? 14 : 12], [x, x > 22 ? 15 : 13], [x, x > 22 ? 16 : 14]], d);
+    p.tuck(9, 12, CAT_HEAD, pal, '#a8581e').pts([[12, 16], [13, 16]], pal.e).px(13, 13, pal.p).px(17, 13, pal.p);
+    p.ell(7.4, 19, 2, 2.6, o).thick([[7, 21], [9, 21], [11, 21], [13, 21], [15, 21], [17, 21], [19, 21], [20, 20]], d); // tail wrapped round to its chin
+    p.rect(9, 21, 1, 2, o).rect(12, 21, 1, 2, o).rect(15, 21, 1, 2, o);
+    return p.outline(k);
+  }
   if (s.pose === 'sleep') {
     p.ell(14.5, 18.6, 8.2, 4.2, o); // curled-up body
     p.pts([[9, 15], [9, 16], [12, 14], [12, 15], [15, 14], [15, 15]], d);
@@ -610,6 +627,14 @@ function fox(s: Pose): Pix {
     foxHead(p, 13, 2, s, pal);
     return p.outline(k);
   }
+  if (s.pose === 'sleep' && !s.step) {
+    // Curled up tight, its nose on its brush.
+    const edge = '#8a3a10';
+    p.ell(16.8, 16.8, 8.8, 5.6, o);
+    p.tuck(10, 11, FOX_HEAD, pal, edge).pts([[14, 15], [15, 15]], pal.e);
+    p.ell(8, 19.4, 3, 2.4, o).ell(13, 20.8, 7, 2, o).ell(20.4, 20.6, 3, 2.1, w).line([8, 18], [19, 18], edge).pts([[18, 19], [17, 20], [18, 21]], w);
+    return p.outline(k);
+  }
   if (s.pose === 'sleep') {
     p.ell(14, 18.6, 7.4, 4, o);
     p.ell(15, 21, 8.4, 1.8, o).ell(22, 21, 1.8, 1.5, w); // tail wrapped round the front
@@ -733,8 +758,22 @@ function kitsune(s: Pose): Pix {
     wisps(p, s);
     return p.outline(k);
   }
+  if (s.pose === 'sleep' && !s.step) {
+    // Curled up like a fox, one tail round to its nose and the rest spread out behind it.
+    if (tails > 3) tailFan(p, tails - 1, [11.4, 17.6], 104, 184, 13, sway * 0.5, shades, D);
+    else {
+      spiritTail(p, [[10, 15.4], [8.4, 13.4], [6.6, 11.8], [4.8, 10.8], [3.2, 10.4]], back, D);
+      spiritTail(p, [[9, 17.6], [7, 16.4], [5, 15.8], [3.2, 15.8], [1.8, 16.2]], mid, D);
+    }
+    p.ell(16.8, 16.8, 8.6, 5.4, o);
+    p.tuck(10, 11, FOX_HEAD, pal, back).px(17, 14, D).pts([[14, 15], [15, 15]], pal.e).px(10, 16, '#a8485a');
+    p.ell(8, 19.4, 2.8, 2.4, o).ell(13, 20.8, 7, 2, o).ell(20.4, 20.6, 2.8, 2, D).line([8, 18], [19, 18], back);
+    wisps(p, s);
+    return p.outline(k);
+  }
   if (s.pose === 'sleep') {
-    spiritTail(p, [[8, 15.4], [10, 14.6], [12, 14.4], [14, 14.4], [16, 14.6]], back, D); // tails as a blanket
+    if (tails > 3) tailFan(p, tails - 1, [11.4, 17.6], 104, 184, 13.6, sway * 0.5, shades, D);
+    else spiritTail(p, [[10, 15.4], [8.2, 13.2], [6.4, 11.6], [4.6, 10.6], [3, 10]], back, D);
     p.ell(14, 18.6, 7.4, 4, o).ell(14, 21.2, 6, 1, sh);
     spiritTail(p, [[8, 20.6], [10, 20.8], [12.4, 20.8], [15, 20.8], [17.6, 20.8]], mid, D); // curled round the front
     head(17, 11, true);
@@ -802,7 +841,7 @@ function redpanda(s: Pose): Pix {
   const pal: Palette = { o: '#c8552a', D: '#3b1d14', w: '#fbf1e6', e: '#1a0f0a', n: '#1a0f0a' };
   const { o, D } = pal;
   const ring = '#e8a066', far = '#24110b', k = '#2a130c';
-  const p = new Pix();
+  const p = new Pix(s.pose === 'sleep' ? 6 : 0);
   const tail = s.tail ?? 0;
   const head = (x: number, y: number, asleep = false) => {
     p.stamp(x, y, RP_HEAD, pal);
@@ -840,9 +879,13 @@ function redpanda(s: Pose): Pix {
     return p.outline(k);
   }
   if (s.pose === 'sleep') {
-    p.ell(14.4, 18.6, 7.8, 4, o);
-    p.fluffy([[7, 20], [9, 21], [11, 21], [13, 21], [15, 21], [17, 21], [19, 21]], [o, ring]); // tail as a blanket
-    head(16, 11, true);
+    // Flopped flat on its belly the way they drape themselves along a branch, legs any old how, chin down.
+    p.fluffy([[7, 19], [5, 20], [3, 21], [1, 21], [-1, 21], [-3, 20]], [o, ring]);
+    p.rect(21, 21, 7, 2, far); // far front leg
+    p.ell(13.4, 18.6, 8, 3.4, o).ell(9.6, 18.4, 3.8, 3.6, o);
+    p.rect(7, 21, 7, 2, D).rect(6, 22, 2, 1, D); // hind leg stuck out
+    head(17, 14, true);
+    p.rect(15, 21, 6, 2, D); // an arm hanging out in front
     return p.outline(k);
   }
   if (s.pose === 'run') {
@@ -902,10 +945,11 @@ function capybara(s: Pose): Pix {
   if (s.pose === 'sit' || s.pose === 'sleep') {
     // Lying down like a loaf, front paws out; asleep the head rests lower.
     const asleep = s.pose === 'sleep';
-    p.ell(14, 18.4, 9, 4.2, o); // body
+    p.ell(asleep ? 13 : 14, asleep ? 18.8 : 18.4, asleep ? 9.6 : 9, asleep ? 3.9 : 4.2, o); // body
     p.pts([[9, 15], [12, 15], [15, 15]], d); // fur texture
-    p.rect(19, 21, 5, 2, far).rect(17, 21, 5, 2, o); // front paws
-    head(18, asleep ? 13 : 10, asleep);
+    if (asleep) p.rect(6, 22, 5, 1, o).pts([[6, 20], [7, 19], [8, 18], [9, 18]], d); // a hind foot and its thigh
+    else p.rect(19, 21, 5, 2, far).rect(17, 21, 5, 2, o); // front paws
+    head(18, asleep ? 16 : 10, asleep); // (asleep: chin on the ground)
     return p.outline(k);
   }
   if (s.pose === 'run') {
@@ -946,12 +990,14 @@ function bunny(s: Pose): Pix {
     return p.outline(k);
   }
   if (s.pose === 'sleep') {
-    p.ell(10.6, 18, 1.8, 1.8, w);
-    p.ell(15.6, 19.2, 6, 3.4, o);
-    p.ell(20.6, 18.4, 3, 2.6, o);
-    p.thick([[18, 16], [16, 15], [14, 15], [12, 15]], d).thick([[19, 16], [17, 16], [15, 16]], o); // ears laid back along the body
-    p.pts([[20, 18], [21, 18]], e); // eyes shut
-    p.px(23, 19, n);
+    // Flopped out: hind feet kicked back, ears flat along its back.
+    p.ell(7.6, 17.4, 1.8, 1.8, w); // cotton tail
+    p.rect(3, 21, 8, 2, d).rect(2, 22, 6, 1, o); // long hind feet, out behind
+    p.ell(14.4, 19.4, 6.4, 3.2, o).ell(11, 18.8, 3.8, 3.8, o).pts([[13, 20], [13, 19], [12, 21], [12, 18]], d); // thigh
+    p.rect(21, 21, 6, 2, o).rect(25, 22, 2, 1, w); // front paws
+    p.ell(21.6, 17.8, 3.6, 3.1, o).ell(23.4, 19.2, 1.7, 1.3, w); // head down on them
+    p.thick([[19, 14], [17, 13], [15, 13], [13, 13]], d).thick([[20, 15], [18, 15], [16, 14], [14, 14], [12, 15]], o).pts([[18, 15], [17, 15], [16, 15], [15, 15], [14, 15]], pk);
+    p.pts([[21, 17], [22, 18], [23, 17]], e).px(25, 18, n);
     return p.outline(k);
   }
   if (s.pose === 'run') {
@@ -1045,9 +1091,14 @@ function frog(s: Pose): Pix {
     return p.outline(k);
   }
   if (s.pose === 'sleep') {
-    p.ell(15.5, 20, 5.8, 2.6, g).ell(16, 21.2, 4, 1, y);
-    p.pts([[12, 19], [14, 18]], G);
-    eyes(16, 17, true);
+    // Squatting low, hands and feet tucked under, eyes drawn down into its head.
+    p.ell(15, 19.6, 6, 2.9, g).ell(19, 19, 3.6, 2.4, g);
+    p.ell(11.6, 20, 3.2, 2.4, g).pts([[9, 19], [10, 18], [11, 18], [12, 18], [13, 19]], G); // folded leg
+    p.rect(9, 22, 5, 1, g).rect(19, 22, 3, 1, g);
+    p.ell(18, 21.4, 3.4, 0.9, y);
+    p.pts([[14, 18], [16, 18]], G);
+    eyes(17, 15, true);
+    p.pts([[16, 16], [17, 16], [20, 16], [21, 16]], k).pts([[20, 20], [21, 20], [22, 19]], G);
     return p.outline(k);
   }
   p.ell(15.4, 19, 5.4, 3.4, g); // body
@@ -1074,8 +1125,17 @@ function penguin(s: Pose): Pix {
     if (asleep) p.pts([[x - 1, y], [x, y]], e);
     else dot(p, [x, y], s.eyes, e);
   };
-  if (s.pose === 'slide' || s.pose === 'sleep') {
-    const asleep = s.pose === 'sleep';
+  if (s.pose === 'sleep') {
+    // On its feet, hunched, its bill tucked away behind a flipper.
+    p.ell(16, 15.6, 5, 6.4, b).ell(18.2, 16.8, 2.7, 4.8, w);
+    p.ell(15.4, 10.4, 3.4, 3, b);
+    p.pts([[13, 11], [14, 12], [15, 12], [13, 12]], w).pts([[14, 10], [15, 10]], '#c9d2de').pts([[12, 11], [11, 12], [12, 12]], o);
+    p.thick([[11, 13], [11, 15], [10, 17]], B);
+    p.rect(13, 22, 3, 1, o).rect(17, 22, 3, 1, o);
+    return p.outline(k);
+  }
+  if (s.pose === 'slide') {
+    const asleep = false;
     p.ell(15, 19.6, 8, 2.8, b); // lying on its belly
     p.ell(15.6, 21, 6.4, 1.2, w);
     // Tobogganing: it rows itself along with its flippers and kicks with its feet.
@@ -1126,10 +1186,12 @@ function bird(s: Pose): Pix {
     return p.outline(k);
   }
   if (s.pose === 'sleep') {
-    p.ell(16, 19.2, 4, 3.2, b).ell(16.4, 20.6, 2.8, 1.2, y); // puffed up
-    p.ell(18.4, 17, 2.2, 2, b);
-    p.pts([[18, 17], [19, 17]], e); // eyes shut
-    p.pts([[13, 21], [12, 21]], B);
+    // Fluffed into a ball on one leg, its beak buried in the feathers of its back.
+    p.ell(16, 17.8, 4.6, 3.8, b).ell(17.6, 19.4, 2.8, 1.8, y);
+    p.ell(16.4, 14.6, 2.6, 2.3, b);
+    p.pts([[14, 15], [15, 15]], w).pts([[15, 14], [16, 14]], e).px(13, 15, o);
+    p.ell(13.4, 17.6, 2.4, 1.8, B).pts([[11, 19], [10, 20], [10, 19]], B); // wing and tail
+    p.pts([[16, 22], [17, 22]], o);
     return p.outline(k);
   }
   // Perched.
@@ -1185,8 +1247,8 @@ function owl(s: Pose): Pix {
   p.pts([[15, 17], [17, 18], [15, 19], [17, 20]], d); // speckles
   const out = s.pose === 'jump' ? 1 : 0;
   p.ell(11.4 - out, 17, 1.6, 3.6, d).ell(20.6 + out, 17, 1.6, 3.6, d); // wings at its sides
-  p.ell(16, 10.6, 5, 4, o); // head
-  face(asleep, 6);
+  p.ell(16, asleep ? 12.4 : 10.6, 5, 4, o); // head (asleep, sunk into its feathers)
+  face(asleep, asleep ? 8 : 6);
   p.pts([[14, 22], [15, 22], [17, 22], [18, 22]], bk); // feet
   if (!s.fire) return p.outline(k);
   // Reading: round glasses, and a book held open in front of it (now and then it turns a page).
@@ -1272,6 +1334,18 @@ function dragon(s: Pose): Pix {
   /** The fire building: light between the scales of its chest and up its throat. */
   const ember = (list: XY[]) => s.fire && p.pts(list, '#ff6a2b');
   const neck = (list: [number, number, number][]) => list.forEach(([x, yy, r]) => p.ell(x, yy, r, r, g));
+  if (s.pose === 'sleep' && !s.step) {
+    // Coiled up like something asleep on its gold: a wing over its back, its neck brought round, its tail in front of its nose.
+    p.ell(15.4, 17.4, 9.6, 5.2, g);
+    p.pts([[18, 11], [21, 12], [23, 13]], h);
+    batWing(p, [22, 14], [16.5, 9.5], [[4.5, 13.5], [5, 17.5], [10, 18.5]], [18, 18], G, skin); // a wing for a blanket
+    neck([[23, 16, 2.4], [24, 18, 2.3], [23, 20, 2], [21.4, 20.4, 1.8]]);
+    const jaw = Object.fromEntries([...'hgG'].map((c) => [c, k]));
+    for (const [dx, dy] of [[-1, 0], [0, -1]]) p.stamp(11 + dx, 17 + dy, DRAGON_HEAD.map((row) => [...row].reverse().join('')), jaw);
+    p.tuck(11, 17, DRAGON_HEAD, pal, G).pts([[12, 22], [13, 22], [14, 22], [15, 22], [16, 22], [17, 22], [18, 22]], y).pts([[15, 20], [16, 20]], pal.e);
+    p.line([6, 20], [10, 19], G).thick([[5, 18], [4, 19], [3, 20], [4, 21], [6, 21], [8, 21]], g).pts([[5, 20], [6, 20], [7, 20], [10, 22], [10, 21], [10, 20], [11, 22]], G); // tail wrapped round the front
+    return p.outline(k);
+  }
   if (s.pose === 'sleep') {
     p.ell(13.4, 18.6, 7, 3.8, g); // curled up
     p.pts([[17, 14]], h);
@@ -1391,10 +1465,15 @@ function phoenix(s: Pose): Pix {
     if (s.mouth) p.px(x + 3, yy + 1, MOUTH);
   };
   if (s.pose === 'sleep') {
-    ribbon([[10, 20], [8, 21], [6, 21], [4, 20], [3, 19]], r); // tail curled round
-    p.ell(15, 18.6, 5.4, 4, o).ell(16.4, 20.6, 3.6, 1.6, g); // puffed up
-    p.ell(12.6, 18.4, 3.4, 2.4, r).pts([[11, 18], [12, 19], [14, 19]], o); // folded wing
-    head(19.4, 15.6, true);
+    // Roosting like any bird: head round, beak in the warm feathers of its back, its long tail let down.
+    ribbon([[11, 19], [9, 20], [7, 21], [5, 21], [3, 21], [1, 20]], r);
+    ribbon([[10, 18], [8, 18], [6, 19], [4, 19]], o);
+    p.ell(16, 17.8, 5.6, 4.6, o).ell(18.8, 18.6, 2.8, 3.4, g).px(19, 16, y).px(20, 18, y);
+    p.ell(16.6, 12.8, 2.8, 2.6, o);
+    p.pts([[18, 10], [19, 9], [20, 9]], r).pts([[17, 9], [18, 8]], g).pts([[19, 11], [20, 11]], g); // crest
+    p.pts([[15, 13], [16, 13]], e).px(15, 14, y).pts([[13, 13], [12, 14], [13, 14]], bk);
+    p.ell(13, 17.4, 3.6, 3, r).pts([[11, 16], [12, 17], [13, 18], [14, 18], [11, 18], [12, 19]], o); // over it, a wing
+    p.pts([[16, 22], [17, 22]], bk);
     return p.outline(k);
   }
   if (s.pose !== 'walk') {
@@ -1474,13 +1553,13 @@ function unicorn(s: Pose): Pix {
     const asleep = s.pose === 'sleep';
     p.thick([[7, 18], [5, 19], [4, 20], [2, 21]], li).thick([[7, 17], [5, 17], [3, 18 + sway], [2, 19 + sway]], pk);
     p.ell(13.6, 18.4, 7.4, 4, w).ell(13, 21.4, 6, 1.1, sh); // body
-    p.rect(17, 21, 5, 2, w).rect(21, 21, 2, 2, hoof); // front leg folded
-    p.rect(9, 21, 4, 2, w).rect(13, 21, 2, 2, hoof); // back leg
-    const [hx, hy] = asleep ? [18, 14] : [17, 7];
-    if (asleep) p.ell(18, 17.4, 3, 2.8, w);
+    p.rect(asleep ? 14 : 17, 21, 5, 2, w).rect(asleep ? 18 : 21, 21, 2, 2, hoof); // front leg folded
+    p.rect(asleep ? 7 : 9, 21, 4, 2, w).rect(asleep ? 10 : 13, 21, 2, 2, hoof); // back leg
+    const [hx, hy] = asleep ? [19, 16] : [17, 7];
+    if (asleep) p.ell(18.4, 17, 3.2, 3, w).ell(20.6, 18, 2.4, 2.4, w); // its nose right down on the grass
     else p.ell(18.6, 14.6, 2.6, 4.4, w);
     head(hx, hy, asleep);
-    if (asleep) p.thick([[18, 13], [16, 14], [15, 16]], pk).thick([[14, 17], [14, 18]], li);
+    if (asleep) p.thick([[19, 15], [17, 14], [15, 14]], pk).thick([[16, 16], [14, 16]], li).thick([[15, 18], [14, 19]], bl);
     else p.thick([[17, 7], [16, 9], [15, 11]], pk).thick([[15, 12], [14, 14]], li).thick([[14, 15], [13, 16]], bl);
     p.outline(k);
     return glow();
@@ -1711,10 +1790,12 @@ function duck(s: Pose): Pix {
     if (s.mouth) p.px(x + 3, y + 1, MOUTH).rect(x + 3, y + 2, 2, 1, '#d97f1a');
   };
   if (s.pose === 'sleep') {
-    p.ell(14.4, 19.2, 7, 3.6, w).pts([[7, 17], [6, 16], [7, 16]], w); // body, tail
-    p.ell(14, 19.4, 4.4, 2, sh).ell(14, 18.8, 4.2, 1.8, w);
-    p.ell(17.6, 15.6, 2.8, 2.4, w); // head turned round, bill tucked into its back
-    p.pts([[17, 15], [18, 15]], e).pts([[14, 16], [15, 16], [14, 17]], o);
+    // Sitting, its head laid back along itself and its bill under its wing.
+    p.ell(14.4, 18.8, 7.4, 3.9, w).thick([[7, 16], [6, 15]], w); // body, tail
+    p.ell(18.8, 16.6, 2.9, 3.2, w).ell(14.2, 21.8, 5, 0.9, sh);
+    p.ell(16.4, 13.6, 2.9, 2.6, w).pts([[14, 16], [15, 16], [16, 16], [17, 16], [18, 15], [19, 14]], sh); // head turned right round
+    p.pts([[15, 13], [16, 13]], e).pts([[13, 14], [12, 14], [12, 15], [11, 15]], o);
+    p.ell(10.8, 17.4, 3.2, 1.6, w).pts([[8, 17], [9, 16], [10, 16], [11, 16], [12, 16], [9, 19], [10, 19], [11, 19], [12, 19], [13, 18]], sh); // wing
     return p.outline(k);
   }
   if (s.pose === 'run') {
@@ -1813,6 +1894,13 @@ function raccoon(s: Pose): Pix {
     head(12, 3);
     return p.outline(k);
   }
+  if (s.pose === 'sleep' && !s.step) {
+    // Curled into a ball, its ringed tail pulled round its face.
+    p.ell(16.2, 16.8, 9, 6, g).ell(16, 13.4, 6, 1.8, lt).ell(16.2, 15, 7.4, 2.8, g);
+    p.tuck(11, 13, RACC_HEAD, pal, D).pts([[16, 18], [17, 18]], lt);
+    p.fluffy([[7, 18], [7, 20], [9, 21], [11, 21], [13, 21], [15, 21], [17, 21], [19, 21]], [g, D], 1);
+    return p.outline(k);
+  }
   if (s.pose === 'sleep') {
     p.ell(14, 18.4, 7.8, 4.4, g);
     p.fluffy([[6, 20], [8, 21], [10, 21], [12, 21], [14, 21], [16, 21]], [g, D], 1); // tail as a blanket
@@ -1893,7 +1981,7 @@ function axolotl(s: Pose): Pix {
   }
   // Stubby legs, out to the sides.
   const st = s.pose === 'walk' ? (s.step ?? 0) % 4 : -1;
-  const foot = (x: number, dx: number, c: string) => p.rect(x, 20, 2, 2, c).rect(x + dx, 22 + lift, 3, 1, c);
+  const foot = (x: number, dx: number, c: string) => asleep ? p.rect(x + (x > 14 ? 1 : -3), 21, 4, 2, c) : p.rect(x, 20, 2, 2, c).rect(x + dx, 22 + lift, 3, 1, c);
   foot(11, st === 1 ? 1 : st === 3 ? -2 : -1, o);
   foot(17, st === 1 ? -2 : st === 3 ? 1 : 0, o);
   p.ell(14, 18.8 + lift, 5.8, 2.8, o); // body
@@ -1950,19 +2038,19 @@ function panda(s: Pose): Pix {
     p.ell(17, 14.4, 1.2, 1.3, b).ell(19.6, 16.4, 1.2, 1.3, b).px(19, 14, k);
     return p.outline(k);
   }
-  if (s.pose === 'sleep') {
-    p.ell(13.4, 18.2, 8.4, 4.7, w).ell(13, 21.8, 6, 1, sh);
-    p.ell(16.8, 17.4, 2.4, 4.4, b); // shoulders
-    p.rect(8, 21, 5, 2, b).rect(17, 21, 8, 2, b); // legs flopped out
-    head(17, 13, true);
-    return p.outline(k);
-  }
-  if (s.pose === 'sit') {
+  if (s.pose === 'sit' || s.pose === 'sleep') {
     // Sitting up like a person, hind legs out in front.
     p.ell(8.8, 20.4, 1.5, 1.4, w); // tail
     p.ell(14.4, 16.8, 5.8, 5.8, w).ell(13, 21.6, 4, 1, sh); // round belly
     p.ell(15, 12.8, 5, 2.2, b); // black shoulders
     p.ell(17.4, 20.8, 3.8, 1.9, b).ell(21.6, 20.6, 1.8, 2.1, b).pts([[22, 20], [22, 21]], '#8a8794'); // legs and a sole
+    if (s.pose === 'sleep') {
+      // Asleep right where it sat: shoulders slumped, chin on its chest, its arms in its lap.
+      p.ell(14.6, 14.6, 5.6, 2, b);
+      head(11, 6, true);
+      p.thick([[9, 15], [8, 17], [8, 18]], b).thick([[18, 15], [19, 17]], b);
+      return p.outline(k);
+    }
     head(11, 2);
     if (s.fire) {
       const up = s.mouth ? 0 : 1;
@@ -2515,6 +2603,15 @@ function raiju(s: Pose): Pix {
   const sparks = (list: XY[]) => {
     if (on) list.forEach(([x, yy], i) => (i + (s.step ?? 0) + tail) % 2 === 0 && p.pts([[x, yy], [x + 1, yy - 1], [x + 1, yy + 1]], i % 2 ? hot : y));
   };
+  if (s.pose === 'sleep' && !s.step) {
+    // Curled up round its own lightning. (They say it likes to sleep in people's navels.)
+    p.ell(16, 17.4, 9.6, 5.4, o);
+    hackles([[11, 13.2], [14, 12.2], [17, 12], [20, 12.8]]);
+    p.pts([[20, 16], [21, 15], [22, 16], [23, 15]], y);
+    p.tuck(10, 13, RAIJU_HEAD, pal, a).pts([[14, 17], [15, 17]], e);
+    bolt([[7, 16], [4.5, 20.4], [10, 19.4], [11, 22], [17, 20.4], [22, 21.6]]);
+    return p.outline(k);
+  }
   if (s.pose === 'sleep') {
     // Curled round itself, tail over its nose. (They say it sleeps in people's navels.)
     p.ell(15, 18, 9.2, 4.8, o).ell(14, 20.4, 7, 2, a);
@@ -2703,15 +2800,16 @@ function wendigo(s: Pose): Pix {
       if (ch !== '.') lights.push([[x - (9 - i) * way, y - 12 + j], ch === 'i' ? tip : c]);
     }));
   };
-  const head = (x: number, y: number) => {
+  /** `droop`: how far the end of its nose hangs. */
+  const head = (x: number, y: number, droop = 0) => {
     const open = s.fire ? 2 : s.mouth ? 1 : 0;
     // Everything the skull doesn't cover is black: the back of its head, an ear, and the whole lower jaw.
     p.ell(x + 1, y + 5, 3.8, 5, d);
     p.poly([[x + 1, y + 1.4], [x - 5, y + 1.6], [x - 1, y + 5]], o);
-    p.poly([[x + 1, y + 5], [x + 13.4, y + 7 + open], [x + 12.4, y + 9 + open], [x + 7, y + 10.4 + open], [x + 2, y + 11.4]], d);
+    p.poly([[x + 1, y + 5], [x + 13.4, y + 7 + open + droop * 0.8], [x + 12.4, y + 9 + open + droop * 0.6], [x + 7, y + 10.4 + open], [x + 2, y + 11.4]], d);
     if (open) p.rect(x + 5, y + 7, 8, open, '#4a1f2b');
     ragged(x + 3, y + 10 + open, 5, d);
-    p.stamp(x, y, WENDIGO_SKULL, bone);
+    for (let i = 0; i < 17; i++) p.stamp(x + i, y + Math.round((i / 16) * droop), WENDIGO_SKULL.map((row) => row[i]), bone);
     const up = y - (s.ear ? 1 : 0);
     antler(x + 5, up, -1, '#7d6c50', '#9a8764'); // the far one
     antler(x + 4, up, 1, '#a38f69', '#c8b68c');
@@ -2752,15 +2850,25 @@ function wendigo(s: Pose): Pix {
     for (let i = 0; i < n; i++) p.rect(x + i, y, 1, 1 + ((i * 2 + 1) % 3), c);
   };
   if (s.pose === 'sleep') {
-    // Curled up in the snow, its skull on its arms.
-    p.ell(12, 18.8, 10.4, 5, o);
-    mane([[5, 16, -2.7, 4.5], [8, 14.6, -2.2, 5], [12, 14, -1.9, 4]]);
-    ragged(6, 16, 4, hi);
-    ragged(12, 18, 4, hi);
-    p.ell(9, 14.6, 4, 1.2, '#f4fbff'); // (a little has settled on it)
-    limb(p, 12, 19, 24, 22, 12, 1, v, claw);
+    // Sitting on the ground, its arms round its shins and its skull on its knees.
+    const lined = (pts: [number, number][], c: string) => {
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) rod(pts.map(([x, y]) => [x + dx, y + dy] as [number, number]), d);
+      rod(pts, c);
+    };
+    rod([[10, 18], [24, 11], [23, 20]], v); // far leg
+    p.rect(24, 22, 3, 1, claw);
+    mane([[4.4, 16, -3, 3.4], [4.6, 12, -2.85, 4.4], [6, 8, -2.6, 5], [8.6, 5.4, -2.3, 4.6]]);
+    for (let t = 0; t <= 1; t += 0.05) p.ell(...bend([7.4, 18.6], [4.6, 11], [11.4, 6.8], t), mixTo(3.8, 3.4, t), mixTo(3.8, 3, t), o);
+    p.ell(14, 5.6, 3.4, 3, o); // neck, bowed
+    ragged(3, 20, 6, d);
+    lined([[8, 19], [21, 11], [19, 20]], hi);
+    p.rect(19, 22, 3, 1, claw);
     s = { ...s, eyes: 'blink', mouth: false, fire: false };
-    head(13, 12);
+    head(13, -1, 3);
+    lined([[9, 8], [11, 15], [20, 15]], '#5d5a75'); // arm round its shins
+    p.rect(22, 15, 2, 1, claw).rect(22, 17, 2, 1, claw).rect(21, 18, 2, 1, claw);
+    ragged(7, 7, 4, hi);
+    p.ell(7, 6.4, 2.2, 1, '#f4fbff'); // (a little snow has settled on it)
     return done();
   }
   if (s.pose === 'sit') {
@@ -2804,6 +2912,9 @@ function wendigo(s: Pose): Pix {
   head(Math.round(sh[0]), Math.round(sh[1] - 9));
   return done();
 }
+
+/** Those that lie down first and only then curl up (see Pose.step). */
+export const SETTLES: PetKind[] = ['cat', 'fox', 'kitsune', 'raccoon', 'raiju', 'dragon'];
 
 const DRAW: Record<PetKind, (s: Pose) => Pix> = { cat, dog, fox, dragon, redpanda, bunny, capybara, frog, kitsune, bird, owl, penguin, phoenix, unicorn, ghost, cerberus, duck, raccoon, axolotl, panda, otter, bat, baku, mimic, bakunawa, raiju, xiuhcoatl, wendigo };
 /** Draw a pose: from behind if it's climbing a wall, or else from the side. */

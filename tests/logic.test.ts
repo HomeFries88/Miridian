@@ -9,7 +9,7 @@ import { THEMES, THEME_GROUPS } from '../src/lib/themes';
 import { blockStars, exportStars, finishStars, partStars, pebbles, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
 import { applyStep, makeStep } from '../src/lib/history';
 import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
-import { PETS, poseHeight, type PetKind } from '../src/lib/petArt';
+import { PETS, SETTLES, petSvg, poseHeight, type PetKind, type Pose } from '../src/lib/petArt';
 import { BACKS } from '../src/lib/petBacks';
 import { CLIMBERS, jump } from '../src/lib/petJumps';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
@@ -647,9 +647,14 @@ console.log('scheduler: example plan and overload (230) match');
 // ── Pets: lying down to sleep (it sinks to halfway, changes picture, and settles; the stretch is limited to 0.62–1.5) ──
 {
   for (const { id } of PETS) {
-    const [sit, nap] = [poseHeight(id, { pose: 'sit' }), poseHeight(id, { pose: 'sleep' })];
-    const half = Math.sqrt(sit * nap);
-    assert.ok(sit > 0 && nap > 0 && half / sit >= 0.62 && half / nap <= 1.5 && half / sit <= 1.5 && half / nap >= 0.62, `${id}: ${sit} to ${nap} is too far to go without a jump`);
+    // (some lie down first, and then curl up)
+    const stages: Pose[] = [{ pose: 'sit' }, ...(SETTLES.includes(id) ? [{ pose: 'sleep', step: 1 } as Pose] : []), { pose: 'sleep' }];
+    for (let i = 1; i < stages.length; i++) {
+      const [a, b] = [poseHeight(id, stages[i - 1]), poseHeight(id, stages[i])];
+      const half = Math.sqrt(a * b);
+      assert.ok(a > 0 && b > 0 && half / a >= 0.62 && half / b <= 1.5 && half / a <= 1.5 && half / b >= 0.62, `${id}: ${a} to ${b} is too far to go without a jump`);
+    }
+    if (SETTLES.includes(id)) assert.notEqual(petSvg(id, stages[1]), petSvg(id, stages[2]), `${id} never curls up`);
   }
   console.log('pets: all of them can lie down without a jump');
 }
