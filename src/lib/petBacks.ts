@@ -50,23 +50,19 @@ interface Back {
   /** Half as wide as its body is at the shoulders, and at the hips. */
   chest: number;
   rump: number;
-  thick?: number;
-  /** How much further out its arms and legs go. */
-  wide?: number;
 }
 /** Arms, legs and body. The head, the markings and the tail go on top. */
 function body(p: Pix, s: Pose, b: Back) {
   const out = stretch(s.step ?? 0);
-  const w = b.thick ?? 2;
-  const wide = b.wide ?? 0;
+  const w = 2;
   for (const side of SIDES) {
     const r = out.arm[side];
-    const hand: XY = [mix(6.4, 5.6, r) + wide, mix(SHOULDER + 1, SHOULDER - 8, r)];
-    rod(p, side, [[b.chest - 1.6, SHOULDER + 2], [mix(7, 6, r) + wide, mix(SHOULDER + 4, SHOULDER - 2, r)], hand], w, b.arms);
+    const hand: XY = [mix(6.4, 5.6, r), mix(SHOULDER + 1, SHOULDER - 8, r)];
+    rod(p, side, [[b.chest - 1.6, SHOULDER + 2], [mix(7, 6, r), mix(SHOULDER + 4, SHOULDER - 2, r)], hand], w, b.arms);
     slab(p, side, hand[0], hand[1] - 1, w, 2, b.paw);
     const q = out.leg[side];
-    const foot: XY = [mix(6.4, 4.4, q) + wide, mix(HIP + 2, HIP + 5, q)];
-    rod(p, side, [[b.rump - 2, HIP], [mix(7, 5.2, q) + wide, mix(HIP - 2, HIP + 1.6, q)], foot], w, b.arms);
+    const foot: XY = [mix(6.4, 4.4, q), mix(HIP + 2, HIP + 5, q)];
+    rod(p, side, [[b.rump - 2, HIP], [mix(7, 5.2, q), mix(HIP - 2, HIP + 1.6, q)], foot], w, b.arms);
     slab(p, side, foot[0], foot[1] + 1, w, 2, b.paw);
   }
   for (let t = 0; t <= 1; t += 0.1) p.ell(CX, mix(SHOULDER + 2, HIP, t), mix(b.chest, b.rump, t), 3, b.coat);
@@ -117,17 +113,6 @@ function redpanda(p: Pix, s: Pose) {
   return p.outline('#2a130c');
 }
 
-const BUN = ['.oo...oo.', '.oo...oo.', '.oo...oo.', '.oo...oo.', '.oo...oo.', '.ooooooo.', 'ooooooooo', 'ooooooooo', 'ooooooooo', '.ooooooo.'];
-function bunny(p: Pix, s: Pose) {
-  const o = '#d6bf9e', d = '#b0926c', w = '#fffaf2';
-  body(p, s, { coat: o, arms: o, paw: w, chest: 3.8, rump: 4.8 });
-  p.rect(15, 12, 2, 4, d);
-  head(p, BUN, CX, -1, { o }, d);
-  p.rect(13, 0, 1, 3, d).rect(18, 0, 1, 3, d); // down the middle of its ears
-  p.ell(CX, HIP + 1.6, 2.7, 2.5, d).ell(CX, HIP + 1.4, 2.1, 2, w); // cotton tail
-  return p.outline('#4a3826');
-}
-
 const COON = ['.wg...gw.', '.gg...gg.', '.ggggggg.', 'ggggggggg', 'DgglllggD', 'DwggggggD'.replace(' ', 'g'), '.ggggggg.'];
 function raccoon(p: Pix, s: Pose) {
   const g = '#9c9aa8', D = '#34303d', w = '#f2f0f4', l = '#83818f';
@@ -162,30 +147,6 @@ function frog(p: Pix, s: Pose) {
   }
   p.pts([[14, 12], [17, 11], [18, 15], [13, 16], [16, 17]], G).px(15, 12, G).px(17, 15, G);
   return p.outline('#1f4a16');
-}
-
-const PUP = ['.h....h.', '.oo..oo.', '.oooooo.', 'oommmmoo', 'oooooooo', '.oooooo.'];
-function cerberus(p: Pix, s: Pose) {
-  const o = '#776680', D = '#463a52', h = '#b99bb8', m = '#93809b', k = '#1c1522';
-  const steel = '#d5dae2', dull = '#8d96a5', gold = '#d9a441', link = '#c4b08a';
-  body(p, s, { coat: o, arms: o, paw: h, chest: 5.2, rump: 4.4, thick: 3, wide: s.solo ? 0 : 1 });
-  for (const [x, y] of [[12, 14], [18, 13], [14, 17], [18, 18], [13, 19]]) p.px(x, y, m).px(x - 1, y + 1, m);
-  if (s.solo !== 2) {
-    // The greatsword slung across its back, on its chain.
-    for (const [x, y] of [[11, 17], [12, 16], [13, 15], [18, 12], [19, 11], [20, 10]]) p.px(x, y, (x + y) % 2 ? link : dull);
-    for (let i = 0; i < 12; i++) p.rect(11 + i, 11 + i, 2, 1, steel).px(11 + i, 12 + i, dull);
-    p.pts([[13, 10], [12, 11], [11, 12], [10, 13]], gold).pts([[10, 10], [9, 9]], D);
-  }
-  // Its front head is the furthest from you now; the other two are either side of it, nearer.
-  const one = (cx: number, y: number) => {
-    const rim = Object.fromEntries(['h', 'o', 'm'].map((c) => [c, k]));
-    for (const [dx, dy] of [[-1, 0], [1, 0], [0, 1], [0, -1]]) p.stamp(cx - 4 + dx, y + dy, PUP, rim);
-    p.stamp(cx - 4, y, PUP, { h, o, m });
-  };
-  if (!s.solo) one(CX, 1), one(CX - 5, 4), one(CX + 5, 4);
-  else one(CX, 3);
-  hang(s, 6, 1.5, 4).forEach(([x, y], i) => p.ell(x, y, [1.4, 1.9, 2.3, 2.3, 1.8, 1.2][i], 1.7, i > 4 ? D : o));
-  return p.outline(k);
 }
 
 /** No legs to climb with: it winds its way up, its burning tail trailing below. */
@@ -265,4 +226,4 @@ function wendigo(p: Pix, s: Pose) {
   return p.pts(ice, frost);
 }
 
-export const BACKS: Partial<Record<PetKind, (p: Pix, s: Pose) => Pix>> = { cat, fox, redpanda, bunny, raccoon, frog, cerberus, xiuhcoatl, wendigo };
+export const BACKS: Partial<Record<PetKind, (p: Pix, s: Pose) => Pix>> = { cat, fox, redpanda, raccoon, frog, xiuhcoatl, wendigo };

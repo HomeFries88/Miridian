@@ -6,7 +6,6 @@
  */
 import { ART_H, ART_W, BAKU_TRUNK, type PetKind, type Pose } from './petArt';
 import { SCALE, arc, at, clamp, ease, go, hop, once, trunk, wag, type Actor, type Frame, type Stage } from './petActs';
-import { jump } from './petJumps';
 import type { PropName } from './petProps';
 
 const W = ART_W * SCALE;
@@ -27,11 +26,6 @@ export interface ReactStage extends Stage {
   gobble(x: number): void;
   /** Breathe some fire of its own from (x, y); `out` and `gone` say how far each end of it has got (0–1). */
   flame(x: number, y: number, dir: 1 | -1, size: number, tilt: number, out: number, gone: number): void;
-  /** The window the other one is up on (its height, and where this one could stand on it), and getting onto it. */
-  window(): { y: number; lo: number; hi: number } | null;
-  mount(): void;
-  /** Dragon: keeps breathing in until this one's ready. */
-  hold(): void;
   /** Mimic: somebody looked inside. SNAP! */
   spring(): void;
   /** Bakunawa: somebody's making a racket about the moon. */
@@ -50,8 +44,6 @@ export interface Reaction {
   range?: number;
   /** Even wakes up for it. */
   wakes?: boolean;
-  /** Jumps up onto a window to get to it. (Otherwise, pets only notice what's about level with them.) */
-  climbs?: boolean;
 }
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
@@ -142,27 +134,6 @@ const feast: Move = (c) => {
     }
     // It's breathing fire: gets right in front, and drinks it in.
     const [x, y] = c.spot();
-    const up = c.window();
-    if (up && !m.there && p.base < up.y - 1) {
-      // The dragon's up on a window: runs underneath, and jumps up to join it.
-      m.to ||= clamp(x + c.from.dir * 22 - W / 2, up.lo, up.hi);
-      const to = m.to;
-      if (t < 7) c.hold();
-      if (!m.jump) {
-        const f = Math.abs(to - p.x) > 24 ? hurry(c, 'run', to + W / 2 - Math.sign(to - p.x) * 20, 0.5) : null;
-        if (f) return f;
-        m.jump = t;
-        m.x = p.x;
-      }
-      const f = jump(p.kind, t - m.jump, { x0: m.x, y0: 0, x1: to, y1: up.y, mem: m }, { kick: (kx, ky, color) => c.kick(kx, ky, color ?? '#ffa63d'), thud: () => {} });
-      if (f) {
-        (p.x = f.x), (p.y = f.y), (p.dir = f.dir ?? (to >= m.x ? 1 : -1));
-        return f;
-      }
-      p.x = to;
-      c.mount();
-      m.there = t;
-    } else if (m.jump && !up) return null; // (the window went away)
     if (!m.there) {
       const f = hurry(c, 'run', x + c.from.dir * 22, 0.6);
       if (f) return f;
@@ -704,7 +675,7 @@ export const NIBBLE: Reaction = {
 export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
   /** Dragon: breathing fire, or setting the ground alight in a swoop. */
   fire: {
-    cerberus: { does: 'runs into the fire, eats it, and breathes some back', move: feast, range: 520, wakes: true, climbs: true },
+    cerberus: { does: 'runs into the fire, eats it, and breathes some back', move: feast, range: 520, wakes: true },
     phoenix: { does: 'bathes in the flames', move: bathe, range: 420 },
     raccoon: { does: 'toasts a marshmallow', move: toast, range: 260 },
     kitsune: { does: 'answers with blue fox fire', move: answerFire, range: 300 },

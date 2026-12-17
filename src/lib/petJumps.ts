@@ -1,8 +1,8 @@
 /**
  * How the pets on the ground get up onto a window, and back down again. Each one goes about it its own way:
- * cats, raccoons, red pandas and Cerberus claw their way up the front and haul themselves over the edge; the
+ * cats, raccoons and red pandas claw their way up the front and haul themselves over the edge; the
  * fox bounds up it from side to side; the frog sticks to it between leaps; the kitsune bounds up steps of fox
- * fire, and the raiju up flashes of lightning; the bunny does it in one. (Fliers use their wings: see Pets.tsx.)
+ * fire, and the raiju up flashes of lightning. (Fliers use their wings: see Pets.tsx. Nobody else can get up there.)
  *
  * The front of a window faces you, so anything going up or down it has its belly to the wall and its back to you
  * (the `climb` pose, drawn in petBacks.ts). It turns to face the wall first, and turns back once it's on top.
@@ -48,7 +48,7 @@ const FOXFIRE = ['#7fd6ff', '#c9f1ff'];
 const BOLTS = ['#ffe14d', '#fffbe0'];
 
 interface Climber {
-  up: 'claw' | 'kick' | 'stick' | 'steps' | 'bound';
+  up: 'claw' | 'kick' | 'stick' | 'steps';
   down: 'drop' | 'dive' | 'headfirst' | 'slide' | 'float';
   /** Seconds spent crouching before the jump. */
   wind: number;
@@ -61,19 +61,17 @@ interface Climber {
   /** How far it hangs below the edge, if it isn't HANG. */
   hang?: number;
 }
-const bounder: Climber = { up: 'bound', down: 'drop', wind: 0.34, spring: 0, step: 0, beat: 0 };
-const CLIMBERS: Partial<Record<PetKind, Climber>> = {
+/** Everyone who can climb: the same ones as `climbs` in PETS. */
+export const CLIMBERS: Partial<Record<PetKind, Climber>> = {
   cat: { up: 'claw', down: 'drop', wind: 0.6, spring: 150, step: 46, beat: 0.25, bounds: true },
   raccoon: { up: 'claw', down: 'slide', wind: 0.36, spring: 70, step: 26, beat: 0.19 },
   redpanda: { up: 'claw', down: 'headfirst', wind: 0.36, spring: 56, step: 25, beat: 0.2 },
-  cerberus: { up: 'claw', down: 'drop', wind: 0.4, spring: 160, step: 56, beat: 0.31, bounds: true, hang: 52 },
   fox: { up: 'kick', down: 'dive', wind: 0.36, spring: 0, step: 92, beat: 0.09 },
   frog: { up: 'stick', down: 'drop', wind: 0.42, spring: 0, step: 130, beat: 0.26 },
   kitsune: { up: 'steps', down: 'float', wind: 0.3, spring: 0, step: 76, beat: 0.03 },
   raiju: { up: 'steps', down: 'drop', wind: 0.26, spring: 0, step: 96, beat: 0.03 },
   xiuhcoatl: { up: 'claw', down: 'headfirst', wind: 0.4, spring: 46, step: 26, beat: 0.21 },
   wendigo: { up: 'claw', down: 'drop', wind: 0.5, spring: 120, step: 44, beat: 0.33, hang: 74 },
-  bunny: { ...bounder, wind: 0.55 },
 };
 
 const mix = (a: number, b: number, u: number) => a + (b - a) * u;
@@ -119,7 +117,7 @@ function settle(s: number, hard: number): Frame | null {
 
 /** One frame of the way up, `t` seconds in. Null when it's there. */
 function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | null {
-  const who = CLIMBERS[kind] ?? bounder;
+  const who = CLIMBERS[kind]!;
   const { x0, y0, x1 } = trip;
   const H = trip.y1 - y0;
   const put = (f: Frame, x: number, up: number, dir?: 1 | -1): JumpFrame => {
@@ -128,7 +126,7 @@ function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | nu
     if (f.pose.pose === 'climb') dir = way;
     return { ...f, x, y: y0 + up, ...(dir && { dir }) };
   };
-  const sparks = kind === 'cerberus' || kind === 'xiuhcoatl' ? EMBERS : undefined;
+  const sparks = kind === 'xiuhcoatl' ? EMBERS : undefined;
   const glow = kind === 'raiju' ? BOLTS : FOXFIRE;
   const kick = (x: number, up: number) => fx.kick(x, y0 + up, sparks?.[Math.floor(t * 50) % 2]);
 
@@ -136,13 +134,10 @@ function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | nu
   const claws = who.up === 'claw' && H > under + 46;
   const hops = who.step && who.up !== 'claw' ? Math.max(Math.round(H / who.step), 1) : 1;
   /** It goes up the wall itself (rather than one leap, or through the air). */
-  const springs = kind === 'bunny' && H > 130;
-  const wall = claws || springs || ((who.up === 'kick' || who.up === 'stick') && hops > 1);
+  const wall = claws || ((who.up === 'kick' || who.up === 'stick') && hops > 1);
   const way = x1 >= x0 ? 1 : -1;
 
   if (t < who.wind) {
-    // The bunny thumps the ground twice first.
-    if (kind === 'bunny') for (const k of [1, 2]) if (t > k * 0.17 && first(trip, `thump${k}`)) fx.kick(x0 + MID, y0 + 2);
     const f = crouch(kind, t / who.wind, t);
     const left = who.wind - t;
     return put(wall && left < TURN ? turning({ ...f, rot: 0 }, back(GATHERED, { origin: '50% 100%', sy: 0.9 }), 1 - left / TURN) : f, x0, 0);
@@ -178,7 +173,7 @@ function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | nu
     }
     s -= n * who.beat;
     // …hangs from the edge a moment, back legs scrabbling…
-    const DANGLE = kind === 'cerberus' ? 0.4 : 0.5;
+    const DANGLE = 0.5;
     if (s < DANGLE) {
       if (first(trip, 'edge')) for (const d of [-10, 10]) kick(x0 + MID + d, H);
       return put(back(HANGING + (Math.floor(s * 9) % 2), { rot: 5 * Math.sin(s * 14) * (1 - s / DANGLE), origin: '50% 10%' }), x0, H - under - 4 * arc(s / DANGLE));
@@ -199,7 +194,7 @@ function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | nu
   }
 
   // In leaps: one, or as many as it takes.
-  const swing = { kick: 21, steps: 17, stick: 7, claw: 0, bound: 0 }[who.up];
+  const swing = { kick: 21, steps: 17, stick: 7, claw: 0 }[who.up];
   const spot = (i: number) => (i <= 0 ? x0 : i >= hops ? x1 : mix(x0, x1, i / hops) + (i % 2 ? way : -way) * swing);
   for (let i = 0; i < hops; i++) {
     const last = i === hops - 1;
@@ -217,13 +212,6 @@ function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | nu
         return put({ pose: { pose: 'run', step: Math.min(Math.floor(u * 24) / 6, 3.8), eyes: 'happy' }, rot: -34 * v, origin: ORIGIN }, x, up, dir);
       }
       const pose: Pose = { pose: 'jump', eyes: v > 0.2 ? 'open' : 'happy', mouth: true, tail: 0 };
-      if (springs) {
-        // Straight up, then over backwards at the top and down onto the edge.
-        const flip = ease((u - 0.58) / 0.39);
-        const q = (s - (0.58 * j.time - TURN)) / TURN;
-        if (q < 1) return put(turning(back(STRETCHED, { sx: 1 - 0.1 * Math.max(v, 0), sy: 1 + 0.14 * Math.max(v, 0) }), { pose, rot: -74, origin: ORIGIN }, Math.max(q, 0)), mix(x0, x1, ease((u - 0.4) / 0.6)), up, way);
-        return put({ pose, rot: mix(-74, -360, flip), origin: ORIGIN, sx: 1 - 0.1 * Math.max(v, 0), sy: 1 + 0.14 * Math.max(v, 0) }, mix(x0, x1, ease((u - 0.4) / 0.6)), up, way);
-      }
       if (wall) {
         // From one hold to the next, leaning the way it's going; off the last one it goes over the edge and turns round in the air.
         const lean = dir * way * 15 * arc(u * 0.9 + 0.1);
@@ -255,7 +243,7 @@ function climb(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | nu
 
 /** One frame of the way down. Null when it's on its feet. */
 function dropDown(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | null {
-  const who = CLIMBERS[kind] ?? bounder;
+  const who = CLIMBERS[kind]!;
   const { x0, x1, y1 } = trip;
   const H = trip.y0 - y1;
   const way = x1 >= x0 ? 1 : -1;
@@ -276,10 +264,6 @@ function dropDown(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame |
   const land = (hard: number) => {
     if (first(trip, 'land')) {
       for (const d of [-12, 12]) fx.kick(x1 + MID + d, y1 + 2);
-      if (kind === 'cerberus' && H > 60) {
-        fx.thud(x1 + MID, y1);
-        for (const c of EMBERS) fx.kick(x1 + MID, y1 + 4, c);
-      }
     }
     const f = settle(s, hard);
     return f && put(f, x1, 0);
@@ -376,5 +360,5 @@ const V = 1 / 0.825; // gathers speed, drifts steadily, and slows before it land
   return land(Math.min(0.45 + H / 400, 1) * (kind === 'frog' ? 1.25 : 1));
 }
 
-/** One frame of a trip up onto a window or down off it, `t` seconds in. Null when it's done. */
+/** One frame of a trip up onto a window or down off it, `t` seconds in (climbers only). Null when it's done. */
 export const jump = (kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame | null => (trip.y1 > trip.y0 ? climb : dropDown)(kind, t, trip, fx);

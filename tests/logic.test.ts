@@ -11,7 +11,7 @@ import { applyStep, makeStep } from '../src/lib/history';
 import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
 import { PETS, poseHeight, type PetKind } from '../src/lib/petArt';
 import { BACKS } from '../src/lib/petBacks';
-import { jump } from '../src/lib/petJumps';
+import { CLIMBERS, jump } from '../src/lib/petJumps';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
 const today = '2026-11-25';
@@ -608,7 +608,13 @@ console.log('scheduler: example plan and overload (230) match');
 // ── Pets: getting up onto windows and back down ──
 {
   const fx = { kick() {}, thud() {} };
-  for (const { id } of PETS)
+  // These can climb, and these can fly up. Everyone else stays on the ground.
+  const can = (test: (p: (typeof PETS)[number]) => unknown) => PETS.filter(test).map((p) => p.id).sort().join(' ');
+  assert.equal(can((p) => p.climbs), 'cat fox frog kitsune raccoon raiju redpanda wendigo xiuhcoatl');
+  assert.equal(can((p) => p.move === 'fly'), 'bakunawa bat bird dragon ghost owl phoenix');
+  assert.equal(can((p) => !p.climbs && p.move !== 'fly'), 'axolotl baku bunny capybara cerberus dog duck mimic otter panda penguin unicorn');
+  assert.equal(Object.keys(CLIMBERS).sort().join(' '), can((p) => p.climbs));
+  for (const id of Object.keys(CLIMBERS) as PetKind[])
     for (const h of [30, 90, 111, 200, 480, 600])
       for (const way of ['up', 'down', 'fall'] as const) {
         const name = `${id} ${way} ${h}`;

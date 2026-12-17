@@ -2842,7 +2842,7 @@ export interface PetInfo {
   awake: 'day' | 'night' | 'any';
   /** Flying creatures that land and sit (and the bird perches on friends). */
   lands?: boolean;
-  /** Jumps up onto the tops of windows. (Fliers land on them anyway.) */
+  /** Can climb up onto the tops of windows (see CLIMBERS in petJumps.ts). Fliers land on them instead; everyone else stays on the ground. */
   climbs?: boolean;
 }
 
@@ -2854,7 +2854,7 @@ export const PETS: PetInfo[] = [
   { id: 'raccoon', name: 'Raccoon', sound: 'chrrr!', hint: 'Night explorer, always finds a snack', show: 'Import from email or a calendar and it rummages through the box', speed: 34, move: 'walk', awake: 'night', climbs: true },
   { id: 'panda', name: 'Panda', sound: '*munch*', hint: 'Munches bamboo, then a slow roll', show: 'While a study block runs, its bamboo shrinks with your time left', speed: 18, move: 'walk', awake: 'any' },
   { id: 'capybara', name: 'Capybara', sound: '…chill', hint: 'Very calm. Everyone likes to sit by it', show: 'When a break starts, it opens a hot spring for everyone', speed: 18, move: 'walk', awake: 'any' },
-  { id: 'bunny', name: 'Bunny', sound: '*thump*', hint: 'Hops in little bursts', show: 'Finish something in Quick Wins for a happy twisting leap', speed: 44, move: 'hop', awake: 'day', climbs: true },
+  { id: 'bunny', name: 'Bunny', sound: '*thump*', hint: 'Hops in little bursts', show: 'Finish something in Quick Wins for a happy twisting leap', speed: 44, move: 'hop', awake: 'day' },
   { id: 'frog', name: 'Frog', sound: 'ribbit', hint: 'Big leaps; snaps at flies', show: 'Delete something and it snaps it up with its tongue', speed: 54, move: 'hop', awake: 'any', climbs: true },
   { id: 'duck', name: 'Duck', sound: 'quack!', hint: 'Two ducklings follow it everywhere', show: 'Add a repeating assignment and more ducklings join the line', speed: 22, move: 'waddle', awake: 'day' },
   { id: 'penguin', name: 'Penguin', sound: 'squawk!', hint: 'Waddles, belly-slides when excited', show: 'Each study block you finish adds a pebble to today’s nest', speed: 22, move: 'waddle', awake: 'day' },
@@ -2870,7 +2870,7 @@ export const PETS: PetInfo[] = [
   { id: 'ghost', name: 'Ghost', sound: 'boo!', hint: 'Fades in and out, spooks friends', show: 'Undo a delete or a check-off and it brings it back from the dead', speed: 24, move: 'fly', awake: 'night' },
   { id: 'cerberus', name: 'Cerberus Pup', sound: 'woof! arf! WOOF!', hint: 'A fiery sword; splits into three wolves', show: 'Finish an exam and it splits into three to howl', speed: 38, move: 'walk', awake: 'any' },
   { id: 'baku', name: 'Baku', sound: 'pfff~', hint: 'The dream eater: nibbles the z’s off sleeping friends', show: 'Finish your last overdue assignment and it swallows the nightmare whole', speed: 24, move: 'walk', awake: 'night' },
-  { id: 'mimic', name: 'Mimic', sound: '*creak*', hint: 'Just a treasure chest. Go on, look inside', show: 'Export or print and it spits out the pages', speed: 38, move: 'hop', awake: 'any', climbs: true },
+  { id: 'mimic', name: 'Mimic', sound: '*creak*', hint: 'Just a treasure chest. Go on, look inside', show: 'Export or print and it spits out the pages', speed: 38, move: 'hop', awake: 'any' },
   { id: 'bakunawa', name: 'Bakunawa', sound: 'ssshhh~', hint: 'Philippine sea serpent. Swims through the air and swallows the moon', show: 'Change the theme and it swallows the old moon, then gives you a new one', speed: 36, move: 'fly', awake: 'night', lands: true },
   { id: 'raiju', name: 'Raiju', sound: 'krrr-KOW!', hint: 'Japanese thunder beast. Crackles, and calls the lightning down', show: 'Finish something two or more days early and it strikes like lightning', speed: 48, move: 'walk', awake: 'any', climbs: true },
   { id: 'xiuhcoatl', name: 'Xiuhcoatl', sound: 'tssss!', hint: 'Aztec fire serpent. Its tail is always lit; coils up as warm as the sun', show: 'The first assignment you finish each day lights a new sun', speed: 30, move: 'walk', awake: 'day', climbs: true },
