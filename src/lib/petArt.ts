@@ -3232,8 +3232,9 @@ export const outfitName = (s: Season) => OUTFITS[s].name;
 const heads = new Map<string, XY | null>();
 /**
  * The top of its head in a pose (picture px, facing right). Eyes are drawn differently open and shut, so the pixels that
- * change find its eye (the front one, if it has more than one head), and straight up from there is the top of its head.
- * Asleep (or seen from behind), its eyes don't show: then it's the top of its front half.
+ * change find its eye (the front one, if it has more than one head), and up from there is the top of its skull: the
+ * highest row that's still head-wide, under its ears or horns (so a hat sits down on its head and they poke out round
+ * it, not perched up on their tips). Asleep (or seen from behind), its eyes don't show: then it's its front half.
  */
 function headAt(kind: PetKind, s: Pose): XY | null {
   const key = `${kind}:${poseKey({ ...s, eyes: undefined, wear: undefined })}`;
@@ -3241,6 +3242,24 @@ function headAt(kind: PetKind, s: Pose): XY | null {
   const open = draw(kind, { ...s, eyes: 'open', wear: undefined });
   const shut = draw(kind, { ...s, eyes: 'blink', wear: undefined });
   const { g, pad, over } = open;
+  const SKULL = 4; // (wider than an ear or a horn)
+  const run = (y: number, x: number): [number, number] => {
+    if (!g[y]?.[x]) return [x, x - 1];
+    let [a, b] = [x, x];
+    while (g[y][a - 1]) a--;
+    while (g[y][b + 1]) b++;
+    return [a, b];
+  };
+  const wide = (y: number, x: number) => {
+    const [a, b] = run(y, x);
+    return b - a + 1 >= SKULL;
+  };
+  // On its skull: centered over the head (not the whole body, where the head's as tall as it), the brim on the top row.
+  const seat = (x: number, y: number): XY => {
+    const [a, b] = run(y, x);
+    const mid = Math.round((a + b) / 2);
+    return [Math.min(Math.max(mid, x - 2), x + 1) - pad, y - over];
+  };
   const diff: XY[] = [];
   g.forEach((row, y) => row.forEach((c, x) => c !== shut.g[y]?.[x] && diff.push([x, y])));
   let at: XY | null = null;
@@ -3248,9 +3267,14 @@ function headAt(kind: PetKind, s: Pose): XY | null {
     const front = Math.max(...diff.map((d) => d[0]));
     const eye = diff.filter((d) => d[0] >= front - 3);
     const x = Math.round(eye.reduce((n, d) => n + d[0], 0) / eye.length);
-    let y = Math.min(...eye.map((d) => d[1]));
-    while (y > 0 && g[y - 1][x]) y--;
-    at = [x - 1 - pad, y - over];
+    const top = Math.min(...eye.map((d) => d[1]));
+    let y = top;
+    while (y > 0 && g[y - 1][x]) y--; // (up through its head…)
+    while (!wide(y, x) && y < g.length - 1 && g[y + 1][x]) y++; // (…and back down off the tips of its ears)
+    let x2 = x; // (an ear right over the eye: the skull's top is the widest bit under it)
+    if (!wide(y, x)) for (let d = 1; d <= 3; d++) for (const c of [x - d, x + d]) if (x2 === x && wide(y, c)) x2 = c;
+    if (top - y >= 3 && wide(y + 1, x2)) y++; // (pulled down snug, if that leaves its eyes clear)
+    at = seat(x2, y);
   } else {
     const filled = g.map((row) => row.map(Boolean));
     const xs = filled.flatMap((row) => row.flatMap((f, x) => (f ? [x] : [])));
@@ -3261,7 +3285,23 @@ function headAt(kind: PetKind, s: Pose): XY | null {
         const y = filled.findIndex((row) => row[x]);
         if (y >= 0 && (!best || y <= best[1])) best = [x, y];
       }
-      if (best) at = [best[0] - 1 - pad, best[1] - over];
+      if (best) {
+        let [x, y] = best;
+        // (down to a head: wide two rows running, which an antler's branches aren't)
+        while (!(wide(y, x) && wide(y + 1, x)) && y < g.length - 2 && g[y + 1][x]) y++;
+        // Still up in its antlers (gaps and all): the first row down that's broad enough for a skull, over its front half.
+        if (!(wide(y, x) && wide(y + 1, x)))
+          scan: for (let r = 0; r < g.length - 1; r++)
+            for (let c = Math.floor((lo + hi) / 2); c <= hi; c++) {
+              const [a1, b1] = run(r, c);
+              const [a2, b2] = run(r + 1, c);
+              if (b1 - a1 >= 5 && b2 - a2 >= 5) {
+                [x, y] = [c, r];
+                break scan;
+              }
+            }
+        at = seat(x, y);
+      }
     }
   }
   heads.set(key, at);
