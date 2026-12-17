@@ -2881,7 +2881,12 @@ function wendigo(s: Pose): Pix {
       if (T > 0.4) p.px(x + 3, y + 1, hi).px(x - 2, y, hi);
     }
     const [x, y] = on(0.74);
-    heart(Math.floor(x + 1), Math.round(y));
+    heart(Math.floor(x + 2.6 + 0.6 * T), Math.round(y - 1)); // (just in front of its shoulder)
+  };
+  /** Where its arms join on: the middle of its ribcage, where that's deepest. (Any further up or forward and they seem to grow out of its neck.) */
+  const shoulder = (hip: [number, number], by: [number, number], sh: [number, number]): [number, number] => {
+    const [x, y] = bend(hip, by, sh, 0.74);
+    return [x - 0.2, y + 0.8];
   };
   const done = () => {
     p.outline(rim); // (pale as moonlight, or a black spirit would be lost on a dark theme)
@@ -2917,7 +2922,7 @@ function wendigo(s: Pose): Pix {
     rod([[8, 20], [20, knee], [18, 20]], hi);
     p.rect(18, 22, 3, 1, claw);
     bust(sh, 4 - T, 5.4, 2);
-    rod([[sh[0] + 0.4, sh[1] + 2.4], [12, 16 - 5 * T], [20, 16]], rib); // arm round its shins
+    rod([shoulder([8.4, 19.4], [4.6, 13 - 6 * T], sh), [12, 16 - 5 * T], [20, 16]], rib); // arm round its shins
     p.rect(21, 16, 2, 1, claw).rect(21, 18, 2, 1, claw);
     p.ell(sh[0] - 1.4, sh[1] - 1.6, 1.6, 0.8, '#f4fbff'); // (a little snow has settled on it)
     return done();
@@ -2929,13 +2934,14 @@ function wendigo(s: Pose): Pix {
     const sh: [number, number] = [12.4, 2.6 - 21 * T - breath];
     rod([[9, 17], [20, knee + 2], [18 + T, 20]], v); // far leg
     p.rect(18 + Math.round(T), 22, 3, 1, claw);
-    arm([sh[0] + 1.6, sh[1] + 2.6], [25 + 3 * T, 18], v, -2 - 2 * T);
+    const ch = shoulder([8.4, 18.4], [5 - T, 8 - 14 * T], sh);
+    arm([ch[0] + 1.6, ch[1] - 0.2], [25 + 3 * T, 18], v, -2 - 2 * T);
     mane([[sh[0] - 5.4, sh[1] + 9 + T * 7, -2.95, 3], [sh[0] - 4.4, sh[1] + 5 + T * 3, -2.8, 4.2]]);
     trunk([8.4, 18.4], [5 - T, 8 - 14 * T], sh);
     rod([[8, 18], [17, knee], [13, 20]], hi);
     p.rect(13, 22, 3, 1, claw);
     bust(sh, 7.4 + 4 * T, 3.6);
-    arm([sh[0] - 1, sh[1] + 2.8], [18, knee], rib, 3 + 2 * T); // (resting on its knee)
+    arm(ch, [18, knee], rib, 3 + 2 * T); // (resting on its knee)
     return done();
   }
   // On its hind legs, stooped, its long arms swinging. Running, it throws itself forward: great long strides, knees high, arms pumping.
@@ -2953,10 +2959,12 @@ function wendigo(s: Pose): Pix {
   const hip: [number, number] = [at.hip[0], at.hip[1] + dip];
   const sh: [number, number] = fast ? [hip[0] + 8 + 6 * T, hip[1] - 8 - 9 * T] : [at.sh[0], at.sh[1] + dip];
   const foot = (a: number): [number, number] => (leap ? (a ? [6, 19] : [12, 22]) : fast ? [10 + Math.cos(ph + a) * 9 * R, GROUND - (Math.max(-Math.sin(ph + a), 0) * 7 + Math.max(-Math.cos(ph + a), 0) * 2) * R] : [9.8 + stride(a)[0] * 5.4 * R, GROUND - stride(a)[1] * 3.2 * R]);
+  const spine: [number, number] = [hip[0] - 1 - 2 * T, mixTo(hip[1], sh[1], 0.7)];
+  const ch = shoulder(hip, spine, sh);
   const wrist = (a: number): [number, number] => {
     const c = Math.cos(ph + a);
-    if (leap) return [sh[0] + (a ? 11 : 9) * R, sh[1] + (a ? 2 : 6)]; // (reaching out)
-    return [sh[0] + 2 - c * 8.4 * R, sh[1] + 1 + (12 - Math.max(-c, 0) * 6 - Math.max(c, 0) * 1.6) * R];
+    if (leap) return [ch[0] + (a ? 11 : 9) * R, ch[1] + (a ? -0.8 : 3.2)]; // (reaching out)
+    return [ch[0] + 2 - c * 8.4 * R, ch[1] - 1.8 + (12 - Math.max(-c, 0) * 6 - Math.max(c, 0) * 1.6) * R];
   };
   /** An arm hanging from shoulder (x, y). Walking, it swings like a pendulum, well out in front and right back behind, with a loose elbow that folds as it comes forward. */
   const swing = (x: number, y: number, a: number, c: string, bend: number) => {
@@ -2969,13 +2977,13 @@ function wendigo(s: Pose): Pix {
     rod([[x, y], elbow, [hx, hy]], c);
     hand(Math.round(hx), Math.round(hy) + 1);
   };
-  swing(sh[0] + 1.6, sh[1] + 2.6, Math.PI, v, 2 * R);
+  swing(ch[0] + 1.6, ch[1] - 0.2, Math.PI, v, 2 * R);
   leg(hip, foot(Math.PI), v);
   mane([[sh[0] - 4, sh[1] + 8 + 5 * T, -2.95, 3], [sh[0] - 3.6, sh[1] + 4.8 + 2 * T, -2.8, 4]]);
-  trunk(hip, [hip[0] - 1 - 2 * T, mixTo(hip[1], sh[1], 0.7)], sh);
+  trunk(hip, spine, sh);
   leg([hip[0] - 0.6, hip[1]], foot(0), hi);
   bust(sh, at.neck - (fast ? 1.6 : 0), fast ? 5 : 2.6);
-  swing(sh[0], sh[1] + 2.8, 0, rib, -0.6 * R);
+  swing(ch[0], ch[1], 0, rib, -0.6 * R);
   return done();
 }
 
