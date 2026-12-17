@@ -9,7 +9,8 @@ import { THEMES, THEME_GROUPS } from '../src/lib/themes';
 import { blockStars, exportStars, finishStars, partStars, pebbles, studyLeft, tailPoints, tailsFor, toNextTail } from '../src/lib/moments';
 import { applyStep, makeStep } from '../src/lib/history';
 import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
-import { PETS, poseHeight } from '../src/lib/petArt';
+import { PETS, poseHeight, type PetKind } from '../src/lib/petArt';
+import { BACKS } from '../src/lib/petBacks';
 import { jump } from '../src/lib/petJumps';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
@@ -623,6 +624,17 @@ console.log('scheduler: example plan and overload (230) match');
         assert.ok(t < 8, `${name}: never gets there`);
         assert.ok(Math.abs(y - trip.y1) < 1 && Math.abs(x - trip.x1) < 1, `${name}: ends at ${x},${y}`);
       }
+  // Windows face you, so whoever climbs one has its back to you for the whole middle of the trip.
+  for (const id of Object.keys(BACKS) as PetKind[])
+    for (const way of ['up', 'down'] as const) {
+      if (way === 'down' && !['raccoon', 'redpanda', 'xiuhcoatl'].includes(id)) continue; // (the rest jump off)
+      const trip = { x0: 100, y0: way === 'up' ? 0 : 400, x1: 100, y1: way === 'up' ? 400 : 0, mem: {} };
+      for (let t = 0; t < 12; t += 1 / 60) {
+        const f = jump(id, t, trip, fx);
+        if (!f) break;
+        if (f.y > 60 && f.y < 330) assert.equal(f.pose.pose, 'climb', `${id} ${way}: side on at ${f.y}`);
+      }
+    }
   console.log('pets: every way up and down is smooth and ends in the right place');
 }
 

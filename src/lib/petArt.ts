@@ -5,6 +5,8 @@
 // open / blinking / happy (^ ^), an ear twitch, a happy open mouth — so the pets get
 // many more frames than a fixed walk cycle. Each combination is drawn once and cached.
 
+import { ANTLER, BACKS } from './petBacks';
+
 export type PetKind =
   | 'cat'
   | 'dog'
@@ -39,8 +41,9 @@ export interface Pose {
   /** run: flat out (see GAITS). slide: the penguin's belly slide. roll: the panda in a ball. ash: what the phoenix is reborn from.
    *  glide: the dragon, swooping. stand: the red panda, up on its hind legs with its arms in the air. reach, tuck: the fox, front paws stretched out to tag something, and curled up mid-flip.
    *  rise: the dragon, climbing hard (step 0–7: a great stroke down, then its wings half folded on the way back up).
-   *  float: the otter, on its back in the water, juggling a pebble (fire: paws free, up on odd steps). chest: the mimic, pretending (step 1: peeking out). */
-  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide' | 'stand' | 'reach' | 'tuck' | 'rise' | 'float' | 'chest';
+   *  float: the otter, on its back in the water, juggling a pebble (fire: paws free, up on odd steps). chest: the mimic, pretending (step 1: peeking out).
+   *  climb: going up a wall, seen from behind (steps: see petBacks.ts). */
+  pose: 'walk' | 'run' | 'sit' | 'sleep' | 'jump' | 'slide' | 'roll' | 'ash' | 'glide' | 'stand' | 'reach' | 'tuck' | 'rise' | 'float' | 'chest' | 'climb';
   /** Run: which of the 6 frames of the stride. Walk: which of the 4 steps (the dragon: wing position, 0 up · 1 level · 2 down · 3 level). */
   step?: number;
   /** Tail position, 0–2. */
@@ -79,7 +82,7 @@ type Grid = (string | null)[][];
 type XY = [number, number];
 type Palette = Record<string, string>;
 
-class Pix {
+export class Pix {
   g: Grid;
   /** `pad`: extra columns to the left of the sprite, for things that trail out behind it. `more`: the same, in front. `over`, `under`: extra rows above and below. */
   constructor(
@@ -2679,22 +2682,6 @@ const WENDIGO_SKULL = [
   '.sskkssshhhhhh...',
   '...s..t.t.t......',
 ];
-/** The near antler, swept up and back, growing from its bottom right corner (the far one's its mirror image). */
-const ANTLER = [
-  '.....i....',
-  '.i...a....',
-  '.a...a..i.',
-  '..a.aa..a.',
-  '..aaa...a.',
-  'i..aa..a..',
-  'a..aa.aa..',
-  '.aa.aaa...',
-  '..aaaa....',
-  '....aaa...',
-  '.....aaa..',
-  '......aaa.',
-  '.......aaa',
-];
 /** Wendigo: a hungry spirit of the northern winter. Black and shaggy, with a deer's skull for a face and a heart of ice. */
 function wendigo(s: Pose): Pix {
   const o = '#262432', d = '#191722', hi = '#4a475f', v = '#2c2a3a', rim = '#646887', claw = '#b9b19c', frost = '#cfeefa', glow = '#8ce9ff';
@@ -2833,6 +2820,11 @@ function wendigo(s: Pose): Pix {
 }
 
 const DRAW: Record<PetKind, (s: Pose) => Pix> = { cat, dog, fox, dragon, redpanda, bunny, capybara, frog, kitsune, bird, owl, penguin, phoenix, unicorn, ghost, cerberus, duck, raccoon, axolotl, panda, otter, bat, baku, mimic, bakunawa, raiju, xiuhcoatl, wendigo };
+/** Draw a pose: from behind if it's climbing a wall, or else from the side. */
+const draw = (kind: PetKind, s: Pose): Pix => {
+  const back = s.pose === 'climb' && BACKS[kind];
+  return back ? back(new Pix(6, 6, 30, 12), s) : DRAW[kind](s);
+};
 
 export interface PetInfo {
   id: PetKind;
@@ -2938,7 +2930,7 @@ export function headTop(kind: PetKind, pose: Pose['pose'], scale: number): { x: 
   const key = `${kind}:${pose}`;
   let t = tops.get(key);
   if (!t) {
-    const { g, pad, over } = DRAW[kind]({ pose });
+    const { g, pad, over } = draw(kind, { pose });
     const top = Math.max(g.findIndex((row) => row.some(Boolean)), 0);
     const xs: number[] = [];
     for (let y = top; y < top + 3; y++) g[y].forEach((c, x) => c && xs.push(x - pad));
@@ -2954,7 +2946,7 @@ const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?
 export function petSvg(kind: PetKind, pose: Pose): string {
   const key = `${kind}:${poseKey(pose)}`;
   let svg = cache.get(key);
-  if (!svg) cache.set(key, (svg = toSvg(DRAW[kind](pose))));
+  if (!svg) cache.set(key, (svg = toSvg(draw(kind, pose))));
   return svg;
 }
 export { poseKey };

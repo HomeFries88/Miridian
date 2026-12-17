@@ -569,7 +569,7 @@ function ledgeOf(el: Element, ceiling: number): Ledge | null {
 
 /** Where the bird stands when perched on `host`'s head (its sprite's left edge and height). */
 function perchSpot(host: Pet): { x: number; y: number } {
-  const pose = host.pose === 'jump' || host.pose === 'run' || host.pose === 'glide' ? 'walk' : host.pose;
+  const pose = host.pose === 'jump' || host.pose === 'run' || host.pose === 'glide' || host.pose === 'climb' ? 'walk' : host.pose;
   const t = headTop(host.as ?? host.kind, pose, SCALE);
   const size = (host.as ?? host.kind) === 'cerberus' ? (host.split && performance.now() >= host.split.at ? WOLF : FUSED) : 1;
   const hx = W / 2 + ((host.dir === 1 ? t.x : W - t.x) - W / 2) * size;
