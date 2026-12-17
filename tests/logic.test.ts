@@ -1002,14 +1002,14 @@ console.log('tour: every step has something to point at');
         assert.ok(worn.length > plain.length * 0.9 && (p.id === 'bat' && pose === 'sleep' ? true : worn.includes('overflow') || worn.length > plain.length), `${p.id} ${pose} in ${w}`);
       }
   assert.equal(coatColor('#1f140c', 'winter'), '#1f140c', 'dark eyes stay dark');
-  // Winter's is Christmas colors: red, pine green and snowy white, on everyone.
+  // Winter's is Christmas colors: red, with pine green or snowy white, on everyone.
   const hue = (hex: string) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
     return r > g + 40 && r > b + 40 ? 'red' : g > r + 20 && g > b ? 'green' : r > 200 && g > 200 && b > 190 ? 'white' : 'other';
   };
   for (const p of PETS) {
-    const fills = [...petSvg(p.id, { pose: 'sit', wear: 'winter' }, undefined, 'winter').matchAll(/fill="(#[0-9a-f]{6})"/g)].map((m) => hue(m[1]));
-    assert.ok(fills.includes('red') && fills.includes('green'), `${p.id}: red and green for winter, beanie and all`);
+    const fills = [...petSvg(p.id, { pose: 'sit' }, undefined, 'winter').matchAll(/fill="(#[0-9a-f]{6})"/g)].map((m) => hue(m[1]));
+    assert.ok(fills.includes('red') && (fills.includes('green') || fills.includes('white')), `${p.id}: Christmas colors for winter`);
   }
   assert.notEqual(coatColor('#c08552', 'winter'), '#c08552');
   // Every hat stands out from the head it's on (every creature, look and coat, in all its poses), and stays the same
@@ -1021,6 +1021,7 @@ console.log('tour: every step has something to point at');
           const fit = hatFit(p.id, wear, look, coat);
           const what = `${p.id} in ${wear}${coat ? `, ${coat} coat` : ''}${look ? `, ${look}` : ''}`;
           assert.ok(fit.gap >= 100, `${what}: its hat blends in (${Math.round(fit.gap)})`);
+          if (coat === 'winter') assert.ok(fit.main.every((c) => Object.values(fit.gold).includes(c)), `${what}: a gold hat in the festive coat`);
           for (const pose of [{ pose: 'sit' }, { pose: 'walk', step: 2 }, { pose: 'run', step: 3 }, { pose: 'stand' }, { pose: 'jump' }] as Pose[]) {
             const svg = petSvg(p.id, { ...pose, wear }, look, coat);
             if (svg.includes('#241c2c')) assert.ok(fit.main.every((c) => svg.includes(`fill="${c}"`)), `${what}: the same hat when it's ${pose.pose}ing`);
@@ -1050,5 +1051,22 @@ console.log('tour: every step has something to point at');
           }
         }
       }
-  console.log('seasons: outfits for everyone, hats that stand out, coats the same in every pose, and only while the season lasts');
+  // Every hat stays put on its head as the creature moves: the same distance from its eye in every frame it has eyes
+  // open in (the dragon's raised wings on a wingbeat once nudged it back and forth).
+  for (const p of PETS) {
+    const spots = new Set<string>();
+    const { main } = hatFit(p.id, 'winter');
+    for (const f of frames) {
+      const pix = pixels(petSvg(p.id, { ...f, wear: 'winter' }));
+      const plain = pixels(petSvg(p.id, f));
+      const shut = pixels(petSvg(p.id, { ...f, eyes: 'blink' }));
+      const eye = [...plain].filter(([at, c]) => shut.get(at) !== c).map(([at]) => at.split(',').map(Number));
+      const hat = [...pix].filter(([at, c]) => main.includes(c) && plain.get(at) !== c).map(([at]) => at.split(',').map(Number)); // (the hat itself, not its outline)
+      if (!eye.length || !hat.length || eye.length > 40) continue;
+      const ex = Math.max(...eye.map((e) => e[0])), ey = Math.min(...eye.map((e) => e[1]));
+      spots.add(`${Math.min(...hat.map((h) => h[0])) - ex},${Math.max(...hat.map((h) => h[1])) - ey}`);
+    }
+    assert.ok(spots.size <= 1, `${p.id}: its hat moves about on its head (${[...spots].join(' / ')})`);
+  }
+  console.log('seasons: outfits for everyone, hats that stand out and stay put, coats the same in every pose, and only while the season lasts');
 }

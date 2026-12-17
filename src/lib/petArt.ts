@@ -3221,23 +3221,27 @@ export const SEASONS: Season[] = ['winter', 'spring', 'summer', 'autumn'];
  * Each season's outfit, facing right, drawn so its bottom row sits on the top of the head. `main` is what has to stand
  * out from the head under it, and `alts` are other colors for it when its own are too like the head's (see fitHat).
  */
-const OUTFITS: Record<Season, { name: string; short: string; rows: string[]; pal: Palette; main: string; alts: Palette[] }> = {
+const OUTFITS: Record<Season, { name: string; short: string; rows: string[]; pal: Palette; main: string; alts: Palette[]; gold: Palette }> = {
   // A red knit beanie with a white pompom and turn-up.
   winter: { name: 'a knit beanie', short: 'Knit beanie', rows: ['...w...', '..rRr..', '.rRrRr.', 'rRrRrRr', 'wwwwwww'], pal: { r: '#d0403f', R: '#b02e33', w: '#f4f6f8' }, main: 'rR',
-    alts: [{ r: '#2f8a46', R: '#23703a' }, { r: '#3a63c4', R: '#2b4c9e' }, { r: '#f4f6f8', R: '#d8dde3', w: '#d0403f' }, { r: '#e8b43a', R: '#c99526', w: '#f4f6f8' }] },
+    alts: [{ r: '#2f8a46', R: '#23703a' }, { r: '#3a63c4', R: '#2b4c9e' }, { r: '#f4f6f8', R: '#d8dde3', w: '#d0403f' }],
+    gold: { r: '#ecb83c', R: '#c99526', w: '#fff6dc' } },
   // Three little flowers on a green vine.
   spring: { name: 'a flower crown', short: 'Flower crown', rows: ['.p..y..p.', 'pYpyOypYp', '.ggggggg.'], pal: { p: '#ff8fbf', Y: '#ffe36b', y: '#fff4b0', O: '#ff9f43', g: '#5fb35f' }, main: 'pg',
-    alts: [{ p: '#9b6bff', g: '#2f7a3e' }, { p: '#ffffff', y: '#ffd84a', g: '#2f7a3e' }, { p: '#e0336e', g: '#7ccf5a' }] },
+    alts: [{ p: '#9b6bff', g: '#2f7a3e' }, { p: '#ffffff', y: '#ffd84a', g: '#2f7a3e' }, { p: '#e0336e', g: '#7ccf5a' }],
+    gold: { p: '#ffd34d', Y: '#fff6c2', y: '#fff6c2', O: '#e8a21a', g: '#c99526' } },
   // A straw sun hat with a red band.
   summer: { name: 'a straw sun hat', short: 'Sun hat', rows: ['...sSs...', '..sSsSs..', '..bbbbb..', 'sSsSsSsSs'], pal: { s: '#ecd07e', S: '#d9b45a', b: '#d9534f' }, main: 'sS',
-    alts: [{ s: '#f6f3ec', S: '#dcd6c8', b: '#3a63c4' }, { s: '#9a6a36', S: '#7d5429', b: '#2f8a46' }, { s: '#3b3f63', S: '#2c2f4c', b: '#f2b630' }] },
+    alts: [{ s: '#f6f3ec', S: '#dcd6c8', b: '#3a63c4' }, { s: '#9a6a36', S: '#7d5429', b: '#2f8a46' }, { s: '#3b3f63', S: '#2c2f4c', b: '#f2b630' }],
+    gold: { s: '#f2c94c', S: '#d9ac2e', b: '#fff6dc' } },
   // Autumn leaves, and an acorn.
   autumn: { name: 'a crown of autumn leaves', short: 'Autumn leaves', rows: ['.o...y.', 'ooo.yyy', 'rOrnYyr'], pal: { o: '#e8832f', O: '#c96a1f', y: '#f2b630', Y: '#d99a1c', r: '#c8442a', n: '#7a4a26' }, main: 'oy',
     alts: [
       { o: '#b3262e', O: '#8f1d25', y: '#f2c94c', Y: '#d9ac2e', r: '#7a4a26' },
       { o: '#2f6b3a', O: '#24552e', y: '#9b2335', Y: '#7d1c2b', r: '#c8442a', n: '#5a3a22' }, // (evergreen and berries)
       { o: '#5b3a8a', O: '#472d6e', y: '#e8832f', Y: '#c96a1f', r: '#f2b630' },
-    ] },
+    ],
+    gold: { o: '#ecb83c', O: '#c99526', y: '#ffe07a', Y: '#e0b23a', r: '#d9a52c', n: '#8a5a22' } },
 };
 export const outfitName = (s: Season) => OUTFITS[s].name;
 export const hatName = (s: Season) => OUTFITS[s].short;
@@ -3257,9 +3261,7 @@ const heads = new Map<string, XY | null>();
  * highest row that's still head-wide, under its ears or horns (so a hat sits down on its head and they poke out round
  * it, not perched up on their tips). Asleep (or seen from behind), its eyes don't show: then it's its front half.
  */
-function headAt(kind: PetKind, s: Pose): XY | null {
-  const key = `${kind}:${poseKey({ ...s, eyes: undefined, wear: undefined })}`;
-  if (heads.has(key)) return heads.get(key)!;
+function seatOf(kind: PetKind, s: Pose): { eye: XY | null; at: XY | null } {
   const open = draw(kind, { ...s, eyes: 'open', wear: undefined });
   const shut = draw(kind, { ...s, eyes: 'blink', wear: undefined });
   const { g, pad, over } = open;
@@ -3284,11 +3286,13 @@ function headAt(kind: PetKind, s: Pose): XY | null {
   const diff: XY[] = [];
   g.forEach((row, y) => row.forEach((c, x) => c !== shut.g[y]?.[x] && diff.push([x, y])));
   let at: XY | null = null;
+  let eyeAt: XY | null = null;
   if (diff.length && diff.length < 40) {
     const front = Math.max(...diff.map((d) => d[0]));
     const eye = diff.filter((d) => d[0] >= front - 3);
     const x = Math.round(eye.reduce((n, d) => n + d[0], 0) / eye.length);
     const top = Math.min(...eye.map((d) => d[1]));
+    eyeAt = [front - pad, top - over]; // (its front eye's front edge: steady, even when its far eye's hidden)
     let y = top;
     while (y > 0 && g[y - 1][x]) y--; // (up through its head…)
     while (!wide(y, x) && y < g.length - 1 && g[y + 1][x]) y++; // (…and back down off the tips of its ears)
@@ -3327,8 +3331,41 @@ function headAt(kind: PetKind, s: Pose): XY | null {
       }
     }
   }
-  heads.set(key, at);
-  return at;
+  return { eye: eyeAt, at };
+}
+
+/** The everyday poses a hat's place on the head is worked out from. */
+const SEAT_POSES: Pose[] = [{ pose: 'sit' }, ...[0, 1, 2, 3].map((step) => ({ pose: 'walk' as const, step })), ...[0, 2, 4].map((step) => ({ pose: 'run' as const, step }))];
+const seats = new Map<PetKind, XY | null>();
+/** Where a creature's hat sits, from its (front) eye: the same in every pose, the one most of its everyday poses agree on. */
+function seatFromEye(kind: PetKind): XY | null {
+  if (seats.has(kind)) return seats.get(kind)!;
+  const votes = new Map<string, number>();
+  for (const pose of SEAT_POSES) {
+    const { eye, at } = seatOf(kind, pose);
+    if (eye && at) {
+      const k = `${at[0] - eye[0]},${at[1] - eye[1]}`;
+      votes.set(k, (votes.get(k) ?? 0) + 1);
+    }
+  }
+  const best = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const off = best ? (best.split(',').map(Number) as XY) : null;
+  seats.set(kind, off);
+  return off;
+}
+/**
+ * The top of its head in a pose, where its hat goes (picture px, facing right): pinned to its eye, so the hat moves just
+ * as its head does, and a wing raised beside its head, or an ear, can't nudge it about from one frame to the next.
+ * Asleep (eyes shut, so no eye to go by), it's worked out from the shape of its head.
+ */
+function headAt(kind: PetKind, s: Pose): XY | null {
+  const key = `${kind}:${poseKey({ ...s, eyes: undefined, wear: undefined })}`;
+  if (heads.has(key)) return heads.get(key)!;
+  const { eye, at } = seatOf(kind, s);
+  const off = eye && seatFromEye(kind);
+  const got: XY | null = eye && off ? [eye[0] + off[0], eye[1] + off[1]] : at;
+  heads.set(key, got);
+  return got;
 }
 /** Its outfit, added to the picture: on top of everything, in its own colors. */
 /** How different two colors look (0 the same, ~765 black and white): weighted for the eye. */
@@ -3393,10 +3430,8 @@ function hatFor(kind: PetKind, wear: Season, look?: string, coat?: Season): { pa
   // (Each of its main colors against the head color it's nearest, on average: a hat of two colors stands out if they do.)
   const gapIn = (pal: Palette, head: string[]) => [...o.main].reduce((n, ch) => n + Math.min(...head.map((c) => colorGap(pal[ch], c))), 0) / o.main.length;
   const gapOf = (pal: Palette) => (heads.length ? Math.min(...heads.map((h) => gapIn(pal, h))) : Infinity);
-  let options = [o.pal, ...o.alts.map((alt) => ({ ...o.pal, ...alt }))];
-  // (In the festive coat, the beanie keeps to Christmas colors too: green, else red, else white, else ornament gold.)
-  if (wear === 'winter' && coat === 'winter') options = [options[1], options[0], options[3], options[4]];
-  else if (wear === 'winter') options = options.slice(0, 4);
+  // (In the festive coat, red and green, every hat's gold, like an ornament.)
+  const options = coat === 'winter' ? [{ ...o.pal, ...o.gold }] : [o.pal, ...o.alts.map((alt) => ({ ...o.pal, ...alt }))];
   const scored = options.map((pal) => ({ pal, gap: gapOf(pal) }));
   const got = scored.find((x) => x.gap >= HAT_GAP) ?? scored.reduce((best, x) => (x.gap > best.gap ? x : best));
   hatPals.set(key, got);
@@ -3406,7 +3441,7 @@ function hatFor(kind: PetKind, wear: Season, look?: string, coat?: Season): { pa
 /** A pet's hat colors and how well they stand out (for the tests). */
 export const hatFit = (kind: PetKind, wear: Season, look?: string, coat?: Season) => {
   const { pal, gap } = hatFor(kind, wear, look, coat);
-  return { gap, main: [...OUTFITS[wear].main].map((ch) => pal[ch]) };
+  return { gap, main: [...OUTFITS[wear].main].map((ch) => pal[ch]), gold: OUTFITS[wear].gold };
 };
 
 function dress(svg: string, kind: PetKind, s: Pose, look?: string, coat?: Season): string {
