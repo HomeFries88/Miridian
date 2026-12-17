@@ -183,15 +183,6 @@ const cloud = (() => {
   for (const [x, y, r] of [[7, 8, 3], [12, 5, 3.6], [19, 6, 3]]) oval(g, x, y, r, r * 0.7, '#97a5d0');
   return make(outline(g, '#2a3154'));
 })();
-const flake = make(rows(['...w...', '.w.w.w.', '..wbw..', 'wwbwbww', '..wbw..', '.w.w.w.', '...w...'], { w: '#ffffff', b: '#8fd6f2' }));
-/** Today's plan, frozen solid. */
-const icepage = (() => {
-  const g = grid(17, 17);
-  for (let y = 1; y < 16; y++) for (let x = 1; x < 16; x++) if (!((x < 3 || x > 13) && (y < 3 || y > 14))) put(g, x, y, (x + y) % 9 < 2 ? '#e9fbff' : '#a9e1f5');
-  rows(['rrrrrrrrr', 'rrrrrrrrr', 'wwwwwwwww', 'wllwllwww', 'wwwwwwwww', 'wllwrrwww', 'wwwwrrwww', 'wwwwwwwww', 'wwwwwwwww'], { r: '#b98fae', w: '#d5f1fb', l: '#8fb6cc' }).forEach((row, y) => row.forEach((c, x) => put(g, x + 4, y + 4, c)));
-  for (const [x, y] of [[3, 3], [4, 2], [3, 4], [5, 2], [12, 13], [13, 12]]) put(g, x, y, '#ffffff');
-  return make(outline(g, '#3f7f9c'));
-})();
 /** For making a racket with. */
 const pot = make(rows(['.kkkkkkkkk.', 'kaaaaaaaaak', 'kwaaaaaaadk', 'kwaaaaaaadk', 'kaaaaaaaddk', '.kaaaaaddk.', '..kkkkkkk..'], { k: '#2f3843', a: '#a7b2bf', w: '#eef2f6', d: '#76828f' }));
 const spoon = make(rows(['.kk........', 'kookkkkkkk.', 'koooooooook', 'kookkkkkkk.', '.kk........'], { k: '#4a3018', o: '#cf9a5b' }));
@@ -220,7 +211,7 @@ export function boltSvg(w: number, h: number): string {
   return `<svg viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><path fill="#ffe14d" d="${cells.glow}"/><path fill="#ffffff" d="${cells.hot}"/></svg>`;
 }
 
-const STILL = { moon, newmoon, sun, sun2, cloud, flake, icepage, pot, spoon, page, calendar, ball, crate, box, snow, pebble, yuzu, marshmallow, toasted, bubble, wisp, clam, clamopen, pearl, splash, zed, nightmare };
+const STILL = { moon, newmoon, sun, sun2, cloud, pot, spoon, page, calendar, ball, crate, box, snow, pebble, yuzu, marshmallow, toasted, bubble, wisp, clam, clamopen, pearl, splash, zed, nightmare };
 export type PropName = keyof typeof STILL | `nest${number}` | `bamboo${number}` | 'poolback' | 'poolfront';
 const cache = new Map<string, Drawing>();
 export function drawing(name: PropName): Drawing {

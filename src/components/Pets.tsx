@@ -34,7 +34,7 @@ import type { AppState } from '../store';
  *    the otter juggles a pebble on its back, the bat calls out in the dark, the baku nibbles the z's off whoever's
  *    asleep, and the mimic poses as a treasure chest until somebody looks inside;
  *    the bakunawa swallows the moon (until somebody makes a fuss), the raiju calls down lightning, the xiuhcoatl blazes
- *    like a little sun, and the wendigo makes it snow (see HABITS in petActs);
+ *    like a little sun, and the wendigo grows twice as tall (see HABITS in petActs);
  *  - each has a special move, set off by one thing you do in Miridian (see moments and petActs): the
  *    dog fetches when you finish an assignment, the frog eats what you delete, and so on;
  *  - they gather into a pile to nap through your plan's breaks (in a hot spring, if the capybara's out), celebrate when you check off
@@ -161,6 +161,7 @@ interface Pet {
   brood: number; // duck: extra ducklings in tow…
   broodUntil: number; // …until this time
   fresh: boolean; // phoenix: reborn for something overdue you finished
+  tall: number; // wendigo: how much it has grown (see Pose.tall)
   hover: number; // disguised as a flier: how far off the ground it flutters
   frame?: string;
   el?: HTMLDivElement | null;
@@ -448,22 +449,6 @@ function strike(wrap: HTMLElement | null, x0: number, y0: number, x1: number, y1
   wrap.appendChild(el);
   setTimeout(() => el.remove(), 430);
 }
-/** A puff of frosty breath from (x, height y), going `reach` px ahead and `rise` px up as it spreads out and fades. */
-function frostBreath(wrap: HTMLElement | null, x: number, y: number, dir: 1 | -1, reach: number, rise: number) {
-  if (!wrap) return;
-  const el = document.createElement('div');
-  const size = pick([4, 4, 6]);
-  const far = rand(0.75, 1.1);
-  el.className = 'pet-mist';
-  el.style.left = `${Math.round(x - size / 2)}px`;
-  el.style.bottom = `${Math.round(y - size / 2)}px`;
-  el.style.width = el.style.height = `${size}px`;
-  el.style.setProperty('--reach', `${Math.round(dir * reach * far)}px`);
-  el.style.setProperty('--rise', `${-Math.round(rise * far + rand(-9, 9))}px`);
-  if (Math.random() < 0.35) el.classList.add('ice');
-  wrap.appendChild(el);
-  setTimeout(() => el.remove(), 950);
-}
 /** A snowflake drifting down to height `floor`. */
 function snowflake(wrap: HTMLElement | null, x: number, y: number, floor: number) {
   if (!wrap) return;
@@ -545,7 +530,7 @@ function ledgeOf(el: Element, ceiling: number): Ledge | null {
 /** Where the bird stands when perched on `host`'s head (its sprite's left edge and height). */
 function perchSpot(host: Pet): { x: number; y: number } {
   const pose = host.pose === 'jump' || host.pose === 'run' || host.pose === 'glide' || host.pose === 'climb' ? 'walk' : host.pose;
-  const t = headTop(host.as ?? host.kind, pose, SCALE);
+  const t = headTop(host.as ?? host.kind, pose, SCALE, Math.round(host.tall * 36) / 36);
   const size = (host.as ?? host.kind) === 'cerberus' ? (host.split && performance.now() >= host.split.at ? WOLF : FUSED) : 1;
   const hx = W / 2 + ((host.dir === 1 ? t.x : W - t.x) - W / 2) * size;
   return { x: host.x + hx - BIRD_FEET, y: host.base + host.y + t.y * size };
@@ -557,6 +542,8 @@ const REACH = { mouse: 18, touch: 26 };
 const UPRIGHT = 1.6;
 /** …and how tall it is asleep, sitting with its head on its knees. */
 const BOWED = 1.3;
+/** …and how much taller still when it's grown as big as it gets (px). */
+const GROWTH = 74;
 /** Things drawn over the pets. */
 const ABOVE = '[aria-modal="true"], .scrim, .tour, .toast';
 /** Can this be clicked (or typed in) itself? */
@@ -664,6 +651,7 @@ export function Pets({ page }: { page: string }) {
         brood: 0,
         broodUntil: 0,
         fresh: false,
+        tall: 0,
         hover: 0,
         bubbleUntil: 0,
       } satisfies Pet;
@@ -822,7 +810,7 @@ export function Pets({ page }: { page: string }) {
       for (const p of pets.current) {
         if (p.hidden) continue;
         const size = (p.as ?? p.kind) === 'cerberus' ? FUSED : 1;
-        const tall = H * ((p.as ?? p.kind) === 'wendigo' ? (p.down < 0.5 ? UPRIGHT : BOWED) : size);
+        const tall = H * ((p.as ?? p.kind) === 'wendigo' ? (p.down < 0.5 ? UPRIGHT : BOWED) : size) + p.tall * GROWTH;
         const dx = e.clientX - (p.x + W / 2);
         const dy = up - (p.base + p.y + p.hover + tall / 2);
         if (Math.abs(dx) > (W * size) / 2 + reach || Math.abs(dy) > tall / 2 + reach) continue;
@@ -1206,8 +1194,7 @@ export function Pets({ page }: { page: string }) {
           tails: () => shown.current.tails,
           growTail: () => growTail(1),
           bolt: (x0, y0, x1, y1) => strike(wrap.current, x0, y0, x1, y1),
-          flake: (x, y) => snowflake(wrap.current, x, y, p.base),
-          mist: (x, y, reach, rise) => frostBreath(wrap.current, x, y, p.dir, reach, rise),
+          room: window.innerHeight - p.base - p.y,
           notice: (power) => notice(p, power, p.x + W / 2),
         };
       };
@@ -2216,6 +2203,11 @@ export function Pets({ page }: { page: string }) {
           sx *= size;
           sy *= size;
         }
+        // However the wendigo's meal ends, it shrinks back down: it never just snaps back to size.
+        if (look === 'wendigo' && (p.tall > 0 || pose.tall)) {
+          p.tall = shot?.pose.tall ?? Math.max(p.tall - dt * 1.4, 0);
+          pose = { ...pose, tall: Math.round(p.tall * 36) / 36 };
+        } else p.tall = 0;
         // Lying down, and getting up, from one picture to the next (some lie down first, and then curl up). Each time it
         // sinks until it's halfway there, changes over, and settles the rest of the way.
         if (p.down > 0 && !shot) {
@@ -2248,6 +2240,7 @@ export function Pets({ page }: { page: string }) {
           p.el.classList.toggle('cinder', look === 'cerberus');
           p.el.classList.toggle('big', look === 'cerberus' && !three);
           p.el.classList.toggle('antlers', look === 'wendigo');
+          if (look === 'wendigo') p.el.style.setProperty('--grown', `${Math.round(p.tall * (pose.pose === 'sit' ? 46 : GROWTH))}px`);
           p.el.classList.toggle('bowed', look === 'wendigo' && pose.pose === 'sleep');
           p.el.classList.toggle('upright', look === 'wendigo' && ['walk', 'jump', 'run'].includes(pose.pose));
           p.el.classList.toggle('static', look === 'raiju' && !!pose.fire);

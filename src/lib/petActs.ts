@@ -22,6 +22,8 @@ export interface Actor {
   dir: 1 | -1;
   dist: number;
   seed: number;
+  /** Wendigo: how much it has grown (see Pose.tall). */
+  tall?: number;
 }
 export interface PropAt {
   rot?: number;
@@ -71,12 +73,10 @@ export interface Stage {
   growTail(): void;
   /** Raiju: lightning from (x0, height y0) to (x1, y1). */
   bolt(x0: number, y0: number, x1: number, y1: number): void;
-  /** Wendigo: a snowflake coming down at x, from height y. */
-  flake(x: number, y: number): void;
-  /** Wendigo: a puff of its cold breath from (x, height y), going `reach` px the way it's facing and `rise` px up. */
-  mist(x: number, y: number, reach: number, rise: number): void;
+  /** How much height there is above its feet, to the top of the screen (px). */
+  room: number;
   /** In a habit: anyone near may react now (see petReacts). */
-  notice(power: 'thunder' | 'moon' | 'sunfire' | 'snow'): void;
+  notice(power: 'thunder' | 'moon' | 'sunfire' | 'grow'): void;
 }
 export interface Frame {
   pose: Pose;
@@ -97,12 +97,8 @@ export const arc = (u: number) => Math.sin(Math.PI * clamp(u, 0, 1));
 export const once = (c: Stage, key: string, when: boolean) => when && !c.mem[key] && !!(c.mem[key] = 1);
 /** Where pixel (cx, cy) of its picture is on screen: x, and height. */
 export const at = (p: Actor, cx: number, cy: number): [number, number] => [p.dir === 1 ? p.x + cx * SCALE : p.x + W - cx * SCALE, p.base + p.y + H - cy * SCALE];
-/** The tip of the wendigo's nose as it sits, its head tipped `tilt`° down (it leans from its feet). */
-const muzzle = (p: Actor, tilt: number) => {
-  const a = (tilt * Math.PI) / 180;
-  const [dx, dy] = [16, -24.5]; // from (16, 22), where it leans from
-  return at(p, 16 + dx * Math.cos(a) - dy * Math.sin(a), 22 + dx * Math.sin(a) + dy * Math.cos(a));
-};
+/** The wendigo's open mouth, standing up, however tall it is just now. */
+export const maw = (p: Actor) => at(p, 24 + 4 * (p.tall ?? 0), -7 - 36 * (p.tall ?? 0));
 /** Turn to face whichever way has more room, if there isn't `need` px ahead. */
 export const faceRoom = (c: Stage, need: number) => {
   const ahead = c.p.dir === 1 ? c.hi - c.p.x : c.p.x - c.lo;
@@ -663,30 +659,29 @@ export const ACTS: Partial<Record<PetKind, Act>> = {
   /** The first thing you've finished today: kindles the new fire, and up comes the sun. */
   xiuhcoatl: (c) => newSun(c, true),
 
-  /** You changed the plan by hand: now it's set in ice. */
+  /** You changed the plan by hand: it eats the old one, and it only makes it bigger and hungrier. */
   wendigo(c) {
-    const { p, t, mem: m } = c;
-    const BLOW = 0.9, SET = 2.2, END = 4.9;
+    const { p, t } = c;
+    const SNAP = 0.8, GULP = 1.15, GROW = 1.8, BIG = 3.5, SHRINK = 5.4, END = 6.4;
     p.y = 0;
-    if (once(c, 'go', true)) faceRoom(c, 120), c.say('this way?', 1000);
-    const x = p.x + W / 2 + p.dir * 66;
-    const cold = ease((t - BLOW) / (SET - BLOW));
-    const gone = ease((t - END + 0.6) / 0.6);
-    if (t < SET) c.prop('plan', 'calendar', x + (cold > 0 ? Math.sin(t * 44) * 1.4 * cold : 0), arc(t / 0.4) * 10, { sx: ease(t / 0.3), sy: ease(t / 0.3) });
-    else {
-      const pop = Math.exp(-7 * (t - SET));
-      c.prop('plan', 'icepage', x, 0, { sx: 1 + 0.18 * pop, sy: 1 + 0.18 * pop, opacity: 1 - gone });
+    if (once(c, 'go', true)) faceRoom(c, 90), c.say('the old plan?', 1000);
+    if (t < GULP) {
+      // Snaps it up off the ground.
+      const u = ease((t - SNAP) / (GULP - SNAP));
+      const [x0, y0] = at(p, 32, 23);
+      const [x1, y1] = at(p, 26, 3);
+      const k = ease(t / 0.3) * (1 - 0.7 * u);
+      c.prop('plan', 'calendar', mixed(x0, x1, u), Math.max(y0, p.base) + (y1 - y0) * u + arc(t / 0.4) * 10 + arc(u) * 8, { sx: k, sy: k, rot: p.dir * -50 * u });
+      return { pose: { pose: 'sit', tail: 0, eyes: 'open', fire: t > SNAP - 0.25 }, rot: 11 * ease((t - 0.35) / 0.4), origin: '50% 92%' };
     }
-    const blow = t > BLOW && t < SET;
-    if (blow) {
-      // Down its nose and onto the page.
-      const [nx, ny] = muzzle(p, 8);
-      if (Math.random() < c.dt * 34) c.mist(nx, ny, Math.abs(x - nx), 16 - ny);
-      if (once(c, 'hoo', true)) c.say('hoooo…', 1200);
-    }
-    if (once(c, 'set', t > SET)) (m.set = t), c.say('there. it stays.', 1900), c.kick(x, 8, '#a9e1f5'), c.kick(x, 20, '#ffffff');
-    if (m.set && t < END - 0.6 && Math.random() < c.dt * 4) c.flake(x + (Math.random() - 0.5) * 60, 80);
-    return t > END ? null : { pose: { pose: 'sit', tail: wag(c, 420), eyes: t > SET + 0.3 ? 'happy' : 'open', fire: blow }, rot: blow ? 8 : t > SET && t < SET + 0.5 ? -5 * arc((t - SET) / 0.5) : 0, origin: '50% 92%' };
+    if (once(c, 'gone', true)) c.drop('plan'), c.say('*crunch*', 750);
+    const chew = t < GROW - 0.15 && Math.floor((t - GULP) / 0.12) % 2 === 1;
+    if (chew && Math.random() < c.dt * 30) c.kick(...at(p, 25, 1), ['#ffffff', '#e0503c', '#d9dde6'][Math.floor(Math.random() * 3)]);
+    if (once(c, 'more', t > GROW)) c.say('more…', 1300);
+    if (once(c, 'still', t > BIG + 0.1)) c.say('…STILL hungry.', 1800);
+    const g = spurts((t - GROW) / (BIG - GROW)) * (1 - ease((t - SHRINK) / (END - SHRINK - 0.1)));
+    const f = grown(c, g, 1, { eyes: 'open', mouth: chew, fire: t > GROW && t < SHRINK });
+    return t > END ? null : { ...f, rot: 11 * (1 - ease((t - GULP) / 0.3)), origin: '50% 92%' };
   },
 
   /** First look at Miridian today: sings what's due. */
@@ -757,6 +752,21 @@ function eatMoon(c: Stage, back: number, gives: 'moon' | 'newmoon', words: strin
 }
 const mixed = (a: number, b: number, u: number) => a + (b - a) * u;
 
+/** Shooting up in three goes, as each mouthful goes down. */
+const spurts = (u: number) => {
+  const v = clamp(u, 0, 1) * 3;
+  return Math.min((Math.floor(v) + ease((v % 1) / 0.75)) / 3, 1);
+};
+/** From its crouch to standing up, and how much taller than that it can get (pixels of its picture). */
+const [RISE, SHOOT] = [5.4, 36];
+/** The wendigo, `g` of the way (0–1) from its crouch up to its full height (`top`: 1 is as tall as it's ever drawn; less, if there's no room). */
+function grown(c: Stage, g: number, top: number, extra: Partial<Pose>, step = 0): Frame {
+  const most = clamp((c.room - 130) / (SHOOT * SCALE), 0.2, top);
+  const up = g * (RISE + SHOOT * most);
+  const breath = 0.014 * Math.sin(c.t * 4) * g; // (looming there, its ribs going in and out)
+  return { pose: up < RISE ? { pose: 'sit', tail: 0, ...extra, tall: up / 23 } : { pose: 'walk', step, ...extra, tall: (up - RISE) / SHOOT }, sx: 1 - breath, sy: 1 + breath };
+}
+
 /**
  * What some of them do now and then just because: the bakunawa, raiju, xiuhcoatl and wendigo.
  * (`mem.on` is 1 while the thing others react to is going on.)
@@ -809,19 +819,27 @@ export const HABITS: Partial<Record<PetKind, (c: Stage) => Frame | null>> = {
     return t > OUT + 0.8 ? null : { pose: { pose: 'sit', tail: wag(c, m.on ? 120 : 260), eyes: m.on ? 'blink' : 'open', fire: !!m.on }, sx: 1 + (m.on ? 0.025 * beat : 0), sy: 1 + (m.on ? 0.035 * beat : 0) };
   },
 
-  /** A long cold breath, and it starts to snow. */
+  /** Hunger gets the better of it: it shoots up, as gaunt as ever, and stalks about. If somebody feeds it (`mem.noise`), that only makes it worse. */
   wendigo(c) {
     const { p, t, mem: m } = c;
-    const END = 6;
+    const GROW = 0.5, BIG = 2, FED = 0.5;
     p.y = 0;
-    if (once(c, 'go', true)) c.say('hoooo…', 1700);
-    const blow = t > 0.5 && t < 2.1;
-    if (blow && Math.random() < c.dt * 30) c.mist(...muzzle(p, -5), 62, 12);
-    if (once(c, 'snow', t > 1)) (m.on = 1), c.notice('snow');
-    if (t > END - 1) m.on = 0;
-    if (m.on && Math.random() < c.dt * 11) c.flake(p.x + W / 2 + (Math.random() - 0.5) * 250, p.base + 105 + Math.random() * 35);
-    if (once(c, 'hm', t > 3)) c.say('…quiet.', 1500);
-    return t > END ? null : { pose: { pose: 'sit', tail: wag(c, 420), eyes: t > 2.1 && t % 2.4 < 1.5 ? 'happy' : 'open', fire: blow }, rot: blow ? -5 : 0, origin: '50% 92%' };
+    m.down ??= 5.4;
+    if (once(c, 'go', true)) faceRoom(c, 130), c.say('hungry…', 1200);
+    if (once(c, 'on', t > GROW + 0.2)) (m.on = 1), c.notice('grow');
+    if (once(c, 'hoo', t > BIG)) c.say('HOOOOO…', 1500);
+    if (m.noise && !m.fed && t < m.down) (m.fed = t), (m.down = Math.max(m.down, t + 2)), c.say('…MORE.', 1500);
+    if (t > m.down) m.on = 0;
+    // Great slow strides, for as long as there's anywhere to go.
+    const going = ease((t - BIG - 0.2) / 0.5) * (1 - ease((t - m.down + 0.6) / 0.5));
+    const was = p.x;
+    p.x = clamp(p.x + p.dir * 44 * going * c.dt, c.lo, c.hi);
+    m.far = (m.far || 0) + Math.abs(p.x - was);
+    const more = m.fed ? ease((t - m.fed) / FED) : 0;
+    const top = 0.8 + 0.2 * more;
+    const g = spurts((t - GROW) / (BIG - GROW)) * (1 - ease((t - m.down) / 0.9));
+    const px = 5.4 * (1 + 0.9 * top); // (how far it goes in a step)
+    return t > m.down + 1 ? null : grown(c, g, top, { eyes: 'open', fire: (t > GROW && t < BIG + 1.4) || (!!m.fed && t < m.fed + 1) }, (Math.floor((m.far / px) * 2) % 16) / 2);
   },
 };
 
@@ -851,6 +869,6 @@ export function newSun(c: Stage, own: boolean): Frame | null {
 /** For anyone who prefers less motion: the same moment, in words. */
 export const WORDS: Partial<Record<PetKind, string>> = {
   dog: 'good dog!', bunny: 'quick win!', redpanda: 'TA-DAAA!', dragon: 'RAWR! done!', cerberus: 'AWOOOO!', phoenix: 'a fresh start!', unicorn: 'all done today!', kitsune: 'a new tail!', penguin: 'a pebble!',
-  fox: 'got it!', raccoon: 'new things!', duck: 'quack! (x4)', cat: '…oops.', frog: '*gulp*', ghost: 'it lives!', axolotl: 'new tail!', bird: '♪ tweet ♪', otter: 'a pearl!', bat: 'found it!', baku: 'sweet dreams ♥', mimic: '*ptoo* pages!', bakunawa: 'a new moon!', raiju: 'early! KRA-KOOM!', xiuhcoatl: 'a new sun!', wendigo: 'there. it stays.',
+  fox: 'got it!', raccoon: 'new things!', duck: 'quack! (x4)', cat: '…oops.', frog: '*gulp*', ghost: 'it lives!', axolotl: 'new tail!', bird: '♪ tweet ♪', otter: 'a pearl!', bat: 'found it!', baku: 'sweet dreams ♥', mimic: '*ptoo* pages!', bakunawa: 'a new moon!', raiju: 'early! KRA-KOOM!', xiuhcoatl: 'a new sun!', wendigo: '…still hungry.',
 };
 export { drawing };

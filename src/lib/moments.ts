@@ -91,7 +91,7 @@ export const searchStars = (found: number): Stars => [[{ pet: 'bat', n: found }]
 /** You exported or printed something: the mimic's moment. `n`: how many pages it's good for. */
 export const exportStars = (n: number): Stars => [[{ pet: 'mimic', n: Math.min(Math.max(Math.ceil(n / 8), 1), 5) }]];
 
-/** You changed the theme: the bakunawa's moment. You changed the plan by hand (and it'll stay that way): the wendigo's. */
+/** You changed the theme: the bakunawa's moment. You changed the plan by hand (so there's an old one to eat): the wendigo's. */
 export const THEME_STARS: Stars = [[{ pet: 'bakunawa' }]];
 export const EDIT_STARS: Stars = [[{ pet: 'wendigo' }]];
 

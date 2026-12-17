@@ -5,13 +5,13 @@
  * A reaction never sets off another one, so two pets can't keep each other going for ever.
  */
 import { ART_H, ART_W, BAKU_TRUNK, type PetKind, type Pose } from './petArt';
-import { SCALE, arc, at, clamp, ease, go, hop, once, trunk, wag, type Actor, type Frame, type Stage } from './petActs';
+import { SCALE, arc, at, clamp, ease, go, hop, maw, once, trunk, wag, type Actor, type Frame, type Stage } from './petActs';
 import type { PropName } from './petProps';
 
 const W = ART_W * SCALE;
 const H = ART_H * SCALE;
 
-export type Power = 'fire' | 'foxfire' | 'rebirth' | 'howl' | 'boo' | 'horn' | 'bubbles' | 'echo' | 'juggle' | 'chest' | 'dream' | 'thunder' | 'moon' | 'sunfire' | 'snow';
+export type Power = 'fire' | 'foxfire' | 'rebirth' | 'howl' | 'boo' | 'horn' | 'bubbles' | 'echo' | 'juggle' | 'chest' | 'dream' | 'thunder' | 'moon' | 'sunfire' | 'grow';
 export interface ReactStage extends Stage {
   // (Here, `n` is how many others are already reacting to the same thing.)
   /** Whose power it is. */
@@ -28,7 +28,7 @@ export interface ReactStage extends Stage {
   flame(x: number, y: number, dir: 1 | -1, size: number, tilt: number): void;
   /** Mimic: somebody looked inside. SNAP! */
   spring(): void;
-  /** Bakunawa: somebody's making a racket about the moon. */
+  /** Bakunawa: somebody's making a racket about the moon. Wendigo: somebody's fed it. */
   racket(): void;
   /** The one that's asleep mumbles this (and sleeps on a while). */
   mumble(text: string): void;
@@ -266,7 +266,7 @@ const float = (c: ReactStage, u: number, x: number, y: number): [number, number]
   const [fx, fy] = [mid(c.from), c.from.base + c.from.y + 34];
   return [lerp(fx, x, ease(u)), lerp(fy, y, u) + arc(u) * 30 + Math.sin(u * 14) * 3];
 };
-const COLOR: Partial<Record<PropName, string>> = { bubble: '#c9f1ff', wisp: '#7fd6ff', pebble: '#b4bcc6', flake: '#ffffff' };
+const COLOR: Partial<Record<PropName, string>> = { bubble: '#c9f1ff', wisp: '#7fd6ff', pebble: '#b4bcc6' };
 /** Cat: bats at them. */
 const swat = (bit: PropName): Move => (c) => {
   const { p, t } = c;
@@ -556,13 +556,13 @@ const shut: Move = (c) => {
   return { pose: { pose: 'chest', step: safe > 0.9 && t > 1.7 ? 1 : 0 }, sx: t < 0.14 ? 1.1 : 1, sy: t < 0.14 ? 0.88 : 1 };
 };
 /** Baku: it looks like a bad dream, so… */
-const mistake: Move = (c) => {
+const mistake = (reply: string): Move => (c) => {
   const { t } = c;
   if (t < 0.1) face(c);
   if (once(c, 'yum', t > 0.4)) c.say('a nightmare! yum', 1200);
   const pull = t > 0.9 && t < 2;
   if (pull && Math.random() < c.dt * 14) c.kick(trunk(c.p)[0] + c.p.dir * 18, trunk(c.p)[1], '#cbd5ee');
-  if (once(c, 'hey', t > 1.5)) c.answer('HEY!! let go!');
+  if (once(c, 'hey', t > 1.5)) c.answer(reply);
   if (once(c, 'oh', t > 2.2)) c.say('oh. sorry.', 1200);
   return t > 3.6 ? null : { pose: { pose: 'sit', fire: pull, eyes: t > 2.2 ? 'blink' : 'open' }, sx: pull ? 1 + 0.05 * Math.sin(t * 34) : 1 };
 };
@@ -584,6 +584,30 @@ const perk = (words: string): Move => (c) => {
   if (once(c, 'q', t > 0.6)) c.say(words, 1500);
   const tilt = Math.floor(t / 0.7) % 2 ? 11 : -11;
   return t > 2.8 ? null : { ...rest(c, { ear: true, eyes: 'open', tail: 1 }), rot: flies(c) ? 0 : t > 0.4 ? tilt * ease(((t - 0.4) % 0.7) / 0.2) : 0, origin: '50% 92%' };
+};
+/** Red panda: gets up on its hind legs with its arms in the air, which is what they do when something big comes along. */
+const standUp = (words: string): Move => (c) => {
+  const { t } = c;
+  face(c);
+  if (once(c, 'w', t > 0.35)) c.say(words, 1600);
+  const up = t > 0.3 && t < 2.7;
+  return t > 3.2 ? null : up ? { pose: { pose: 'stand', tail: wag(c, 240), eyes: 'open', mouth: t < 1.8 }, sy: 1 + 0.05 * ease((t - 0.3) / 0.2) + 0.015 * Math.sin(t * 9) } : rest(c, { ear: true });
+};
+/** Raccoon: hopes it'll go away if it's fed. It doesn't work like that. */
+const feed = (offer: string, after: string): Move => (c) => {
+  const { p, t } = c;
+  const THROW = 1, EAT = 1.7;
+  face(c);
+  if (once(c, 'o', t > 0.3)) c.say(offer, 1400);
+  const [x0, y0] = at(p, 25, 10);
+  if (t < EAT) {
+    const u = clamp((t - THROW) / (EAT - THROW), 0, 1);
+    const [x1, y1] = maw(c.from);
+    const k = ease(t / 0.25) * (u > 0.85 ? 0.6 : 1);
+    c.prop('food', 'marshmallow', lerp(x0, x1, u), lerp(y0, y1 - 6, u) + arc(u) * 30, { rot: u * 400, sx: k, sy: k });
+  } else if (once(c, 'fed', true)) c.drop('food'), c.racket();
+  if (once(c, 'oh', t > EAT + 0.9)) c.say(after, 1500);
+  return t > EAT + 2.4 ? null : t < THROW || t > THROW + 0.3 ? rest(c, { mouth: t > EAT + 0.9 }) : { pose: { pose: 'sit', eyes: 'happy', mouth: true }, rot: -10 * arc((t - THROW) / 0.3), origin: '50% 92%' };
 };
 /** Frog: if it can't hear me, it can't eat me. */
 const flat: Move = (c) => {
@@ -746,7 +770,7 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
     raiju: { does: 'shocks it right back', move: booBack('BZZZT!!') },
     kitsune: { does: 'spooks it right back', move: booBack('BOO!!') },
     mimic: { does: 'throws its lid open: BLEH!', move: booBack('BLEHHH!!') },
-    baku: { does: 'takes it for a bad dream, and tries to eat it', move: mistake },
+    baku: { does: 'takes it for a bad dream, and tries to eat it', move: mistake('HEY!! let go!') },
     otter: { does: 'jumps, and drops its pebble', move: fumble },
     cat: { does: 'puffs up and hisses', move: bristle },
     penguin: { does: 'faints', move: faint },
@@ -851,19 +875,29 @@ export const REACTS: Record<Power, Partial<Record<PetKind, Reaction>>> = {
     penguin: { does: 'slides off to find some shade', move: dodge('I’ll melt!') },
     wendigo: { does: 'starts dripping, and backs away', move: dodge('drip… drip…') },
   },
-  /** Wendigo: making it snow. */
-  snow: {
-    penguin: { does: 'is home at last', move: binky('SNOW!!'), range: 320 },
-    fox: { does: 'leaps about in it', move: binky('snow! snow!'), range: 320 },
-    redpanda: { does: 'leaps about in it', move: binky('snow day!'), range: 320 },
-    dog: { does: 'catches snowflakes', move: pop('flake'), range: 320 },
-    raiju: { does: 'catches snowflakes', move: pop('flake'), range: 260 },
-    kitsune: { does: 'bats at the snowflakes', move: swat('flake'), range: 260 },
-    cat: { does: 'gets a cold paw, and puffs up', move: bristle },
-    frog: { does: 'digs in until spring', move: flat, range: 260 },
-    capybara: { does: 'has a snowflake land on its nose', move: unmoved('…fresh.'), range: 260 },
-    dragon: { does: 'puffs a little flame to warm up', move: puff('brrr~ there'), range: 300 },
-    xiuhcoatl: { does: 'breathes on it until it’s rain', move: puff('tsss! melt!'), range: 260 },
+  /** Wendigo: shooting up, hungrier than ever. */
+  grow: {
+    raccoon: { does: 'tosses it a snack, which only makes it grow', move: feed('h-here, a snack?', '…that made it worse'), range: 300 },
+    redpanda: { does: 'stands up tall with its arms in the air, to look just as big', move: standUp('I’M big too!'), range: 300 },
+    cerberus: { does: 'all three heads bark up at it', move: bark, range: 300 },
+    baku: { does: 'takes it for a nightmare, and tries to eat it', move: mistake('…no. I eat.'), range: 190 },
+    dragon: { does: 'puffs a flame to show it who’s bigger', move: puff('still bigger. rawr'), range: 300 },
+    xiuhcoatl: { does: 'puffs a flame to keep it back', move: puff('tsss! stay back!'), range: 260 },
+    bird: { does: 'takes its antlers for a tree', move: admire('♪ a tree! ♪', '#8ed4ff'), range: 320 },
+    owl: { does: 'has to look up, for once', move: perk('hoo… how tall?'), range: 300 },
+    kitsune: { does: 'knows a good trick when it sees one', move: admire('ooh, good trick!'), range: 260 },
+    ghost: { does: 'is a big fan', move: admire('ooOOh, spooky!', '#cfeefa'), range: 300 },
+    capybara: { does: 'isn’t bothered', move: unmoved('…you’ve grown.'), range: 260 },
+    cat: { does: 'puffs up to look bigger too', move: bristle, range: 260 },
+    otter: { does: 'jumps, and drops its pebble', move: fumble, range: 260 },
+    mimic: { does: 'slams shut until it’s over', move: shut, range: 190 },
+    penguin: { does: 'faints', move: faint, range: 260 },
+    panda: { does: 'rolls away', move: rollOff, range: 260 },
+    frog: { does: 'lies very flat', move: flat, range: 260 },
+    dog: { does: 'runs for it', move: dodge('too tall!!'), range: 260 },
+    fox: { does: 'runs for it', move: dodge('yip! eep!'), range: 260 },
+    bunny: { does: 'runs for it', move: dodge('don’t eat me!'), range: 260 },
+    duck: { does: 'runs for it', move: dodge('QUACK! a giant!'), range: 260 },
   },
 };
 /** Each power in words, and whose it is. */
@@ -882,7 +916,7 @@ export const POWERS: Record<Power, { who: PetKind; what: string }> = {
   thunder: { who: 'raiju', what: 'calls down the lightning' },
   moon: { who: 'bakunawa', what: 'swallows the moon' },
   sunfire: { who: 'xiuhcoatl', what: 'blazes like a little sun' },
-  snow: { who: 'wendigo', what: 'makes it snow' },
+  grow: { who: 'wendigo', what: 'grows taller, and hungrier' },
 };
 /** How near you have to be to notice, unless it says otherwise (px). */
 export const NEAR = 190;

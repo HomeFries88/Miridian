@@ -208,7 +208,7 @@ function wendigo(p: Pix, s: Pose) {
     rod(p, side, [[1.6, hip], [mix(8, 5, q), mix(hip + 1, hip + 6, q)], foot], 2, v);
     slab(p, side, foot[0], foot[1] + 1, 3, 1, claw);
   }
-  for (let t = 0; t <= 1; t += 0.05) p.ell(CX, mix(sh + 1, hip, t), mix(5.4, 2.8, t ** 0.8), 2.6, o);
+  for (let t = 0; t <= 1; t += 0.05) p.ell(CX, mix(sh + 1, hip, t), mix(5, 2.2, t ** 0.7), 2.6, o);
   const ice: XY[] = [];
   for (const side of SIDES)
     for (const [x, y, n] of [[5, -4, 4], [4.6, 0, 4], [3.8, 4, 4], [2.8, 8, 3]]) {
