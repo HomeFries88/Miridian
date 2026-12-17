@@ -1112,4 +1112,68 @@ html[data-mode='light'] .pet-flake { background: #8ec9e6; }
 .pet-poof svg { display: block; width: 100%; height: 100%; }
 .choice-pic.pet-pic { justify-content: center; padding: 3px; }
 .choice-pic.pet-pic svg { width: auto; }
-.choice-pic.pet-pic.tall svg { height: 53%; align-self: flex-end; }
+:is(.choice-pic, .guide-card-pic, .guide-stage, .pet-crew-pic).pet-pic.tall svg { height: 53%; align-self: flex-end; }
+
+/* ── The pet guide ── */
+.modal.guide-modal { width: min(1080px, 100%); height: min(760px, 92vh); display: flex; flex-direction: column; overflow: hidden; }
+.guide-modal .modal-body { flex: 1; min-height: 0; padding: 0; }
+.guide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); height: 100%; }
+.guide-list { display: flex; flex-direction: column; gap: 10px; padding: 14px; overflow: auto; border-right: 1px solid var(--cerulean); }
+.guide-filters { display: flex; flex-wrap: wrap; }
+.guide-filters button { flex: 1 0 auto; padding: 4px 10px; font-size: 12px; }
+.guide-search { width: 100%; }
+.guide-soon { display: block; width: 100%; text-align: left; background: none; border: 1px dashed var(--cerulean); color: var(--white); font: inherit; font-size: 12px; padding: 6px 10px; cursor: pointer; }
+.guide-soon span { color: var(--sky); }
+.guide-soon:hover { border-color: var(--sky); }
+.guide-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; align-content: start; }
+.guide-card { position: relative; display: grid; gap: 4px; justify-items: center; padding: 8px 6px 6px; background: transparent; border: 1px solid var(--cerulean); color: inherit; font: inherit; cursor: pointer; }
+.guide-card:hover { border-color: var(--sky); }
+.guide-card.sel { border-color: var(--sky); box-shadow: inset 0 0 0 1px var(--sky); background: color-mix(in srgb, var(--sky) 10%, transparent); }
+.guide-card-pic { width: 100%; height: 54px; background: var(--ink); border: 1px solid var(--space-2); padding: 3px; display: flex; justify-content: center; }
+.guide-card-name { font-size: 12px; text-align: center; line-height: 1.2; }
+.guide-badges { display: flex; gap: 6px; min-height: 12px; font-size: 10px; font-style: normal; }
+.guide-badges i { font-style: normal; color: var(--dim); }
+.guide-badges i.out { color: var(--sky); }
+.guide-badges i.got { color: var(--flame-in); }
+.guide-count { margin-top: auto; }
+.guide-detail { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 20px; overflow: auto; }
+.guide-back { display: none; align-self: flex-start; }
+.guide-stage { height: 150px; background: var(--ink); border: 1px solid var(--space-2); padding: 14px; display: flex; justify-content: center; }
+.guide-stage svg, .guide-card-pic svg, .pet-crew-pic svg { display: block; width: 100%; height: 100%; }
+.guide-poses { display: flex; }
+.guide-poses button { flex: 1; padding: 3px 6px; font-size: 12px; }
+.guide-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.guide-head h3 { margin: 0; font-size: 20px; }
+.guide-detail p { margin: 0; }
+.guide-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 12px; }
+.guide-facts dt { color: var(--dim); }
+.guide-facts dd { margin: 0; }
+.guide-part { display: grid; gap: 6px; border-top: 1px solid var(--cerulean); padding-top: 10px; }
+.guide-part h4 { margin: 0; color: var(--sky); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; }
+.guide-look-row { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; }
+.guide-look-row .choice-pic { height: 64px; margin: 0; }
+.guide-look-row:not(.got) .choice-pic svg { filter: brightness(0) invert(1); opacity: 0.3; }
+html[data-mode='light'] .guide-look-row:not(.got) .choice-pic svg { filter: brightness(0); opacity: 0.35; }
+.guide-rules summary { cursor: pointer; color: var(--sky); font-size: 12px; }
+.guide-rules p { margin-top: 6px !important; }
+.guide-reacts { margin: 0; padding-left: 16px; font-size: 12px; display: grid; gap: 3px; }
+.guide-reacts .linkish { padding: 0; font: inherit; }
+@media (max-width: 700px) {
+  .modal.guide-modal { height: 100%; max-height: 100%; }
+  .guide { grid-template-columns: 1fr; }
+  .guide-list { border-right: 0; }
+  .guide.open .guide-list, .guide:not(.open) .guide-detail { display: none; }
+  .guide-back { display: inline-block; }
+  .guide-list { padding: 10px; }
+  .guide-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .guide-card-pic { height: 44px; }
+}
+
+/* Settings → Pets */
+.toggle-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.info-btn { background: none; border: 0; color: var(--dim); cursor: pointer; font: inherit; font-size: 13px; padding: 0 4px; line-height: 1; }
+.info-btn:hover, .info-btn[aria-expanded='true'] { color: var(--sky); }
+.info-text { flex-basis: 100%; margin: 2px 0 6px 22px; }
+.pet-crew { display: flex; flex-wrap: wrap; gap: 6px; }
+.pet-crew-pic { width: 64px; height: 46px; padding: 3px; background: var(--ink); border: 1px solid var(--space-2); cursor: pointer; display: flex; justify-content: center; }
+.pet-crew-pic:hover, .pet-crew-pic:focus-visible { border-color: var(--sky); }

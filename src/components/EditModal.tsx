@@ -3,7 +3,8 @@ import { actions, useStore } from '../store';
 import { FormFields, ScorePreview, validate, type FormValues } from './AssignmentForm';
 import { freqLabel } from '../lib/recurrence';
 
-export function Modal(props: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; className?: string }) {
+/** `focusFirst`: start on the first control, not the first text box (so a phone's keyboard doesn't pop up). */
+export function Modal(props: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; className?: string; focusFirst?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -12,7 +13,7 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
       Array.from(el?.querySelectorAll<HTMLElement>('button, input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? []).filter(
         (x) => !x.hasAttribute('disabled'),
       );
-    (focusables().find((x) => x.tagName === 'INPUT') ?? focusables()[0])?.focus();
+    ((!props.focusFirst && focusables().find((x) => x.tagName === 'INPUT')) || focusables()[0])?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();

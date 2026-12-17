@@ -24,6 +24,8 @@ import { SettingsDrawer, type Cat } from './components/SettingsDrawer';
 import { DueSoon } from './components/DueSoon';
 import { CommunityBar } from './components/CommunityBar';
 import { StreakChip } from './components/Streak';
+import { PetGuide } from './components/PetGuide';
+import type { PetKind } from './lib/petArt';
 import { maybeNotifyDueSoon } from './lib/notify';
 import { heartbeat } from './lib/sync';
 import { resync, startAutoSync, useAutoSync } from './lib/autosync';
@@ -66,6 +68,8 @@ export function App() {
   const [tourSettings, setTourSettings] = useState<Cat | undefined>(); // the page of Settings the tour is showing
   const [editId, setEditId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** The pet guide: who to show first, and whether to go back to Settings after. */
+  const [guide, setGuide] = useState<{ start?: PetKind; back?: boolean } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
   // Hide events from the matrix (remembered on this device).
@@ -223,6 +227,8 @@ export function App() {
       else if (e.key === 'n' || e.key === 'N') newAssignment();
       else if (e.key === 't' || e.key === 'T') {
         if (!e.repeat) void togglePopout();
+      } else if (e.key === 'g' || e.key === 'G') {
+        setGuide({});
       } else if (e.key === '/') {
         setWin('matrix');
         setMobileTab('list');
@@ -456,7 +462,25 @@ export function App() {
         />
       )}
       {editId && <EditModal id={editId} onClose={() => setEditId(null)} />}
-      {(settingsOpen || tourSettings) && <SettingsDrawer page={tourSettings} onClose={() => setSettingsOpen(false)} />}
+      {(settingsOpen || tourSettings) && (
+        <SettingsDrawer
+          page={tourSettings}
+          onClose={() => setSettingsOpen(false)}
+          onGuide={(start) => {
+            setSettingsOpen(false);
+            setGuide({ start, back: true });
+          }}
+        />
+      )}
+      {guide && (
+        <PetGuide
+          start={guide.start}
+          onClose={() => {
+            if (guide.back) setSettingsOpen(true);
+            setGuide(null);
+          }}
+        />
+      )}
       <SyncConflictModal />
       {toast && (
         <div className="toast no-print" role="status">

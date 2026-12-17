@@ -208,9 +208,9 @@ function steps(hasSamples: boolean): Step[] {
       win: 'home',
       settings: 'pets',
       target: 'settings-pane',
-      scroll: 'pets-who',
-      title: 'Special moves',
-      body: `Choose as many of the ${PETS.length} as you like, from everyday animals to mythical creatures. Each has a special move that you set off by using Miridian: the ✦ line says how, like finishing early or changing the theme.`,
+      scroll: 'pets-guide',
+      title: 'The pet guide',
+      body: `Open the pet guide (or press G) to meet all ${PETS.length}, from everyday animals to mythical creatures, and choose as many as you like. Each has a special move you set off by using Miridian, like finishing early or changing the theme, and some earn a new look along the way.`,
     },
     {
       part: 'Pets',
@@ -219,7 +219,7 @@ function steps(hasSamples: boolean): Step[] {
       target: 'settings-pane',
       scroll: 'pets-dots',
       title: 'Pets on the Matrix',
-      body: 'With this on, their special moves happen to your real dots on the Matrix. The list below it tells you how they react to each other’s powers.',
+      body: 'With this on, their special moves happen to your real dots on the Matrix. The pet guide shows how they react to each other’s powers.',
     },
     {
       part: 'Pets',

@@ -5,10 +5,9 @@ import { parseCode, toCode, toJSON } from '../lib/export';
 import { syncConfigured } from '../lib/sync';
 import { SyncSettings } from './SyncSettings';
 import { THEME_GROUPS } from '../lib/themes';
-import { FIRST_TAILS, tailsFor, toNextTail } from '../lib/moments';
+import { FIRST_TAILS, tailsFor } from '../lib/moments';
 import { LOOKS, PETS, petSvg, type PetKind } from '../lib/petArt';
-import { AGED, CAP, MILESTONES, SETTLE, altOf, progressOf, type Milestone } from '../lib/milestones';
-import { POWERS, REACTS, type Power } from '../lib/petReacts';
+import { chosenPets, stillPose, upNext } from './PetGuide';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { IMPORTANT_THRESHOLD, URGENT_DAYS, linesOf, typeColor } from '../lib/scoring';
 import { Modal } from './EditModal';
@@ -27,7 +26,21 @@ const CATS: { id: Cat; label: string }[] = [
   { id: 'data', label: 'Data & backup' },
   { id: 'keys', label: 'Shortcuts' },
 ];
-const petName = (kind: PetKind) => PETS.find((p) => p.id === kind)!.name;
+/** An on/off switch, with what it does a click away (ⓘ). */
+function Toggle({ checked, onChange, label, tour, children }: { checked: boolean; onChange: (on: boolean) => void; label: string; tour?: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="toggle-row" data-tour={tour}>
+      <label className="toggle">
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {label}
+      </label>
+      <button type="button" className="info-btn" aria-expanded={open} aria-label={`About “${label}”`} onClick={() => setOpen(!open)}>
+        ⓘ
+      </button>
+      {open && <p className="dim small info-text">{children}</p>}
+    </div>
+  );
+}
 let lastCat: Cat = 'appearance'; // reopening Settings goes back to the last category
 
 /** A row of picture buttons for one layout choice. */
@@ -109,13 +122,14 @@ const MatrixPic = ({ lines = [], titles = 0, color }: { lines?: number[]; titles
 );
 
 /** `page`: the one to show instead of the last one you had open (the tour). */
-export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: Cat }) {
+/** `onGuide`: open the pet guide (at this creature). */
+export function SettingsDrawer({ onClose, page, onGuide }: { onClose: () => void; page?: Cat; onGuide: (start?: PetKind) => void }) {
   const settings = useStore((s) => s.settings);
   const today = useStore((s) => s.today);
   const assignments = useStore((s) => s.assignments);
   const hasSamples = useStore((s) => s.assignments.some((a) => a.id.startsWith('sample-')));
   const tails = Math.max(settings.petTails ?? FIRST_TAILS, tailsFor(assignments));
-  const next = toNextTail(assignments, tails);
+  const soon = upNext(settings, today);
   const [confirmClear, setConfirmClear] = useState(false);
   const [restore, setRestore] = useState<{ msg: string; data?: ReturnType<typeof migrate> } | null>(null);
   const [pasteCode, setPasteCode] = useState('');
@@ -292,156 +306,47 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
             <>
               <fieldset>
                 <legend>Pets</legend>
-                <label className="toggle">
-                  <input type="checkbox" checked={!!settings.petsOn} onChange={(e) => actions.setSettings({ petsOn: e.target.checked })} /> Show pets
-                </label>
-                <p className="dim small">
-                  Little creatures that live along the bottom of the screen. They say hi when they meet, play tag, sit by their friends and keep to the clock: night owls come out after dark. They pile up to nap through your plan's breaks, celebrate when you check off work, and say hi when you click them.
-                </p>
-                <p className="dim small">
-                  Each one also has a special move that only you can set off: look for the ✦ below. If one thing suits several pets, the rarest moment gets the stage.
-                </p>
-                <label className="toggle" data-tour="pets-dots">
-                  <input type="checkbox" checked={!!settings.petDots} onChange={(e) => actions.setSettings({ petDots: e.target.checked })} /> Let pets play with the dots on the Matrix
-                </label>
-                <p className="dim small">
-                  While the Matrix is open, special moves happen to the assignment's real dot: the frog snaps a deleted one off the chart, the fox leaps up at a new one. Everywhere else (and with this off), they use a little page along the bottom.
-                </p>
-                <label className="toggle">
-                  <input type="checkbox" checked={settings.petWindows !== false} onChange={(e) => actions.setSettings({ petWindows: e.target.checked })} /> Let pets climb and land on windows
-                </label>
-                <p className="dim small">
-                  The climbers jump up onto the tops of your windows, and the fliers land on them. Turn this off and they get down and keep to the bottom of the screen.
-                </p>
-                <details className="pet-table">
-                  <summary>How they react to each other’s powers</summary>
-                  <table>
-                    {(Object.keys(REACTS) as Power[]).map((power) => {
-                      // Those who do the same thing share a row.
-                      const rows = new Map<string, string[]>();
-                      for (const [kind, r] of Object.entries(REACTS[power])) rows.set(r.does, [...(rows.get(r.does) ?? []), petName(kind as PetKind)]);
-                      return (
-                        <tbody key={power}>
-                          <tr>
-                            <th colSpan={2} scope="rowgroup">
-                              When the {petName(POWERS[power].who)} {POWERS[power].what}
-                            </th>
-                          </tr>
-                          {[...rows].map(([does, who]) => (
-                            <tr key={does}>
-                              <td>{who.join(', ')}</td>
-                              <td>{does}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      );
-                    })}
-                  </table>
-                  <p className="dim small">They have to be close enough to notice. Anyone not listed just carries on.</p>
-                </details>
+                <Toggle checked={!!settings.petsOn} onChange={(v) => actions.setSettings({ petsOn: v })} label="Show pets">
+                  Little creatures that live along the bottom of the screen. They play together, keep to the clock (night owls come out after dark), nap through your
+                  plan’s breaks, cheer when you check off work, and say hi when you click them.
+                </Toggle>
+                <Toggle checked={!!settings.petDots} onChange={(v) => actions.setSettings({ petDots: v })} label="Play with the dots on the Matrix" tour="pets-dots">
+                  While the Matrix is open, special moves happen to the assignment’s real dot: the frog snaps a deleted one off the chart, the fox leaps up at a new one.
+                  Everywhere else (and with this off), they use a little page along the bottom.
+                </Toggle>
+                <Toggle checked={settings.petWindows !== false} onChange={(v) => actions.setSettings({ petWindows: v })} label="Climb and land on windows">
+                  The climbers jump up onto the tops of your windows, and the fliers land on them. Turn this off and they keep to the bottom of the screen.
+                </Toggle>
               </fieldset>
-              <div className="pet-kinds" data-tour="pets-who">
-                {[
-                  { name: 'Animals', about: 'Ones you could meet outside. They act like the real thing, give or take.', who: PETS.filter((p) => !p.myth) },
-                  { name: 'Mythical creatures', about: 'Straight out of legends from all over the world. They’re friendly. Probably.', who: PETS.filter((p) => p.myth) },
-                ].map((group) => (
-                  <fieldset key={group.name}>
-                    <legend>{group.name}</legend>
-                    <p className="dim small">{group.about}</p>
-                    <div className="choice-grid">
-                      {group.who.map((p) => {
-                        const chosen: PetKind[] = settings.pets?.length ? settings.pets : ['cat'];
-                        const on = chosen.includes(p.id);
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            aria-pressed={on}
-                            className={`choice-card ${on ? 'on' : ''}`}
-                            onClick={() => {
-                              if (on && chosen.length === 1) return; // keep at least one
-                              const pets = on ? chosen.filter((x) => x !== p.id) : [...chosen, p.id];
-                              // Picking a pet while they're hidden brings them out.
-                              actions.setSettings(on ? { pets } : { pets, petsOn: true });
-                            }}
-                          >
-                            <span className={`choice-pic pet-pic${p.id === 'wendigo' ? ' tall' : ''}`} aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, { pose: p.move === 'fly' && !p.lands ? 'walk' : 'sit', tails: p.id === 'kitsune' ? tails : undefined }) }} />
-                            <span className="choice-name">{p.name}</span>
-                            <span className="choice-hint">{p.hint}</span>
-                            <span className="choice-hint pet-show">
-                              ✦ {p.show}
-                              {p.id === 'kitsune' && ` (${tails} so far${next ? `; next in ${next} point${next === 1 ? '' : 's'}` : ''})`}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </fieldset>
-                ))}
-                <p className="dim small">Pick as many as you like, from either list. Your pick is saved with your other settings.</p>
-              </div>
-              <fieldset className="pet-looks" data-tour="pets-looks">
-                <legend>New looks</legend>
-                <p className="dim small">
-                  Some creatures earn a whole new look by doing their thing. Only real work counts toward them: each assignment once, if it was on your list as it is
-                  (same type, due date and importance) at least {AGED / 3600e3} hours before you finished it, and it’s still done {SETTLE / 60e3} minutes later. Up to {CAP} a day count toward
-                  each look, and the sample assignments don’t count. Overdue work only counts if it was on your list before it went late, early work if it was on your
-                  list for a day or more, and exams and projects if you checked off at least half their time (and at least 30 minutes) in your plan.
-                </p>
-                <p className="dim small">
-                  Never late? The phoenix and the baku can also be earned by keeping a clean record. Deleting something overdue, or pushing back its due date, spoils
-                  that day. And the dog only asks that you keep coming back: your daily streak (the flame up top) counts toward its look.
-                </p>
-                <div className="choice-grid">
-                  {(Object.entries(MILESTONES) as [PetKind, Milestone][]).map(([kind, m]) => {
-                    const look = LOOKS[kind]!;
-                    const info = PETS.find((p) => p.id === kind)!;
-                    const progress = settings.petProgress?.[kind];
-                    const bar = (n: number, goal: number, what: string, unit = '') => (
-                      <span className="look-bar" role="progressbar" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={Math.min(n, goal)} aria-label={what}>
-                        <i style={{ width: `${(Math.min(n, goal) / goal) * 100}%` }} />
-                        <em>
-                          {Math.min(n, goal)} / {goal}
-                          {unit}
-                        </em>
-                      </span>
-                    );
-                    const got = !!progress?.at;
-                    const wearing = settings.petLooks?.[kind] === look.id;
+              <fieldset data-tour="pets-guide">
+                <legend>Your pets</legend>
+                <div className="pet-crew">
+                  {chosenPets(settings).map((k) => {
+                    const p = PETS.find((x) => x.id === k)!;
                     return (
-                      <div key={kind} className={`choice-card look-card${got ? ' got' : ''}`}>
-                        <span
-                          className={`choice-pic pet-pic${kind === 'wendigo' ? ' tall' : ''}`}
-                          aria-hidden
-                          dangerouslySetInnerHTML={{ __html: petSvg(kind, { pose: info.move === 'fly' && !info.lands ? 'walk' : 'sit', tails: kind === 'kitsune' ? 9 : undefined }, look.id) }}
-                        />
-                        <span className="choice-name">{got ? look.name : `??? ${info.name.toLowerCase()}`}</span>
-                        <span className="choice-hint">{got ? look.about : m.what}</span>
-                        {got ? (
-                          <div className="seg" role="radiogroup" aria-label={`${info.name}’s look`}>
-                            <button type="button" role="radio" aria-checked={!wearing} className={wearing ? '' : 'on'} onClick={() => actions.setPetLook(kind, null)}>
-                              Original
-                            </button>
-                            <button type="button" role="radio" aria-checked={wearing} className={wearing ? 'on' : ''} onClick={() => actions.setPetLook(kind, look.id)}>
-                              New look
-                            </button>
-                          </div>
-                        ) : (
-                          <>
-                            {bar(progressOf(progress, m, { settings, today }), m.goal, m.what, m.by === 'visits' ? ' in a row' : '')}
-                            {m.or && (
-                              <>
-                                <span className="look-or">or</span>
-                                <span className="choice-hint">{m.or.what}</span>
-                                {bar(altOf(progress, m), m.or.goal, m.or.what, m.or.by === 'streak' ? ' in a row' : ' days')}
-                              </>
-                            )}
-                          </>
-                        )}
-                      </div>
+                      <button
+                        key={k}
+                        type="button"
+                        className={`pet-crew-pic pet-pic${k === 'wendigo' ? ' tall' : ''}`}
+                        title={`${p.name}: see it in the pet guide`}
+                        aria-label={`${p.name}: see it in the pet guide`}
+                        onClick={() => onGuide(k)}
+                        dangerouslySetInnerHTML={{ __html: petSvg(k, stillPose(p, tails), settings.petLooks?.[k] === LOOKS[k]?.id ? settings.petLooks?.[k] : undefined) }}
+                      />
                     );
                   })}
                 </div>
+                {soon && (
+                  <button type="button" className="guide-soon" onClick={() => onGuide(soon.kind)}>
+                    <span>✦ Up next:</span> {LOOKS[soon.kind]?.name ?? soon.kind} look, {soon.n} / {soon.goal}
+                  </button>
+                )}
+                <button type="button" className="btn primary" onClick={() => onGuide()}>
+                  Open the pet guide <kbd>G</kbd>
+                </button>
+                <p className="dim small">
+                  Meet all {PETS.length} creatures, choose who’s out, and see their special moves, how they get on with each other, and the new looks they can earn.
+                </p>
               </fieldset>
             </>
           )}
@@ -679,6 +584,7 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
                 <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Home · Matrix · Plan · Calendar · Feedback</dd>
                 <dt><kbd>N</kbd></dt><dd>New assignment</dd>
                 <dt><kbd>T</kbd></dt><dd>Open or close the pop-out timer</dd>
+                <dt><kbd>G</kbd></dt><dd>Open the pet guide</dd>
                 <dt><kbd>⌘/Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo adding, deleting or checking off (add <kbd>Shift</kbd> to redo)</dd>
                 <dt><kbd>/</kbd></dt><dd>Search assignments</dd>
                 <dt><kbd>Esc</kbd></dt><dd>Close a window like this one</dd>
