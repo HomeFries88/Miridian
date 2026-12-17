@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { actions, useStore } from '../store';
-import { GAITS, LOOKS, PETS, petSvg, runFrame, runHeight, walkStep, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
+import { COATS, GAITS, LOOKS, PETS, SEASONS, outfitName, petSvg, runFrame, runHeight, walkStep, type PetInfo, type PetKind, type Pose, type Season } from '../lib/petArt';
+import { SEASON_GOAL, daysLeft, outfitOf, seasonNow } from '../lib/seasons';
+import { prettyDate } from '../lib/dates';
 import { AGED, CAP, MILESTONES, SETTLE, altOf, progressOf, type Milestone } from '../lib/milestones';
 import { POWERS, REACTS, type Power } from '../lib/petReacts';
 import { FIRST_TAILS, tailsFor, toNextTail } from '../lib/moments';
@@ -24,6 +26,69 @@ export const petName = (kind: PetKind) => PETS.find((p) => p.id === kind)!.name;
 export const stillPose = (p: PetInfo, tails?: number): Pose => ({ pose: p.move === 'fly' && !p.lands ? 'walk' : 'sit', tails: p.id === 'kitsune' ? tails : undefined });
 /** The pets you have out (always at least one). */
 export const chosenPets = (s: Settings): PetKind[] => (s.pets?.length ? s.pets : ['cat']);
+
+const SEASON_MARK: Record<Season, string> = { winter: '❄', spring: '✿', summer: '☀', autumn: '❦' };
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+/** This season: what they're wearing, its coat to earn (only while it lasts), and the coats you have to put on them. */
+function Seasons() {
+  const settings = useStore((s) => s.settings);
+  const today = useStore((s) => s.today);
+  const now = seasonNow(settings, today);
+  const coats = settings.petCoats ?? [];
+  const have = coats.includes(now.season);
+  const days = settings.petSeason?.key === now.key ? settings.petSeason.days.length : 0;
+  const left = daysLeft(now, today);
+  const on = outfitOf(settings, today).coat;
+  return (
+    <section className="guide-seasons" aria-label="Seasons">
+      <h4>
+        {SEASON_MARK[now.season]} {cap(now.season)}
+      </h4>
+      <p className="small">
+        {settings.petOutfits !== false ? `Everyone’s in ${outfitName(now.season)} until ${prettyDate(now.end)}.` : 'Seasonal outfits are off (Settings → Pets).'}
+      </p>
+      {have ? (
+        <p className="small dim">You earned this {now.season}’s colors.</p>
+      ) : (
+        <>
+          <p className="small">
+            Earn this {now.season}’s colors: finish something on {SEASON_GOAL} different days before it ends. Only now: miss it, and it’s a year until the next chance.
+          </p>
+          <span className="look-bar" role="progressbar" aria-valuemin={0} aria-valuemax={SEASON_GOAL} aria-valuenow={Math.min(days, SEASON_GOAL)} aria-label={`Days toward this ${now.season}’s colors`}>
+            <i style={{ width: `${(Math.min(days, SEASON_GOAL) / SEASON_GOAL) * 100}%` }} />
+            <em>
+              {Math.min(days, SEASON_GOAL)} / {SEASON_GOAL} days · {left} day{left === 1 ? '' : 's'} left
+            </em>
+          </span>
+        </>
+      )}
+      <div className="seg guide-coats" role="radiogroup" aria-label="Their colors">
+        <button type="button" role="radio" aria-checked={!on} className={on ? '' : 'on'} onClick={() => actions.setPetCoat(null)}>
+          Own colors
+        </button>
+        {SEASONS.map((s) => {
+          const got = coats.includes(s);
+          return (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={on === s}
+              className={on === s ? 'on' : ''}
+              disabled={!got}
+              title={got ? COATS[s].about : `Earned in ${s}`}
+              onClick={() => actions.setPetCoat(s)}
+            >
+              <i className="coat-dot" style={{ background: got ? `hsl(${COATS[s].hue} ${COATS[s].sat * 100}% 62%)` : undefined }} aria-hidden />
+              {got ? COATS[s].name : `??? (${s})`}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 /** The look you're closest to earning (and how close), if you've started on any. */
 export function upNext(settings: Settings, today: string): { kind: PetKind; n: number; goal: number; what: string } | null {
@@ -113,7 +178,7 @@ function labelFor(pet: PetInfo, preview: Preview): string {
 }
 
 /** The big picture: sitting about, on the move, or asleep. */
-function Stage({ pet, look, preview, tails }: { pet: PetInfo; look?: string; preview: Preview; tails: number }) {
+function Stage({ pet, look, preview, tails, wear, coat }: { pet: PetInfo; look?: string; preview: Preview; tails: number; wear?: Season; coat?: Season }) {
   const [t, setT] = useState(0);
   useEffect(() => {
     setT(0);
@@ -126,7 +191,7 @@ function Stage({ pet, look, preview, tails }: { pet: PetInfo; look?: string; pre
   const move = [frame.lift ? `translateY(-${(frame.lift * 100).toFixed(1)}%)` : '', frame.rot ? `rotate(${frame.rot}deg)` : ''].join(' ').trim();
   return (
     <div className={`guide-stage pet-pic${pet.id === 'wendigo' ? ' tall' : ''}`} aria-hidden>
-      <div className="guide-sprite" style={{ transform: move || undefined }} dangerouslySetInnerHTML={{ __html: petSvg(pet.id, frame.pose, look) }} />
+      <div className="guide-sprite" style={{ transform: move || undefined }} dangerouslySetInnerHTML={{ __html: petSvg(pet.id, { ...frame.pose, wear }, look, coat) }} />
     </div>
   );
 }
@@ -175,6 +240,7 @@ export function PetGuide({ onClose, start }: { onClose: () => void; start?: PetK
     actions.setSettings(out ? { pets } : { pets, petsOn: true }); // (bringing one out while they're hidden shows them)
   };
   const soon = upNext(settings, today);
+  const { wear, coat } = outfitOf(settings, today);
 
   // How it gets on with the others.
   const its = (Object.keys(POWERS) as Power[]).filter((pw) => POWERS[pw].who === pet.id);
@@ -201,10 +267,11 @@ export function PetGuide({ onClose, start }: { onClose: () => void; start?: PetK
               <span>✦ Up next:</span> the {petName(soon.kind).toLowerCase()}’s new look, {soon.n} / {soon.goal}
             </button>
           )}
+          <Seasons />
           <div className="guide-grid">
             {list.map((p) => (
               <button key={p.id} type="button" className={`guide-card${sel === p.id ? ' sel' : ''}`} aria-pressed={sel === p.id} onClick={() => pick(p.id)}>
-                <span className={`guide-card-pic pet-pic${p.id === 'wendigo' ? ' tall' : ''}`} aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, stillPose(p, tails), wearing(p.id)) }} />
+                <span className={`guide-card-pic pet-pic${p.id === 'wendigo' ? ' tall' : ''}`} aria-hidden dangerouslySetInnerHTML={{ __html: petSvg(p.id, { ...stillPose(p, tails), wear }, wearing(p.id), coat) }} />
                 <span className="guide-card-name">{p.name}</span>
                 <span className="guide-badges">
                   {chosen.includes(p.id) && <i className="out" title="Out now">● out</i>}
@@ -227,7 +294,7 @@ export function PetGuide({ onClose, start }: { onClose: () => void; start?: PetK
           <button type="button" className="btn guide-back" onClick={() => setOpen(false)}>
             ← All creatures
           </button>
-          <Stage pet={pet} look={wearing(pet.id)} preview={preview} tails={tails} />
+          <Stage pet={pet} look={wearing(pet.id)} preview={preview} tails={tails} wear={wear} coat={coat} />
           <div className="seg guide-poses" role="radiogroup" aria-label="Show it">
             {(['idle', 'walk', 'run', 'sleep'] as Preview[]).map((v) => (
               <button key={v} type="button" role="radio" aria-checked={preview === v} className={preview === v ? 'on' : ''} onClick={() => setPreview(v)}>

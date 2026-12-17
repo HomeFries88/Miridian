@@ -1,6 +1,8 @@
 import { THEME_STARS, blockStars, emitMoment, finishStars, partStars } from './lib/moments';
 import { blot, settle } from './lib/milestones';
 import { visit } from './lib/streak';
+import { settleSeason } from './lib/seasons';
+import { COATS } from './lib/petArt';
 import { LOOKS, type PetKind } from './lib/petArt';
 import { MAX_STEPS, applyStep, makeStep, type Step, type StepKind } from './lib/history';
 import { useSyncExternalStore } from 'react';
@@ -557,6 +559,13 @@ export const actions = {
   },
   /** Count any newly settled work toward the creatures' new looks (see lib/milestones), and say when one's reached. */
   settleMilestones() {
+    // This season's days toward its coat: earned, it goes straight on (they can always change back in the pet guide).
+    const season = settleSeason(state, Date.now());
+    if (season) {
+      const { earned, ...rest } = season;
+      set({ ...state, settings: { ...state.settings, ...rest, ...(earned && { petCoat: earned }) } });
+      if (earned) actions.toast(`✦ You earned this season’s colors: the ${COATS[earned].name}! Your pets have it on now. Change it any time in the pet guide (G).`, undefined, 8000);
+    }
     const got = settle(state, Date.now());
     if (!got) return;
     const { reached, ...rest } = got;
@@ -565,7 +574,7 @@ export const actions = {
     for (const pet of reached) if (LOOKS[pet]) petLooks[pet] = LOOKS[pet]!.id;
     set({ ...state, settings: { ...state.settings, ...rest, ...(reached.length && { petLooks }) } }); // (not through setSettings, which would rebuild today's plan)
     const names = reached.flatMap((pet) => LOOKS[pet]?.name ?? []);
-    if (names.length) actions.toast(`✦ New look unlocked: the ${names.join(' and the ')}! Change looks any time in Settings → Pets.`, undefined, 8000);
+    if (names.length) actions.toast(`✦ New look unlocked: the ${names.join(' and the ')}! Change looks any time in the pet guide (G).`, undefined, 8000);
   },
   /** You're here today: it counts toward the daily streak (once a day, and only while the app is actually in front of you). */
   markVisit() {
@@ -574,6 +583,11 @@ export const actions = {
     if (visits === state.settings.visits) return;
     set({ ...state, settings: { ...state.settings, visits } }); // (not through setSettings, which would rebuild today's plan)
     actions.settleMilestones();
+  },
+  /** Put all the pets in one of the seasonal coats you've earned (or, with none, back in their own colors). */
+  setPetCoat(coat: import('./lib/petArt').Season | null) {
+    const { petCoat: _was, ...rest } = state.settings;
+    set({ ...state, settings: coat && rest.petCoats?.includes(coat) ? { ...rest, petCoat: coat } : rest });
   },
   /** Dress a pet in one of its looks (or, with none, back in its own). */
   setPetLook(pet: PetKind, look: string | null) {

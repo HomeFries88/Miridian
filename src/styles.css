@@ -1180,3 +1180,12 @@ html[data-mode='light'] .guide-look-row:not(.got) .choice-pic svg { filter: brig
 .pet-crew { display: flex; flex-wrap: wrap; gap: 6px; }
 .pet-crew-pic { width: 64px; height: 46px; padding: 3px; background: var(--ink); border: 1px solid var(--space-2); cursor: pointer; display: flex; justify-content: center; }
 .pet-crew-pic:hover, .pet-crew-pic:focus-visible { border-color: var(--sky); }
+
+/* The pet guide: the seasons */
+.guide-seasons { display: grid; gap: 6px; border: 1px solid var(--cerulean); padding: 8px 10px; }
+.guide-seasons h4 { margin: 0; color: var(--sky); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; }
+.guide-seasons p { margin: 0; }
+.guide-coats { display: flex; flex-wrap: wrap; }
+.guide-coats button { flex: 1 0 auto; padding: 3px 8px; font-size: 11px; display: inline-flex; align-items: center; gap: 5px; justify-content: center; }
+.guide-coats button:disabled { opacity: 0.5; cursor: default; }
+.coat-dot { display: inline-block; width: 8px; height: 8px; border: 1px solid currentColor; }

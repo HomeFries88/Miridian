@@ -12,6 +12,7 @@ import { breatheFire, douse, ember, smoke, tickFire, type Nozzle } from '../lib/
 import { jump, type Trip } from '../lib/petJumps';
 import { ART_H, ART_W, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, buildOf, highAt, POOF_COUNT, RUN_FRAMES, SETTLES, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseHeight, poseKey, longer, runFrame, runHeight, walkStep, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
 import type { AppState } from '../store';
+import { outfitOf } from '../lib/seasons';
 
 /*
  * Little pixel creatures that live along the bottom of the screen. Each gets around its own
@@ -1399,6 +1400,7 @@ export function Pets({ page }: { page: string }) {
 
       keepDots();
       const dress = getState().settings.petLooks ?? {}; // (the looks they've earned and put on)
+      const { wear, coat } = outfitOf(getState().settings, getState().today); // (this season's outfit, and the seasonal colors they have on)
       for (const p of all) {
         const info = p.info;
         const fly = info.move === 'fly';
@@ -2416,9 +2418,10 @@ export function Pets({ page }: { page: string }) {
         const raised = aired ? ((p.big - 1) * H) / 2 : 0;
         if (p.el) p.el.style.transform = `translate(${Math.round(p.x)}px, ${-Math.round(p.base + p.y + bob + lift + raised)}px)`;
         if (p.sprite) {
-          const key = `${look}|${poseKey(pose)}|${dress[look] ?? ''}`;
+          const worn: Pose = wear ? { ...pose, wear } : pose;
+          const key = `${look}|${poseKey(worn)}|${dress[look] ?? ''}|${coat ?? ''}`;
           if (key !== p.frame) {
-            p.sprite.innerHTML = petSvg(look, pose, dress[look]);
+            p.sprite.innerHTML = petSvg(look, worn, dress[look], coat);
             if (p.el) p.el.dataset.look = dress[look] ?? '';
             p.frame = key;
           }
@@ -2538,9 +2541,9 @@ export function Pets({ page }: { page: string }) {
                 : speed > 12
                   ? { pose: 'run', step: Math.floor(u * RUN_FRAMES), eyes: 'happy', mouth: true, solo: 2 }
                   : { pose: 'sit', tail, eyes: sp.howl ? 'happy' : eyes, mouth: sp.howl ? howl : happyFace, solo: 2 };
-            const key = `${poseKey(twin)}|${dress.cerberus ?? ''}`;
+            const key = `${poseKey(twin)}|${dress.cerberus ?? ''}|${wear ?? ''}|${coat ?? ''}`;
             if (key !== w.frame) {
-              w.el.innerHTML = petSvg('cerberus', twin, dress.cerberus);
+              w.el.innerHTML = petSvg('cerberus', wear ? { ...twin, wear } : twin, dress.cerberus, coat);
               w.frame = key;
             }
             w.el.style.transformOrigin = '50% 100%';

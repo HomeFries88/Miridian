@@ -62,6 +62,8 @@ export interface Pose {
    * Raiju: charged up, its fur on end. Xiuhcoatl: ablaze. Wendigo: its jaws wide open.
    */
   fire?: boolean;
+  /** What it's wearing for the season (see OUTFITS): drawn on its head, wherever its head is. */
+  wear?: Season;
   /** Cerberus, split into three one-headed wolves: 1 carries the sword, 2 doesn't. */
   solo?: 1 | 2;
   /** Dragon, gliding: how far its neck is stretched out (0–1), and how steeply it points down (pixels down per pixel across). */
@@ -3149,7 +3151,7 @@ export function headTop(kind: PetKind, pose: Pose['pose'], scale: number, tall =
 }
 
 const cache = new Map<string, string>();
-const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?? 'open'}|${s.ear ? 1 : 0}|${s.mouth ? 1 : 0}|${s.fire ? 1 : 0}|${s.solo ?? 0}|${s.neck ?? 0}|${s.down ?? 0}|${s.tails ?? 0}|${s.grow ?? '-'}|${s.tall ?? 0}|${s.hand ?? '-'}`;
+const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?? 'open'}|${s.ear ? 1 : 0}|${s.mouth ? 1 : 0}|${s.fire ? 1 : 0}|${s.solo ?? 0}|${s.neck ?? 0}|${s.down ?? 0}|${s.tails ?? 0}|${s.grow ?? '-'}|${s.tall ?? 0}|${s.hand ?? '-'}|${s.wear ?? '-'}`;
 // ── Looks: a new coat for each creature, earned (see lib/milestones). Each one is the same drawing in new colors. ──
 export interface Look {
   id: string;
@@ -3210,14 +3212,122 @@ export const LOOKS: Partial<Record<PetKind, Look>> = {
   },
 };
 /** A look's colors put onto a drawing. */
+// ── The seasons: something to wear while each one lasts, and a coat in its colors to earn (see lib/seasons) ──
+export type Season = 'winter' | 'spring' | 'summer' | 'autumn';
+export const SEASONS: Season[] = ['winter', 'spring', 'summer', 'autumn'];
+
+/** Each season's outfit, facing right, drawn so its bottom row sits on the top of the head. */
+const OUTFITS: Record<Season, { name: string; rows: string[]; pal: Palette }> = {
+  // A red knit beanie with a white pompom and turn-up.
+  winter: { name: 'a knit beanie', rows: ['...w...', '..rRr..', '.rRrRr.', 'rRrRrRr', 'wwwwwww'], pal: { r: '#d0403f', R: '#b02e33', w: '#f4f6f8' } },
+  // Three little flowers on a green vine.
+  spring: { name: 'a flower crown', rows: ['.p..y..p.', 'pYpyOypYp', '.ggggggg.'], pal: { p: '#ff8fbf', Y: '#ffe36b', y: '#fff4b0', O: '#ff9f43', g: '#5fb35f' } },
+  // A straw sun hat with a red band.
+  summer: { name: 'a straw sun hat', rows: ['...sSs...', '..sSsSs..', '..bbbbb..', 'sSsSsSsSs'], pal: { s: '#ecd07e', S: '#d9b45a', b: '#d9534f' } },
+  // Autumn leaves, and an acorn.
+  autumn: { name: 'a crown of autumn leaves', rows: ['.o...y.', 'ooo.yyy', 'rOrnYyr'], pal: { o: '#e8832f', O: '#c96a1f', y: '#f2b630', Y: '#d99a1c', r: '#c8442a', n: '#7a4a26' } },
+};
+export const outfitName = (s: Season) => OUTFITS[s].name;
+
+const heads = new Map<string, XY | null>();
+/**
+ * The top of its head in a pose (picture px, facing right). Eyes are drawn differently open and shut, so the pixels that
+ * change find its eye (the front one, if it has more than one head), and straight up from there is the top of its head.
+ * Asleep (or seen from behind), its eyes don't show: then it's the top of its front half.
+ */
+function headAt(kind: PetKind, s: Pose): XY | null {
+  const key = `${kind}:${poseKey({ ...s, eyes: undefined, wear: undefined })}`;
+  if (heads.has(key)) return heads.get(key)!;
+  const open = draw(kind, { ...s, eyes: 'open', wear: undefined });
+  const shut = draw(kind, { ...s, eyes: 'blink', wear: undefined });
+  const { g, pad, over } = open;
+  const diff: XY[] = [];
+  g.forEach((row, y) => row.forEach((c, x) => c !== shut.g[y]?.[x] && diff.push([x, y])));
+  let at: XY | null = null;
+  if (diff.length && diff.length < 40) {
+    const front = Math.max(...diff.map((d) => d[0]));
+    const eye = diff.filter((d) => d[0] >= front - 3);
+    const x = Math.round(eye.reduce((n, d) => n + d[0], 0) / eye.length);
+    let y = Math.min(...eye.map((d) => d[1]));
+    while (y > 0 && g[y - 1][x]) y--;
+    at = [x - 1 - pad, y - over];
+  } else {
+    const filled = g.map((row) => row.map(Boolean));
+    const xs = filled.flatMap((row) => row.flatMap((f, x) => (f ? [x] : [])));
+    if (xs.length) {
+      const [lo, hi] = [Math.min(...xs), Math.max(...xs)];
+      let best: XY | null = null;
+      for (let x = Math.floor((lo + hi) / 2); x <= hi; x++) {
+        const y = filled.findIndex((row) => row[x]);
+        if (y >= 0 && (!best || y <= best[1])) best = [x, y];
+      }
+      if (best) at = [best[0] - 1 - pad, best[1] - over];
+    }
+  }
+  heads.set(key, at);
+  return at;
+}
+/** Its outfit, added to the picture: on top of everything, in its own colors. */
+function dress(svg: string, kind: PetKind, s: Pose): string {
+  const head = s.wear && !(kind === 'bat' && s.pose === 'sleep') && headAt(kind, s); // (not while it hangs upside down: it'd fall off)
+  if (!s.wear || !head) return svg;
+  const { rows, pal } = OUTFITS[s.wear];
+  const w = Math.max(...rows.map((r) => r.length));
+  const x0 = head[0] - Math.floor(w / 2);
+  const y0 = head[1] - rows.length + 1; // (its bottom row over the top row of the head)
+  const byColor = new Map<string, string[]>();
+  rows.forEach((row, j) => [...row].forEach((ch, i) => pal[ch] && byColor.set(pal[ch], [...(byColor.get(pal[ch]) ?? []), `M${x0 + i} ${y0 + j}h1v1h-1z`])));
+  const paths = [...byColor].map(([c, d]) => `<path fill="${c}" d="${d.join('')}"/>`).join('');
+  const open = svg.includes('overflow:visible') ? svg : svg.replace('<svg ', '<svg style="overflow:visible" ');
+  return open.replace('</svg>', `${paths}</svg>`);
+}
+
+/** Each season's coat: the creature's own colors, turned toward the season's (its darkest ones, like eyes and outlines, stay as they are). */
+export const COATS: Record<Season, { name: string; about: string; hue: number; sat: number; mix: number; light: number }> = {
+  winter: { name: 'Frost coat', about: 'Icy blues and silvers, as if it had slept out in the snow.', hue: 205, sat: 0.38, mix: 0.8, light: 0.12 },
+  spring: { name: 'Blossom coat', about: 'Soft cherry-blossom pinks.', hue: 336, sat: 0.6, mix: 0.62, light: 0.08 },
+  summer: { name: 'Sunkissed coat', about: 'Warm and golden, like a long day in the sun.', hue: 42, sat: 0.72, mix: 0.58, light: 0.04 },
+  autumn: { name: 'Harvest coat', about: 'Russet and amber, the colors of falling leaves.', hue: 20, sat: 0.66, mix: 0.62, light: -0.02 },
+};
+const toHsl = (hex: string): [number, number, number] => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const hi = Math.max(r, g, b), lo = Math.min(r, g, b), l = (hi + lo) / 2, d = hi - lo;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = hi === r ? ((g - b) / d) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, s, l];
+};
+const toHex = (h: number, s: number, l: number) => {
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return '#' + [r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
+};
+/** One color, in a season's coat: the same lightness in the season's tone, blended over the original (so every creature turns the same way). */
+export function coatColor(hex: string, season: Season): string {
+  const [, , l] = toHsl(hex);
+  if (l < 0.16) return hex; // (eyes, noses, outlines)
+  const c = COATS[season];
+  const tone = toHex(c.hue, c.sat, Math.min(Math.max(l + c.light * (1 - l), 0), 0.96));
+  const mix = (i: number) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - c.mix) + parseInt(tone.slice(i, i + 2), 16) * c.mix);
+  return '#' + [1, 3, 5].map((i) => mix(i).toString(16).padStart(2, '0')).join('');
+}
+const coated = (svg: string, season: Season) => svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (_, c: string) => `fill="${coatColor(c.toLowerCase(), season)}"`);
+
 const recolor = (svg: string, swap: Record<string, string>) => svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (all, c: string) => (swap[c.toLowerCase()] ? `fill="${swap[c.toLowerCase()]}"` : all));
 
-/** The SVG for one pose of one pet (drawn once, then cached), in its own colors or in `look`'s (by id). */
-export function petSvg(kind: PetKind, pose: Pose, look?: string): string {
+/**
+ * The SVG for one pose of one pet (drawn once, then cached): in its own colors or in `look`'s (by id), in a season's
+ * `coat` if it has one on, and wearing the season's outfit if the pose says so.
+ */
+export function petSvg(kind: PetKind, pose: Pose, look?: string, coat?: Season): string {
   const swap = look && LOOKS[kind]?.id === look ? LOOKS[kind]!.swap : null;
-  const key = `${kind}:${poseKey(pose)}${swap ? `:${look}` : ''}`;
+  const key = `${kind}:${poseKey(pose)}${swap ? `:${look}` : ''}${coat ? `:${coat}` : ''}`;
   let svg = cache.get(key);
-  if (!svg) cache.set(key, (svg = swap ? recolor(petSvg(kind, pose), swap) : toSvg(draw(kind, pose))));
+  if (svg) return svg;
+  if (pose.wear) svg = dress(petSvg(kind, { ...pose, wear: undefined }, look, coat), kind, pose);
+  else if (coat) svg = coated(petSvg(kind, pose, look), coat);
+  else svg = swap ? recolor(petSvg(kind, pose), swap) : toSvg(draw(kind, pose));
+  cache.set(key, svg);
   return svg;
 }
 export { poseKey };

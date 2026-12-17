@@ -17,6 +17,8 @@ import { grabFrom } from '../src/lib/petActs';
 import { AGED, CAP, MILESTONES, SETTLE, altOf, blot, mergeProgress, progressOf, settle } from '../src/lib/milestones';
 import { LOOKS } from '../src/lib/petArt';
 import { mergeVisits, streakOf, visit } from '../src/lib/streak';
+import { SEASON_GOAL, mergeSeasons, outfitOf, seasonOf, settleSeason } from '../src/lib/seasons';
+import { SEASONS, coatColor } from '../src/lib/petArt';
 import { addDays as plusDays } from '../src/lib/dates';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
@@ -951,4 +953,51 @@ console.log('tour: every step has something to point at');
   assert.equal(S({ days: [], best: 31 }, got.petProgress), null, 'only once');
   assert.equal(progressOf(undefined, MILESTONES.dog!, { settings: { ...DEFAULT_SETTINGS, visits: long }, today: plusDays('2026-01-01', 99) }), 100);
   console.log('streak: counts the days in a row, joins up across devices, and earns the dog its look');
+}
+
+// The seasons.
+{
+  const s = (day: string, south = false) => seasonOf(day, south);
+  assert.deepEqual(s('2026-12-17'), { season: 'winter', key: 'winter-2026', start: '2026-12-01', end: '2027-02-28' }, 'winter runs into the new year');
+  assert.equal(s('2027-02-28').key, 'winter-2026', 'still the same winter');
+  assert.equal(s('2028-02-29').end, '2028-02-29', 'a leap year');
+  assert.deepEqual(s('2026-03-01'), { season: 'spring', key: 'spring-2026', start: '2026-03-01', end: '2026-05-31' });
+  assert.equal(s('2026-07-04').season, 'summer');
+  assert.deepEqual(s('2026-11-30'), { season: 'autumn', key: 'autumn-2026', start: '2026-09-01', end: '2026-11-30' });
+  assert.equal(s('2026-12-17', true).season, 'summer', 'the other way round, down south');
+  // Earning this season's coat: finished work on ten different days, while it lasts.
+  const H = 3600e3;
+  const now = Date.parse('2026-12-17T20:00:00');
+  let n = 0;
+  const done = (day: string): Assignment => {
+    const at = Date.parse(`${day}T12:00:00`);
+    return { id: `s${n++}`, title: 'x', dueDate: '2027-01-10', type: 'quiz', estimatedMinutes: 30, minutesLogged: 0, completed: true, completedAt: new Date(at).toISOString(), createdAt: new Date(at - 5 * H).toISOString() };
+  };
+  const scene = (assignments: Assignment[], settings: Partial<typeof DEFAULT_SETTINGS> = {}, today = '2026-12-17') => ({ assignments, settings: { ...DEFAULT_SETTINGS, ...settings }, today });
+  const nine = Array.from({ length: SEASON_GOAL - 1 }, (_, i) => done(`2026-12-${String(i + 1).padStart(2, '0')}`));
+  const some = settleSeason(scene(nine), now)!;
+  assert.deepEqual([some.petSeason.days.length, some.earned], [9, undefined], 'nine days: not yet');
+  const ten = settleSeason(scene([...nine, done('2026-12-15')]), now)!;
+  assert.deepEqual([ten.earned, ten.petCoats], ['winter', ['winter']], 'ten: earned');
+  assert.equal(settleSeason(scene([...nine, done('2026-12-15')], { petCoats: ['winter'] }), now), null, 'only once');
+  assert.equal(settleSeason(scene([...nine.slice(0, 5), ...nine.slice(0, 5).map((a) => ({ ...a, id: a.id + 'b' }))]), now)!.petSeason.days.length, 5, 'days, not assignments');
+  assert.equal(settleSeason(scene([done('2026-11-20'), done('2026-11-21')]), now)!.petSeason.days.length, 0, 'last season’s work doesn’t count');
+  assert.equal(settleSeason(scene([], { petSeason: { key: 'autumn-2026', days: ['2026-11-01'] } }), now)!.petSeason.days.length, 0, 'a new season starts from nothing');
+  // Two devices.
+  const m = mergeSeasons({ ...DEFAULT_SETTINGS, petCoats: ['autumn'], petSeason: { key: 'winter-2026', days: ['2026-12-01'] } }, { ...DEFAULT_SETTINGS, petCoats: ['summer'], petSeason: { key: 'winter-2026', days: ['2026-12-02'] } }, '2026-12-17');
+  assert.deepEqual([m.petCoats, m.petSeason?.days], [['autumn', 'summer'], ['2026-12-01', '2026-12-02']]);
+  // What they wear: this season's outfit, and only a coat that's been earned.
+  assert.deepEqual(outfitOf({ ...DEFAULT_SETTINGS, petCoat: 'spring' }, '2026-12-17'), { wear: 'winter', coat: undefined });
+  assert.deepEqual(outfitOf({ ...DEFAULT_SETTINGS, petOutfits: false, petCoats: ['spring'], petCoat: 'spring' }, '2026-12-17'), { wear: undefined, coat: 'spring' });
+  // Every creature can wear every outfit, in every coat (and its eyes stay as they are).
+  for (const p of PETS)
+    for (const w of SEASONS)
+      for (const pose of ['sit', 'walk', 'run', 'sleep'] as const) {
+        const plain = petSvg(p.id, { pose });
+        const worn = petSvg(p.id, { pose, wear: w }, undefined, w);
+        assert.ok(worn.length > plain.length * 0.9 && (p.id === 'bat' && pose === 'sleep' ? true : worn.includes('overflow') || worn.length > plain.length), `${p.id} ${pose} in ${w}`);
+      }
+  assert.equal(coatColor('#1f140c', 'winter'), '#1f140c', 'dark eyes stay dark');
+  assert.notEqual(coatColor('#c08552', 'winter'), '#c08552');
+  console.log('seasons: outfits for everyone, and coats only while the season lasts');
 }
