@@ -4,6 +4,9 @@
  * fox bounds up it from side to side; the frog sticks to it between leaps; the kitsune bounds up steps of fox
  * fire, and the raiju up flashes of lightning. (Fliers use their wings: see Pets.tsx. Nobody else can get up there.)
  *
+ * Going down, most of them crouch, push off, and come down front paws first. The wendigo turns round, lets itself over
+ * the edge by its long arms and scrapes down the front; the raccoon slides; red pandas climb down nose first.
+ *
  * The front of a window faces you, so anything going up or down it has its belly to the wall and its back to you
  * (the `climb` pose, drawn in petBacks.ts). It turns to face the wall first, and turns back once it's on top.
  */
@@ -52,7 +55,7 @@ const BOLTS = ['#ffe14d', '#fffbe0'];
 
 interface Climber {
   up: 'claw' | 'kick' | 'stick' | 'steps';
-  down: 'drop' | 'dive' | 'headfirst' | 'slide' | 'float';
+  down: 'drop' | 'dive' | 'headfirst' | 'slide' | 'float' | 'lower';
   /** Seconds spent crouching before the jump. */
   wind: number;
   /** claw: how high the first spring goes. Then px per pull, and seconds each takes. */
@@ -74,7 +77,7 @@ export const CLIMBERS: Partial<Record<PetKind, Climber>> = {
   kitsune: { up: 'steps', down: 'float', wind: 0.3, spring: 0, step: 76, beat: 0.03 },
   raiju: { up: 'steps', down: 'drop', wind: 0.26, spring: 0, step: 96, beat: 0.03 },
   xiuhcoatl: { up: 'claw', down: 'headfirst', wind: 0.4, spring: 46, step: 26, beat: 0.21 },
-  wendigo: { up: 'claw', down: 'drop', wind: 0.5, spring: 120, step: 44, beat: 0.33, hang: 74 },
+  wendigo: { up: 'claw', down: 'lower', wind: 0.5, spring: 120, step: 44, beat: 0.33, hang: 74 },
 };
 
 const mix = (a: number, b: number, u: number) => a + (b - a) * u;
@@ -116,6 +119,19 @@ function settle(s: number, hard: number): Frame | null {
   if (u >= 1) return null;
   const k = (1 - ease(u)) * hard;
   return { pose: { pose: 'sit', tail: 1, eyes: u < 0.5 ? 'blink' : 'open' }, sx: 1 + 0.24 * k, sy: 1 - 0.28 * k };
+}
+
+/** Landing on its front paws, then the rest of it: they take its weight, its back end comes down, and it sits up. Null once it's over. */
+function touchdown(kind: PetKind, s: number, hard: number): Frame | null {
+  if (kind === 'frog' || kind === 'xiuhcoatl' || kind === 'wendigo') return settle(s, hard);
+  const ROCK = 0.12, SINK = 0.2, SIT = 0.16;
+  if (s < ROCK) return { pose: { pose: 'run', step: 5, eyes: 'open' }, rot: 17 * (1 - ease(s / ROCK)), origin: '74% 96%', sx: 1.03, sy: 0.96 };
+  if (s < ROCK + SINK) {
+    const k = arc((s - ROCK) / SINK + 0.12) * hard;
+    return { pose: { pose: 'walk', step: 1, tail: 1, eyes: 'blink' }, sx: 1 + 0.16 * k, sy: 1 - 0.26 * k };
+  }
+  const u = (s - ROCK - SINK) / SIT;
+  return u >= 1 ? null : { pose: { pose: 'sit', tail: 1, eyes: 'open' }, sx: 1 - 0.05 * arc(u), sy: 1 + 0.07 * arc(u) };
 }
 
 /** One frame of the way up, `t` seconds in. Null when it's there. */
@@ -251,7 +267,7 @@ function dropDown(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame |
   const H = trip.y0 - y1;
   const way = x1 >= x0 ? 1 : -1;
   const put = (f: Frame, x: number, up: number, dir: 1 | -1 = way): JumpFrame => ({ ...f, ...(f.pose.pose === 'climb' && f.rot && Math.abs(f.rot) > 90 && { pose: { ...f.pose, down: 1 } }), x, y: y1 + up, dir });
-  const style = trip.fall ? 'drop' : H < 110 && who.down !== 'float' ? 'drop' : who.down;
+  const style = trip.fall ? 'drop' : H < 110 && who.down !== 'float' && who.down !== 'lower' ? 'drop' : who.down;
   let s = t;
 
   // Leans out and looks before it goes.
@@ -262,15 +278,69 @@ function dropDown(kind: PetKind, t: number, trip: Trip, fx: JumpFx): JumpFrame |
       return put({ pose: { pose: 'sit', tail: Math.floor(t * 7) % 3, eyes: 'open' }, rot: 13 * k, origin: '70% 92%', sx: 1 + 0.06 * k, sy: 1 - 0.1 * k }, x0 + way * 4 * k, H);
     }
     s -= PEEK;
+    // Those that jump sink back on their haunches first.
+    const GATHER = 0.2;
+    if (style === 'drop' || style === 'dive' || style === 'float') {
+      if (s < GATHER) {
+        const k = ease((s / GATHER) * 1.5);
+        return put({ pose: { pose: 'sit', tail: 0, eyes: 'open' }, rot: mix(13, -7, k), origin: '40% 94%', sx: 1.06 + 0.08 * k, sy: 0.9 - 0.1 * k }, x0 + way * (4 - 5 * k), H);
+      }
+      s -= GATHER;
+    }
   }
-  const from = trip.fall ? x0 : x0 + way * 4;
+  const from = trip.fall ? x0 : style === 'drop' || style === 'dive' || style === 'float' ? x0 - way : x0 + way * 4;
   const land = (hard: number) => {
     if (first(trip, 'land')) {
       for (const d of [-12, 12]) fx.kick(x1 + MID + d, y1 + 2);
     }
-    const f = settle(s, hard);
+    const f = touchdown(kind, s, hard);
     return f && put(f, x1, 0);
   };
+
+  if (style === 'lower') {
+    // Turns its back on the drop, and lets itself down over the edge to the full length of its arms…
+    const ROUND = 0.34, OVER = 0.85, HOLD = 0.3, RISE = 0.3, AWAY = 0.36;
+    const under = Math.min(((who.hang ?? HANG) + 64 * (trip.tall ?? 0)) * (trip.big ?? 1), H);
+    const sit: Frame = { pose: { pose: 'sit', tail: 1, eyes: 'open' } };
+    if (s < ROUND) return put(turning({ ...sit, rot: 13 * (1 - ease((s / ROUND) * 2)), origin: '70% 92%' }, back(GATHERED, { origin: '50% 100%' }), s / ROUND), mix(from, x0, s / ROUND), H);
+    s -= ROUND;
+    if (s < OVER) {
+      const u = s / OVER;
+      if (u > 0.2 && first(trip, 'edge')) for (const d of [-12, 12]) fx.kick(x0 + MID + d, y1 + H);
+      const pose = u < 0.3 ? back(GATHERED) : back(HANGING + (Math.floor(s * 5) % 2));
+      return put({ ...pose, rot: 2.5 * Math.sin(s * 7) * arc(u), origin: '50% 100%' }, x0, H - under * ease(u));
+    }
+    s -= OVER;
+    const left = H - under;
+    if (left > 6) {
+      // …hangs there a moment, then lets go: down the front of the window, claws scraping all the way.
+      if (s < HOLD) return put({ ...back(HANGING), rot: 2 * Math.sin(s * 12) * (1 - s / HOLD), origin: '50% 10%' }, x0, left);
+      s -= HOLD;
+      const G = 1200, FAST = 380;
+      const t1 = FAST / G, d1 = (FAST * t1) / 2;
+      const T = left < d1 ? Math.sqrt((2 * left) / G) : t1 + (left - d1) / FAST;
+      if (s < T) {
+        const y = left - (s < t1 ? (G * s * s) / 2 : d1 + FAST * (s - t1));
+        const i = Math.floor(s * 16);
+        if (first(trip, `scrape${i}`)) fx.kick(x0 + MID + (i % 2 ? 14 : -14) * (trip.big ?? 1), y1 + y + under, i % 3 ? undefined : '#cfeefa');
+        return put({ ...back(STRETCHED), rot: Math.sin(s * 40), origin: '50% 100%' }, x0, Math.max(y, 0));
+      }
+      s -= T;
+    }
+    // Lands folded right up, unfolds, and turns round.
+    if (first(trip, 'land')) {
+      for (const d of [-14, -6, 6, 14]) fx.kick(x0 + MID + d * (trip.big ?? 1), y1 + 2);
+      if (left > 60) fx.thud(x0 + MID, y1);
+    }
+    const heavy = left > 6 ? 1 : 0.3;
+    if (s < RISE) {
+      const k = s < 0.09 ? ease(s / 0.09) : 1 - ease((s - 0.09) / (RISE - 0.09));
+      return put({ ...back(GATHERED, { sx: 1 + 0.12 * k * heavy, sy: 1 - 0.24 * k * heavy }), origin: '50% 100%' }, x0, 0);
+    }
+    s -= RISE;
+    if (s < AWAY) return put(turning(back(GATHERED, { origin: '50% 100%' }), sit, s / AWAY), mix(x0, x1, ease(s / AWAY)), 0);
+    return null;
+  }
 
   if (style === 'float') {
     // Drifts down like a leaf, with little blue flames falling away behind it.
@@ -345,8 +415,17 @@ const V = 1 / 0.825; // gathers speed, drifts steadily, and slows before it land
     if (!trip.fall && !off && first(trip, 'push')) fx.kick(from + MID - way * 8, y1 + H + 2);
     let pose: Pose = { pose: 'jump', eyes: 'open', mouth: !!trip.fall, tail: 2 };
     let rot = mix(-18, 34, ease(u * 1.5));
-    if (trip.fall) rot = Math.sin(s * 16) * 24; // whoa!
-    else if (style === 'dive') {
+    if (kind !== 'xiuhcoatl' && !off) {
+      // Stretched right out as it pushes off, its back end tucked up at the top, then front paws reaching down for the ground.
+      const step = j.speed(s) > 0.45 ? 2 : j.speed(s) > 0 ? 3 : 4;
+      pose = { pose: 'run', step, eyes: 'open' };
+      rot = mix(-26, 40, ease((u - 0.08) / 0.62));
+    }
+    if (trip.fall) {
+      // Whoa! Legs going, getting nowhere. (Nobody on two legs goes head over heels.)
+      rot = Math.sin(s * 13) * (kind === 'wendigo' ? 5 : 15);
+      if (kind !== 'xiuhcoatl') pose = { pose: 'run', step: Math.floor(s * 16) % 6, eyes: 'open', mouth: true };
+    } else if (style === 'dive') {
       // Up, over, and nose first: the way a fox pounces on something under the snow.
       rot = mix(-30, 62, ease(u * 1.6));
       if (u > 0.35) pose = { pose: 'reach', eyes: 'open' };
@@ -357,7 +436,7 @@ const V = 1 / 0.825; // gathers speed, drifts steadily, and slows before it land
     }
     if (off) rot = off.rot ? -UP * (1 - ease(s / TURN - 0.5)) : 0;
     const fast = clamp(u, 0, 1);
-    return put({ pose, rot: rot * (1 - level), origin: ORIGIN, sx: 1 - 0.07 * fast, sy: 1 + 0.09 * fast }, x, Math.max(up, 0));
+    return put({ pose, rot: off || trip.fall || kind === 'frog' || kind === 'xiuhcoatl' ? rot * (1 - level) : mix(rot, 17, level), origin: ORIGIN, sx: 1 - 0.07 * fast, sy: 1 + 0.09 * fast }, x, Math.max(up, 0));
   }
   s -= j.time;
   return land(Math.min(0.45 + H / 400, 1) * (kind === 'frog' ? 1.25 : 1));

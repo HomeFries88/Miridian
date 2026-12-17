@@ -306,6 +306,12 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
                 <p className="dim small">
                   While the Matrix is open, special moves happen to the assignment's real dot: the frog snaps a deleted one off the chart, the fox leaps up at a new one. Everywhere else (and with this off), they use a little page along the bottom.
                 </p>
+                <label className="toggle">
+                  <input type="checkbox" checked={settings.petWindows !== false} onChange={(e) => actions.setSettings({ petWindows: e.target.checked })} /> Let pets climb and land on windows
+                </label>
+                <p className="dim small">
+                  The climbers jump up onto the tops of your windows, and the fliers land on them. Turn this off and they get down and keep to the bottom of the screen.
+                </p>
                 <details className="pet-table">
                   <summary>How they react to each other’s powers</summary>
                   <table>

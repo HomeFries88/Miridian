@@ -7,7 +7,7 @@ import { ACTS, GROWS, HABITS, SHRINKS, WORDS, drawing, spurts, type Frame, type 
 import { boltSvg, type PropName } from '../lib/petProps';
 import { popoutOpen } from '../lib/popout';
 import { NEAR, NIBBLE, REACTS, type Power, type ReactStage, type Reaction } from '../lib/petReacts';
-import { DOT_ACTS, catchDots, dropDots, keepDots, readyDots, type DotRef, type DotStage } from '../lib/petDots';
+import { DOT_ACTS, NEVER_MIND, calledOff, catchDots, dropDots, keepDots, readyDots, tooLate, type DotRef, type DotStage } from '../lib/petDots';
 import { breatheFire, douse, ember, smoke, tickFire, type Nozzle } from '../lib/petFire';
 import { jump, type Trip } from '../lib/petJumps';
 import { ART_H, ART_W, BREATH_W, DRAGON_MOUTH, DUCKLING_H, DUCKLING_W, FLAME_COUNT, FLAME_H, FLAME_W, GAITS, GUST_H, GUST_W, PETS, buildOf, highAt, POOF_COUNT, RUN_FRAMES, SETTLES, ducklingSvg, flameSvg, glideMouth, gustSvg, headTop, petSvg, poofSvg, poseHeight, poseKey, longer, runFrame, runHeight, walkStep, type Gait, type PetInfo, type PetKind, type Pose } from '../lib/petArt';
@@ -152,9 +152,11 @@ interface Pet {
   hushUntil: number; // the z's over its head have been eaten, until this time
   kids: { el: HTMLElement; x: number; dist: number; dir: 1 | -1; frame: string; born: number }[]; // the duck's ducklings
   /** Its moment has come: start its special move as soon as it's free (until this time, ms). */
-  cue: { n: number; until: number; dots?: DotRef[] | null } | null;
+  cue: { n: number; until: number; dots?: DotRef[] | null; /** The assignments it's about. */ ids?: string[] } | null;
+  /** When it found out that what it was after is gone: it has a puzzled look round. */
+  lostAt: number;
   /** The special move it's in the middle of. */
-  act: { at: number; n: number; mem: Record<string, number>; props: Map<string, { el: HTMLElement; name: PropName }>; dots?: DotRef[] | null; habit?: boolean; react?: { how: Reaction; power: Power; from: Pet; x: number | null } } | null;
+  act: { at: number; n: number; mem: Record<string, number>; props: Map<string, { el: HTMLElement; name: PropName }>; dots?: DotRef[] | null; ids?: string[]; habit?: boolean; react?: { how: Reaction; power: Power; from: Pet; x: number | null } } | null;
   reactAt: number; // won't react to anyone else's powers before this
   starredAt: number; // last time it got the stage (so they take turns)
   prey: { el: HTMLElement; x: number; y?: number } | null; // dragon: the assignment it's about to burn up
@@ -237,6 +239,18 @@ const PASTELS = ['#ff9ecb', '#b69bff', '#8ed4ff', '#ffd166'];
 const DUCKLINGS = 2;
 const RUNNING: Mode[] = ['zoom', 'chase', 'flee'];
 /** Too worked up to drop straight off to sleep after these. */
+/** Back on the ground. */
+const LANDED: Partial<Record<PetKind, string[]>> = {
+  cat: ['mrp', '…', 'nailed it'],
+  fox: ['hup!', '♪'],
+  raccoon: ['wheee', 'oof'],
+  redpanda: ['phew', 'ta-da!'],
+  frog: ['boing!', 'plop'],
+  kitsune: ['♪', '~'],
+  raiju: ['*zap*', 'hup!'],
+  xiuhcoatl: ['tss!', '~'],
+  wendigo: ['hhh…', '…'],
+};
 const LIVELY: Mode[] = [...RUNNING, 'happy', 'play', 'greet', 'cast', 'roll', 'spawn'];
 /** Special moves that go on and off in the background, so they don't hold up anyone else's. */
 const LONG: PetKind[] = ['panda', 'owl'];
@@ -676,6 +690,7 @@ export function Pets({ page }: { page: string }) {
         hushUntil: 0,
         kids: [],
         cue: null,
+        lostAt: 0,
         act: null,
         starredAt: 0,
         reactAt: 0,
@@ -797,7 +812,7 @@ export function Pets({ page }: { page: string }) {
           endCue(star);
           const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           const dots = getState().settings.petDots && !calm && !star.hidden ? catchDots(wrap.current, star.kind, ids) : null;
-          star.cue = { n: able[0].n, until: now + (dots ? 8000 : 12_000), dots };
+          star.cue = { n: able[0].n, until: now + (dots ? 8000 : 12_000), dots, ids };
           if (star.kind === 'wendigo' && ids[0]) actions.addPetMeal(ids[0]); // (however the rest of it goes, it's eaten it)
           return;
         }
@@ -944,6 +959,7 @@ export function Pets({ page }: { page: string }) {
     let ledges: Ledge[] = [];
     let ceiling = 0;
     let modal = false;
+    let perches = true; // whether they may use your windows (Settings)
     let study: { id: string; left: number } | null = null; // the study block running now
     let wasStudy = '';
     const world = ground.current;
@@ -957,6 +973,8 @@ export function Pets({ page }: { page: string }) {
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       const all = pets.current;
+      const allowed = getState().settings.petWindows !== false;
+      if (allowed !== perches) (perches = allowed), (checkAt = 0);
       if (now >= checkAt) {
         // Once a second: where they may roam (beside a sidebar, not under it), the hour, and whether it's a break.
         checkAt = now + 1000;
@@ -968,7 +986,7 @@ export function Pets({ page }: { page: string }) {
         ceiling = r ? r.top : 0;
         modal = !!document.querySelector('[aria-modal="true"]');
         const hi = Math.max(bounds.right - W, bounds.left);
-        ledges = modal
+        ledges = modal || !perches
           ? []
           : [...document.querySelectorAll(WINDOWS)]
               .map((el) => ledgeOf(el, ceiling))
@@ -1146,7 +1164,7 @@ export function Pets({ page }: { page: string }) {
       /** Off it goes: its special move. */
       const beginAct = (p: Pet, others: Pet[]) => {
         const n = p.cue!.n;
-        const caught = p.cue!.dots;
+        const { dots: caught, ids } = p.cue!;
         const dots = caught && readyDots(p.kind, caught);
         if (!dots) dropDots(caught);
         p.cue = null;
@@ -1167,7 +1185,7 @@ export function Pets({ page }: { page: string }) {
         p.powerAt = Math.max(p.powerAt, now + 12_000);
         if (dots) {
           // On the Matrix: it happens to the real dots.
-          p.act = { at: now, n, mem: {}, props: new Map(), dots };
+          p.act = { at: now, n, mem: {}, props: new Map(), dots, ids };
           if (p.info.move === 'fly') p.ledge = null;
           start(p, 'act', 1e9);
         } else if (p.kind === 'dragon') {
@@ -1191,7 +1209,7 @@ export function Pets({ page }: { page: string }) {
           start(p, 'walk', 11_000); // leads the parade
           say(p, 'quack quack!', 1800);
         } else if (ACTS[p.kind]) {
-          p.act = { at: now, n, mem: {}, props: new Map() };
+          p.act = { at: now, n, mem: {}, props: new Map(), ids };
           if (fliesIn.includes(p.kind)) p.ledge = null;
           start(p, 'act', 1e9);
         }
@@ -1377,6 +1395,19 @@ export function Pets({ page }: { page: string }) {
         const others = seen.filter((q) => q !== p);
         const friends = others.filter((q) => q.info.move !== 'fly' && !RUNNING.includes(q.mode) && !q.ledge && q.mode !== 'leap');
 
+        // You'd rather they stayed off your windows: anyone heading for one forgets about it, and anyone up there gets down.
+        if (!perches) {
+          if (p.goalLedge && p.mode !== 'leap') p.goalLedge = null;
+          if (p.ledge && !fly && p.mode !== 'leap' && p.mode !== 'act') {
+            if (p.down <= 0) descend(p);
+            else if (p.mode !== 'idle') start(p, 'idle', 3000); // (wakes up first)
+          } else if (p.ledge && fly) {
+            p.ledge = null;
+            p.grounded = false;
+            start(p, 'walk', rand(2000, 4000));
+          }
+        }
+
         // ── Up on a window: follow it as the page scrolls; hop down if it goes away ──
         let on: Ledge | null = null;
         if (p.ledge) {
@@ -1410,6 +1441,23 @@ export function Pets({ page }: { page: string }) {
           start(p, fly ? 'walk' : 'play', 1100);
           say(p, '!', 900);
         }
+
+        // You changed your mind (deleted what it's on its way to, say, or undid it): it stops, and has a look round for it.
+        if (p.cue?.ids && calledOff(p.kind, p.cue.ids, getState().assignments)) endCue(p);
+        if (p.mode === 'act' && p.act?.ids && calledOff(p.kind, p.act.ids, getState().assignments) && !tooLate(p.kind, p.act.mem, p.act.dots)) {
+          endAct(p);
+          p.rise = 0; // (if it's up in the air, it just drops)
+          (p.grounded = false), (p.vy = 0);
+          start(p, fly && !info.lands ? 'walk' : 'idle', 3600);
+          p.lostAt = now;
+          say(p, '?', 700);
+        }
+        if (p.lostAt && (p.mode === 'idle' || p.mode === 'walk')) {
+          const since = now - p.lostAt;
+          const glance = (ms: number) => since >= ms && since - dt * 1000 < ms;
+          if (!fly && (glance(800) || glance(1400))) p.dir = p.dir === 1 ? -1 : 1;
+          if (since > 1500) say(p, NEVER_MIND[p.kind] ?? 'oh. never mind!', 1700), (p.lostAt = 0);
+        } else p.lostAt = 0;
 
         if (p.act && p.mode !== 'act') endAct(p); // (interrupted: tidy up)
         else if (!p.act && p.mode === 'act') start(p, 'idle', rand(1500, 3500)); // (its move was called off, say by a change to the line-up)
@@ -1862,7 +1910,7 @@ export function Pets({ page }: { page: string }) {
             const l = modal ? null : ledgeOf(lp.to, ceiling);
             if (l) lp.y1 = l.y;
             else {
-              lp = p.leap = { x0: p.x, y0: p.y, x1: clampX(p.x), y1: 0, to: null, fall: true, mem: {} }; // it went away: down it goes
+              lp = p.leap = { x0: p.x, y0: p.y, x1: clampX(p.x), y1: 0, to: null, fall: true, tall: p.tall, big: p.big, mem: {} }; // it went away: down it goes
               p.t = 0;
             }
           }
@@ -1885,6 +1933,8 @@ export function Pets({ page }: { page: string }) {
             p.leap = null;
             start(p, 'idle', rand(2500, 6000));
             if (p.ledge && Math.random() < 0.5) say(p, pick(['!', '♪', 'ta-da!', ':3']), 1000);
+            else if (lp.fall) say(p, pick(['phew', '…meant to do that', 'whoa']), 1300);
+            else if (!p.ledge && Math.random() < 0.4) say(p, pick(LANDED[p.kind] ?? ['hup!']), 1000);
           }
         } else if (fly && p.mode === 'perch' && p.target) {
           // Flutter over to the friend's head, then ride along.

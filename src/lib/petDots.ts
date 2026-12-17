@@ -8,6 +8,7 @@
  * if the dot isn't in view, the pets do their usual moves (petActs).
  */
 import { ART_H, ART_W, type PetKind } from './petArt';
+import type { Assignment } from '../types';
 import { blaze, crumble } from './petFire';
 import { ACTS, devour, newSun, SCALE, arc, at, clamp, digest, ease, faceRoom, go, hop, once, trunk, wag, type Frame, type Stage } from './petActs';
 
@@ -32,6 +33,32 @@ const ABOUT: Partial<Record<PetKind, { what: 'gone' | 'moved' | 'new' | 'seen'; 
   xiuhcoatl: { what: 'gone', max: 1 },
   wendigo: { what: 'gone', max: 1 },
   bat: { what: 'seen', max: 24 },
+};
+
+/** These come to see an assignment; everyone else comes because it's finished (or deleted). */
+const VISITS: PetKind[] = ['fox', 'raccoon', 'cat', 'ghost', 'duck'];
+/**
+ * You changed your mind before the pet got there: what it came to see has gone (deleted, or finished already),
+ * or what it came to clear away is back (undone). `ids`: all the assignments it's about.
+ */
+export function calledOff(kind: PetKind, ids: string[] | undefined, assignments: Assignment[]): boolean {
+  if (!ids?.length || kind === 'bat') return false; // (the bat only reads out what it found)
+  const either = kind === 'ghost' || kind === 'frog'; // (deleting and undoing are about finished ones, too)
+  const there = (id: string) => assignments.some((a) => a.id === id && (either || !a.completed));
+  return VISITS.includes(kind) ? !ids.some(there) : ids.every(there);
+}
+/** …but by now it has already done it: it may as well finish. */
+export const tooLate = (kind: PetKind, mem: Record<string, number>, refs?: DotRef[] | null) =>
+  !refs ? kind !== 'fox' || !!mem.splash : VISITS.includes(kind) ? !!(mem.hit || mem.in || mem.in0 || mem.alive) : !refs.some((ref) => ref.stand);
+/** What it says when it finds out. */
+export const NEVER_MIND: Partial<Record<PetKind, string>> = {
+  fox: '…where’d it go?',
+  raccoon: 'aww, gone already?',
+  cat: '…fine.',
+  ghost: '…oh. bye again.',
+  frog: 'hey, I wanted that',
+  wendigo: '…gave it back.',
+  dragon: 'hmph. next time.',
 };
 
 interface Spot {

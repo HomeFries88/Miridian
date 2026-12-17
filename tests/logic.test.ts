@@ -12,6 +12,7 @@ import { POWERS, REACTS, type Power } from '../src/lib/petReacts';
 import { PETS, SETTLES, petSvg, poseHeight, type PetKind, type Pose, buildOf, highAt, walkStep } from '../src/lib/petArt';
 import { BACKS } from '../src/lib/petBacks';
 import { CLIMBERS, jump } from '../src/lib/petJumps';
+import { calledOff } from '../src/lib/petDots';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
 const today = '2026-11-25';
@@ -752,4 +753,44 @@ console.log('tour: every step has something to point at');
   assert.equal(new Set(PETS.map((p) => p.hint)).size, PETS.length);
   assert.equal(new Set(PETS.map((p) => p.show)).size, PETS.length);
   console.log('pets: animals and mythical creatures are listed apart');
+}
+
+// You change your mind before the pet gets there: it's called off.
+{
+  const one = (id: string, completed = false) => ({ id, title: id, dueDate: '2026-12-20', type: 'quiz', estimatedMinutes: 30, minutesLogged: 0, completed, createdAt: '' }) as Assignment;
+  // Deleted (or finished) before the fox got to it; still there, or only one of several gone: carries on.
+  assert.ok(calledOff('fox', ['a'], []));
+  assert.ok(calledOff('fox', ['a'], [one('a', true)]));
+  assert.ok(!calledOff('fox', ['a'], [one('a')]));
+  assert.ok(!calledOff('raccoon', ['a', 'b'], [one('b')]));
+  // Finished, then undone.
+  assert.ok(!calledOff('dragon', ['a'], [one('a', true)]));
+  assert.ok(calledOff('dragon', ['a'], [one('a')]));
+  // Deleting and bringing back count for finished ones, too.
+  assert.ok(!calledOff('frog', ['a'], []));
+  assert.ok(calledOff('frog', ['a'], [one('a', true)]));
+  assert.ok(!calledOff('ghost', ['a'], [one('a', true)]));
+  // Not about any assignment.
+  assert.ok(!calledOff('wendigo', undefined, []) && !calledOff('penguin', [], []) && !calledOff('bat', ['a'], [one('a')]));
+  console.log('pets: called off if you change your mind');
+}
+
+// The wendigo stays upright all the way down, whatever its size, and ends up on the ground.
+{
+  for (const [tall, big] of [[0, 1], [0.6, 1.74], [1.2, 2.48]])
+    for (const H of [40, 120, 300, 480]) {
+      const trip = { x0: 100, y0: H, x1: 130, y1: 0, tall, big, mem: {} };
+      let last = H;
+      let x = 100;
+      for (let t = 0; t < 12; t += 1 / 60) {
+        const f = jump('wendigo', t, trip, { kick() {}, thud() {} });
+        if (!f) break;
+        assert.ok(Math.abs(f.rot ?? 0) <= 14, `tipped over: ${f.rot}`);
+        assert.ok(f.y >= 0 && f.y <= last + 0.01 && last - f.y < 12, `height ${last} to ${f.y}`);
+        assert.ok(Math.abs(f.x - x) < 6);
+        (last = f.y), (x = f.x);
+      }
+      assert.ok(last < 1 && Math.abs(x - 130) < 3, `ends at ${x}, ${last}`);
+    }
+  console.log('wendigo: climbs down without toppling');
 }

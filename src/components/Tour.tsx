@@ -193,7 +193,7 @@ function steps(hasSamples: boolean): Step[] {
       settings: 'pets',
       target: 'settings-pane',
       title: 'Pets',
-      body: 'With Show pets on, they live along the bottom of the screen. The climbers get up on your windows, and they all play together, nap through your breaks and cheer when you check off work. Click one to say hi.',
+      body: 'With Show pets on, they live along the bottom of the screen. The climbers get up on your windows (you can switch that off here), and they all play together, nap through your breaks and cheer when you check off work. Click one to say hi.',
       art: true,
     },
     {

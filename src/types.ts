@@ -72,6 +72,8 @@ export interface Settings {
   pets?: import('./lib/petArt').PetKind[];
   /** Pets: on the Matrix, their special moves happen to the real dots, not to little pages. */
   petDots?: boolean;
+  /** Off (false): pets stay off the tops of your windows. */
+  petWindows?: boolean;
   /** Pets: how many tails the kitsune has grown (never goes down). */
   petTails?: number;
   /** Pets: the assignments the wendigo has eaten, and the day it ate them (it's back to its usual size the day after). */
