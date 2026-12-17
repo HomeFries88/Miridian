@@ -1,4 +1,6 @@
 import { THEME_STARS, blockStars, emitMoment, finishStars, partStars } from './lib/moments';
+import { settle } from './lib/milestones';
+import { LOOKS, type PetKind } from './lib/petArt';
 import { MAX_STEPS, applyStep, makeStep, type Step, type StepKind } from './lib/history';
 import { useSyncExternalStore } from 'react';
 import type { Assignment, AssignmentType, DailyPlan, PersistedState, PlanBlock, PlanSegment, Settings, Tombstone } from './types';
@@ -323,7 +325,8 @@ export const actions = {
     set({ ...state, hoverId: id }, { persist: false });
   },
   add(input: { title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number }) {
-    const a: Assignment = { id: uid(), ...input, minutesLogged: 0, completed: false, createdAt: new Date().toISOString() };
+    const at = Date.now();
+    const a: Assignment = { id: uid(), ...input, minutesLogged: 0, completed: false, createdAt: new Date(at).toISOString(), shapedAt: at };
     const before = state.assignments;
     set(syncPlan({ ...state, assignments: [...before, a] }));
     remember('add', `added “${a.title}”`, before);
@@ -332,8 +335,9 @@ export const actions = {
   /** Add several assignments at once (e.g. the occurrences of a recurring entry). */
   addMany(inputs: Array<{ title: string; dueDate: string; dueTime?: string; type: AssignmentType; estimatedMinutes: number; importanceBoost?: number; recurrenceId?: string; repeat?: RecurFreq }>) {
     if (!inputs.length) return;
-    const now = new Date().toISOString();
-    const toAdd: Assignment[] = inputs.map((i) => ({ id: uid(), ...i, repeat: asRepeat(i.repeat), minutesLogged: 0, completed: false, createdAt: now }));
+    const at = Date.now();
+    const now = new Date(at).toISOString();
+    const toAdd: Assignment[] = inputs.map((i) => ({ id: uid(), ...i, repeat: asRepeat(i.repeat), minutesLogged: 0, completed: false, createdAt: now, shapedAt: at }));
     const before = state.assignments;
     set(syncPlan({ ...state, assignments: [...before, ...toAdd] }));
     remember('add', `added “${toAdd[0].title}”${toAdd[0].recurrenceId ? ' (repeating)' : ''}`, before);
@@ -373,7 +377,9 @@ export const actions = {
   },
   update(id: string, patch: Partial<Assignment>) {
     const was = state.assignments.find((a) => a.id === id);
-    const assignments = state.assignments.map((a) => (a.id === id ? { ...a, ...patch } : a));
+    // (Changing what kind of work it is, or when it's due, or how much it matters, starts its clock again: see lib/milestones.)
+    const reshaped = !!was && (['type', 'dueDate', 'dueTime', 'importanceBoost'] as const).some((k) => k in patch && patch[k] !== was[k]);
+    const assignments = state.assignments.map((a) => (a.id === id ? { ...a, ...patch, ...(reshaped && { shapedAt: Date.now() }) } : a));
     set(syncPlan({ ...state, assignments }));
     if (was && patch.dueDate && patch.dueDate !== was.dueDate) emitMoment([[{ pet: 'cat' }]], [id]);
   },
@@ -541,6 +547,23 @@ export const actions = {
   setPetTails(petTails: number) {
     set({ ...state, settings: { ...state.settings, petTails } });
   },
+  /** Count any newly settled work toward the creatures' new looks (see lib/milestones), and say when one's reached. */
+  settleMilestones() {
+    const got = settle(state, Date.now());
+    if (!got) return;
+    const { reached, ...rest } = got;
+    // Just earned: it puts it straight on (it can always go back to its own in Settings).
+    const petLooks = { ...state.settings.petLooks };
+    for (const pet of reached) if (LOOKS[pet]) petLooks[pet] = LOOKS[pet]!.id;
+    set({ ...state, settings: { ...state.settings, ...rest, ...(reached.length && { petLooks }) } }); // (not through setSettings, which would rebuild today's plan)
+    const names = reached.flatMap((pet) => LOOKS[pet]?.name ?? []);
+    if (names.length) actions.toast(`✦ New look unlocked: the ${names.join(' and the ')}! Change looks any time in Settings → Pets.`, undefined, 8000);
+  },
+  /** Dress a pet in one of its looks (or, with none, back in its own). */
+  setPetLook(pet: PetKind, look: string | null) {
+    const { [pet]: _was, ...rest } = state.settings.petLooks ?? {};
+    set({ ...state, settings: { ...state.settings, petLooks: look ? { ...rest, [pet]: look } : rest } });
+  },
   /** The wendigo ate one: it stays that much bigger for the rest of the day. */
   addPetMeal(id: string) {
     const { petMeals: was } = state.settings;
@@ -586,6 +609,7 @@ export const actions = {
     } else {
       set({ ...state, now }, { persist: false });
     }
+    actions.settleMilestones();
   },
   clearSamples() {
     markSamplesDone();

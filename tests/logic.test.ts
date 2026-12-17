@@ -14,6 +14,8 @@ import { BACKS } from '../src/lib/petBacks';
 import { CLIMBERS, jump } from '../src/lib/petJumps';
 import { calledOff } from '../src/lib/petDots';
 import { grabFrom } from '../src/lib/petActs';
+import { AGED, CAP, MILESTONES, SETTLE, mergeProgress, progressOf, settle } from '../src/lib/milestones';
+import { LOOKS } from '../src/lib/petArt';
 import { eq, merge, sameContent, scrubSamples } from '../src/lib/merge';
 
 const today = '2026-11-25';
@@ -812,4 +814,72 @@ console.log('tour: every step has something to point at');
     for (let y = 10; y < top; y += 2) assert.ok(grabFrom(at(size), y), `size ${size}: can't reach ${y}px, but can reach ${top}px`);
   }
   console.log('wendigo: grabs what it can reach');
+}
+
+// Milestones: only real, settled work counts toward the creatures' new looks.
+{
+  const H = 3600e3;
+  const now = Date.parse('2026-12-17T20:00:00');
+  const today = '2026-12-17';
+  let n = 0;
+  /** Finished `done` hours ago, added `added` hours before that. */
+  const job = (o: Partial<Assignment> & { done?: number; added?: number } = {}): Assignment => {
+    const { done = 1, added = 5, ...rest } = o;
+    const at = now - done * H;
+    return { id: `j${n++}`, title: 'x', dueDate: '2026-12-25', type: 'quiz', estimatedMinutes: 30, minutesLogged: 0, completed: true, completedAt: new Date(at).toISOString(), createdAt: new Date(at - added * H).toISOString(), ...rest };
+  };
+  const run = (assignments: Assignment[], settings: Partial<typeof DEFAULT_SETTINGS> = {}, when = now) => settle({ assignments, settings: { ...DEFAULT_SETTINGS, ...settings }, today }, when);
+  const got = (r: ReturnType<typeof run>, pet: PetKind) => r?.petProgress?.[pet]?.got.length ?? 0;
+  const exam = (o: Parameters<typeof job>[0] = {}) => job({ type: 'exam', ...o });
+
+  assert.equal(got(run([exam()]), 'cerberus'), 1, 'a real exam counts');
+  assert.equal(run([exam({ added: 1 })]), null, 'added and ticked off straight away: no');
+  assert.equal(got(run([exam({ shapedAt: now - 1.5 * H })]), 'cerberus'), 0, 'turned into an exam just before: no');
+  assert.equal(run([exam({ done: (SETTLE / H) * 0.5 })]), null, 'not settled yet');
+  assert.equal(run([exam({ completed: false })]), null, 'undone: no');
+  assert.equal(run([exam({ id: 'sample-1' })]), null, 'samples: no');
+  assert.equal(run([job({ type: 'event' })]), null, 'events: no');
+  // Once each, ever.
+  const one = exam();
+  const first = run([one])!;
+  assert.equal(run([one], { petProgress: first.petProgress }), null, 'already counted');
+  // So many a day.
+  const day = [0, 1, 2, 3, 4].map((i) => exam({ done: 1 + i * 0.1 }));
+  assert.equal(got(run(day), 'cerberus'), CAP, `only ${CAP} a day`);
+  // …but every day's work toward the xiuhcoatl's days and the kitsune's points (also capped).
+  assert.equal(got(run(day), 'xiuhcoatl'), 1, 'one day');
+  assert.equal(progressOf(run(day)!.petProgress!.kitsune, MILESTONES.kitsune!), CAP * 5, 'points');
+  // Overdue, and the last of them.
+  const late = (o: Parameters<typeof job>[0] = {}) => job({ dueDate: '2026-12-10', ...o });
+  assert.equal(got(run([late()]), 'phoenix'), 1, 'overdue');
+  assert.equal(got(run([late()]), 'baku'), 1, 'the last overdue one');
+  assert.equal(got(run([late(), late({ completed: false, completedAt: undefined })]), 'baku'), 0, 'another still overdue');
+  assert.equal(got(run([late({ done: 2 }), late({ done: 1 })]), 'baku'), 1, 'the second cleared the last');
+  // Early.
+  assert.equal(got(run([job({ dueDate: '2026-12-20' })]), 'raiju'), 1, 'days early');
+  assert.equal(got(run([job({ dueDate: '2026-12-18' })]), 'raiju'), 0, 'only a day early');
+  // The wendigo's big days.
+  assert.equal(got(run([0, 1, 2, 3, 4].map((i) => job({ done: 1 + i * 0.1 }))), 'wendigo'), 1, 'five in a day');
+  assert.equal(got(run([0, 1, 2, 3].map((i) => job({ done: 1 + i * 0.1 }))), 'wendigo'), 0, 'four is not enough');
+  // The unicorn: a whole day's plan, still done a while later.
+  const plan = (done: boolean, minutes = 60) => ({ date: today, locked: false, overloadMinutes: 0, overload: [], blocks: [{ id: 'b', start: '16:00', end: '17:00', kind: 'study' as const, done, segments: [{ assignmentId: 'j', minutes }] }] });
+  const withPlan = (p: ReturnType<typeof plan>, s: Partial<typeof DEFAULT_SETTINGS> = {}, when = now) => settle({ assignments: [], settings: { ...DEFAULT_SETTINGS, ...s }, plan: p, today }, when);
+  const pending = withPlan(plan(true))!;
+  assert.ok(pending.petPlanDone && got(pending, 'unicorn') === 0, 'waits a while first');
+  assert.equal(got(withPlan(plan(true), { petPlanDone: pending.petPlanDone }, now + SETTLE), 'unicorn'), 1, 'still done: counts');
+  assert.equal(withPlan(plan(false), { petPlanDone: pending.petPlanDone }, now + SETTLE)!.petPlanDone, undefined, 'undone: forgotten');
+  assert.equal(withPlan(plan(true, 20)), null, 'too small a plan');
+  // Reaching it.
+  const ten = Array.from({ length: 10 }, (_, i) => exam({ done: 1 + Math.floor(i / CAP) * 24 }));
+  const all = run(ten)!;
+  assert.deepEqual(all.reached, ['cerberus'], 'ten exams over four days');
+  assert.equal(all.petProgress!.cerberus!.at, today);
+  // Two devices: everything either counted.
+  const a = run([exam({ id: 'a' })])!.petProgress;
+  const b = run([exam({ id: 'b' })])!.petProgress;
+  assert.equal(mergeProgress(a, b)!.cerberus!.got.length, 2, 'merged');
+  // Every creature with a milestone has a look to earn, and the other way round.
+  assert.deepEqual(Object.keys(MILESTONES).sort(), Object.keys(LOOKS).sort());
+  assert.ok(AGED >= 3600e3);
+  console.log('pets: new looks only for real, settled work');
 }

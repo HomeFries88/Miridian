@@ -176,6 +176,7 @@ export function App() {
   // creep toward "now" in real time; also refresh on focus / tab return.
   useEffect(() => {
     const check = () => actions.tick();
+    actions.settleMilestones(); // (anything that's counted while the app was closed)
     const t = setInterval(check, 60_000);
     window.addEventListener('focus', check);
     document.addEventListener('visibilitychange', check);

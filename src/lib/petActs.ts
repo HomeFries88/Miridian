@@ -996,18 +996,36 @@ export const HABITS: Partial<Record<PetKind, (c: Stage) => Frame | null>> = {
     return t > OUT + 0.8 ? null : { pose: { pose: 'sit', tail: wag(c, m.on ? 120 : 260), eyes: m.on ? 'blink' : 'open', fire: !!m.on }, sx: 1 + (m.on ? 0.025 * beat : 0), sy: 1 + (m.on ? 0.035 * beat : 0) };
   },
 
-  /** Catches the scent of something, and stalks about after it in great slow strides. */
+  /**
+   * Catches the scent of something, and stalks about after it in great slow strides. At the end of where it can go (a
+   * window's edge, say) it stops, sniffs, and turns back; where there's no room to stalk at all, it just sniffs the air.
+   */
   wendigo(c) {
-    const { p, t } = c;
-    const UP = 1.5, END = 5.6;
+    const { p, t, mem: m } = c;
+    const UP = 1.5, END = 5.6, TURN = 0.55;
     p.y = 0;
     if (once(c, 'go', true)) faceRoom(c, 150), c.say('*sniff sniff*', 1300);
     if (t < UP) return { pose: { pose: 'sit', tail: 0, eyes: 'open', ear: t % 0.5 < 0.25 }, rot: -3 * Math.abs(Math.sin(t * 6)), origin: '50% 92%' };
     if (once(c, 'hoo', t > UP + 0.4)) c.say('HOOOOO…', 1500);
+    const fire = t > UP + 0.3 && t < UP + 1.9;
+    if (c.hi - c.lo < 40) return t > END ? null : looming(c, { fire, ear: t % 0.8 < 0.3 });
+    // Stopped at the edge: a moment's pause, and round it turns.
+    if (m.stop) {
+      if (t - m.stop < TURN || t > END - 0.6) return t > END ? null : looming(c, { fire, ear: t - m.stop < 0.3 }); // (too late to set off again)
+      p.dir = -p.dir as 1 | -1;
+      (m.stop = 0), (m.from = t), (m.off = p.dist); // (off from a standing start)
+    }
+    // (Slow to get going, from a standstill, and slow to stop.)
+    const speed = 34 * longer(p.tall ?? 0) * (p.big ?? 1) * ease((t - (m.from ?? UP)) / 0.5) * (1 - ease((t - END + 0.6) / 0.5));
     const was = p.x;
-    p.x = clamp(p.x + p.dir * 34 * longer(p.tall ?? 0) * (p.big ?? 1) * ease((t - UP) / 0.5) * (1 - ease((t - END + 0.6) / 0.5)) * c.dt, c.lo, c.hi);
+    const room = p.dir === 1 ? c.hi - p.x : p.x - c.lo;
+    m.off ??= p.dist;
+    // Slowing as it comes up to the edge. (Already past it, if it's just grown? Not one step further.)
+    const next = p.x + p.dir * speed * clamp(room / 30 + 0.2, 0, 1) * c.dt;
+    p.x = p.dir === 1 ? Math.min(next, Math.max(p.x, c.hi)) : Math.max(next, Math.min(p.x, c.lo));
     p.dist += Math.abs(p.x - was);
-    return t > END ? null : looming(c, { step: walkStep(p.kind, p.dist, p.tall, p.big).step, fire: t > UP + 0.3 && t < UP + 1.9 });
+    if (room < 1.5) m.stop = t;
+    return t > END ? null : looming(c, { step: walkStep(p.kind, p.dist - (m.off ?? 0), p.tall, p.big).step, fire });
   },
 };
 

@@ -6,7 +6,8 @@ import { syncConfigured } from '../lib/sync';
 import { SyncSettings } from './SyncSettings';
 import { THEME_GROUPS } from '../lib/themes';
 import { FIRST_TAILS, tailsFor, toNextTail } from '../lib/moments';
-import { PETS, petSvg, type PetKind } from '../lib/petArt';
+import { LOOKS, PETS, petSvg, type PetKind } from '../lib/petArt';
+import { AGED, CAP, MILESTONES, SETTLE, progressOf, type Milestone } from '../lib/milestones';
 import { POWERS, REACTS, type Power } from '../lib/petReacts';
 import { notifyPermission, notifySupported, requestNotify } from '../lib/notify';
 import { IMPORTANT_THRESHOLD, URGENT_DAYS, linesOf, typeColor } from '../lib/scoring';
@@ -379,6 +380,52 @@ export function SettingsDrawer({ onClose, page }: { onClose: () => void; page?: 
                 ))}
                 <p className="dim small">Pick as many as you like, from either list. Your pick is saved with your other settings.</p>
               </div>
+              <fieldset className="pet-looks" data-tour="pets-looks">
+                <legend>New looks</legend>
+                <p className="dim small">
+                  Some creatures earn a whole new look by doing their thing. Only real work counts toward them: each assignment once, if it was on your list as it is
+                  (same type, due date and importance) at least {AGED / 3600e3} hours before you finished it, and it’s still done {SETTLE / 60e3} minutes later. Up to {CAP} a day count toward
+                  each look, and the sample assignments don’t count.
+                </p>
+                <div className="choice-grid">
+                  {(Object.entries(MILESTONES) as [PetKind, Milestone][]).map(([kind, m]) => {
+                    const look = LOOKS[kind]!;
+                    const info = PETS.find((p) => p.id === kind)!;
+                    const progress = settings.petProgress?.[kind];
+                    const n = Math.min(progressOf(progress, m), m.goal);
+                    const got = !!progress?.at;
+                    const wearing = settings.petLooks?.[kind] === look.id;
+                    return (
+                      <div key={kind} className={`choice-card look-card${got ? ' got' : ''}`}>
+                        <span
+                          className={`choice-pic pet-pic${kind === 'wendigo' ? ' tall' : ''}`}
+                          aria-hidden
+                          dangerouslySetInnerHTML={{ __html: petSvg(kind, { pose: info.move === 'fly' && !info.lands ? 'walk' : 'sit', tails: kind === 'kitsune' ? 9 : undefined }, look.id) }}
+                        />
+                        <span className="choice-name">{got ? look.name : `??? ${info.name.toLowerCase()}`}</span>
+                        <span className="choice-hint">{got ? look.about : m.what}</span>
+                        {got ? (
+                          <div className="seg" role="radiogroup" aria-label={`${info.name}’s look`}>
+                            <button type="button" role="radio" aria-checked={!wearing} className={wearing ? '' : 'on'} onClick={() => actions.setPetLook(kind, null)}>
+                              Original
+                            </button>
+                            <button type="button" role="radio" aria-checked={wearing} className={wearing ? 'on' : ''} onClick={() => actions.setPetLook(kind, look.id)}>
+                              New look
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="look-bar" role="progressbar" aria-valuemin={0} aria-valuemax={m.goal} aria-valuenow={n} aria-label={m.what}>
+                            <i style={{ width: `${(n / m.goal) * 100}%` }} />
+                            <em>
+                              {n} / {m.goal}
+                            </em>
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </fieldset>
             </>
           )}
           {cat === 'alerts' && (

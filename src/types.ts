@@ -16,6 +16,13 @@ export interface Assignment {
   recurrenceId?: string; // shared by all occurrences created from one recurring entry
   repeat?: 'daily' | 'weekly' | 'weekdays' | 'biweekly'; // set on a series that repeats forever (new occurrences keep coming)
   updatedAt?: number; // epoch ms of the last change (set by the store) — newest wins when syncing
+  /** Epoch ms its type, due date or importance last changed (from when it was added; unset: its createdAt). See lib/milestones. */
+  shapedAt?: number;
+}
+/** A creature's progress toward its new look: what has counted ([assignment id, or a day's key; the day; points]), and the day it was reached. */
+export interface PetProgress {
+  got: [string, string, number?][];
+  at?: string;
 }
 
 /** Marker left when an assignment is deleted, so sync doesn't bring it back from an older copy. */
@@ -78,6 +85,11 @@ export interface Settings {
   petTails?: number;
   /** Pets: the assignments the wendigo has eaten, and the day it ate them (it's back to its usual size the day after). */
   petMeals?: { day: string; ids: string[] };
+  /** Pets: progress toward each creature's new look (see lib/milestones), and which look each one wears. */
+  petProgress?: Partial<Record<import('./lib/petArt').PetKind, PetProgress>>;
+  petLooks?: Partial<Record<import('./lib/petArt').PetKind, string>>;
+  /** Pets: today's plan was all done at `at` (it counts toward the unicorn's look if it's still done a little later). */
+  petPlanDone?: { day: string; at: number };
 }
 
 export interface PlanSegment {

@@ -937,6 +937,30 @@ export function Pets({ page }: { page: string }) {
     };
   }, [kinds.join(',')]);
 
+  // A creature has earned its new look (see lib/milestones): if it's out, it shows it off.
+  const earned = useStore((s) => Object.keys(s.settings.petProgress ?? {}).filter((k) => s.settings.petProgress?.[k as PetKind]?.at).sort().join(','));
+  const lastEarned = useRef(earned);
+  useEffect(() => {
+    const was = new Set(lastEarned.current.split(','));
+    lastEarned.current = earned;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    // (Busy with something of its own just then? It shows it off once it's done, if that's soon.)
+    const show = (kind: string, tries: number) => {
+      const p = pets.current.find((q) => q.kind === kind && !q.hidden);
+      if (!p) return;
+      if (p.act || p.cue || p.split || p.shift || ['leap', 'rebirth', 'cast', 'swoop', 'land', 'climb'].includes(p.mode)) {
+        if (tries > 0) timers.push(setTimeout(() => show(kind, tries - 1), 1500));
+        return;
+      }
+      start(p, 'happy', 2600);
+      say(p, '✦ new look! ✦', 2200);
+      for (let i = 0; i < 4; i++) float(p, 'pet-spark', '✦');
+      float(p, 'pet-heart', '♥');
+    };
+    for (const kind of earned.split(',').filter((k) => k && !was.has(k))) show(kind, 12);
+    return () => timers.forEach(clearTimeout);
+  }, [earned]);
+
   // Checked something off → everyone celebrates. (Not on first load or a sign-in's data swap.)
   useEffect(() => {
     const gained = done - lastDone.current;
@@ -1374,6 +1398,7 @@ export function Pets({ page }: { page: string }) {
       };
 
       keepDots();
+      const dress = getState().settings.petLooks ?? {}; // (the looks they've earned and put on)
       for (const p of all) {
         const info = p.info;
         const fly = info.move === 'fly';
@@ -2104,7 +2129,7 @@ export function Pets({ page }: { page: string }) {
           if (f !== p.stride) {
             p.stride = f;
             // Pushing off: the feet kick something up behind them. (The duck's feet take turns; swimmers just leave a trail.)
-            if (f === 2 || (run.air === 0 && f === 5)) kick(wrap.current, p.x + W / 2 - p.dir * W * 0.2, p.base + (run.kicks === 'bubbles' ? 12 : 2), p.dir, run.kicks);
+            if (f === 2 || (run.air === 0 && f === 5)) kick(wrap.current, p.x + W / 2 - p.dir * W * 0.2, p.base + (run.kicks === 'bubbles' ? 12 : 2), p.dir, run.kicks === 'embers' && dress[look] === 'underworld' ? 'foxfire' : run.kicks); // (blue, from below)
           }
         } else if (gait === 'hop' && moving && !still) {
           p.y = hopH * (look === 'frog' ? 20 : 13) * (mult > 1.5 ? 1.3 : 1);
@@ -2391,9 +2416,10 @@ export function Pets({ page }: { page: string }) {
         const raised = aired ? ((p.big - 1) * H) / 2 : 0;
         if (p.el) p.el.style.transform = `translate(${Math.round(p.x)}px, ${-Math.round(p.base + p.y + bob + lift + raised)}px)`;
         if (p.sprite) {
-          const key = `${look}|${poseKey(pose)}`;
+          const key = `${look}|${poseKey(pose)}|${dress[look] ?? ''}`;
           if (key !== p.frame) {
-            p.sprite.innerHTML = petSvg(look, pose);
+            p.sprite.innerHTML = petSvg(look, pose, dress[look]);
+            if (p.el) p.el.dataset.look = dress[look] ?? '';
             p.frame = key;
           }
           p.sprite.style.transformOrigin = shot?.origin && p.big === 1 ? shot.origin : p.mode === 'roll' ? '50% 69%' : aired ? '50% 50%' : '50% 100%';
@@ -2420,8 +2446,8 @@ export function Pets({ page }: { page: string }) {
         if (!still) {
           const every = (n: number) => Math.random() < dt * n;
           if (look === 'unicorn' && (p.mode === 'cast' ? every(7) : moving && every(1.4))) float(p, 'pet-spark', '✦', pick(PASTELS));
-          if (look === 'phoenix' && pose.pose !== 'sleep' && (p.mode === 'rebirth' ? every(14) : moving && every(8))) ember(p.x + W / 2 - p.dir * rand(-6, 24), p.base + p.y + rand(8, 28));
-          if (look === 'cerberus' && pose.pose !== 'sleep' && (pose.mouth || run ? every(8) : every(0.6))) ember(p.x + rand(0.2, 0.8) * W, p.base + p.y + rand(14, 40), { vy: rand(18, 44), colors: ['#ff6a2b', '#ffa63d'] }); // sparks
+          if (look === 'phoenix' && pose.pose !== 'sleep' && (p.mode === 'rebirth' ? every(14) : moving && every(8))) ember(p.x + W / 2 - p.dir * rand(-6, 24), p.base + p.y + rand(8, 28), dress.phoenix === 'whitehot' ? { colors: ['#ffffff', '#fff1c2', '#ffd166'] } : undefined);
+          if (look === 'cerberus' && pose.pose !== 'sleep' && (pose.mouth || run ? every(8) : every(0.6))) ember(p.x + rand(0.2, 0.8) * W, p.base + p.y + rand(14, 40), { vy: rand(18, 44), colors: dress.cerberus === 'underworld' ? ['#3d8bff', '#7fd6ff'] : ['#ff6a2b', '#ffa63d'] }); // sparks
           if (look === 'xiuhcoatl' && moving && !shot && every(run ? 16 : 6)) ember(p.x + W / 2 - p.dir * 42, p.base + p.y + 14, { vy: rand(8, 34) }); // its burning tail
           if (look === 'axolotl' && (p.mode === 'cast' ? every(5) : every(0.12))) float(p, 'pet-bub', '○');
           if (look === 'bakunawa' && moving && every(0.7)) float(p, 'pet-bub', '○');
@@ -2512,9 +2538,9 @@ export function Pets({ page }: { page: string }) {
                 : speed > 12
                   ? { pose: 'run', step: Math.floor(u * RUN_FRAMES), eyes: 'happy', mouth: true, solo: 2 }
                   : { pose: 'sit', tail, eyes: sp.howl ? 'happy' : eyes, mouth: sp.howl ? howl : happyFace, solo: 2 };
-            const key = poseKey(twin);
+            const key = `${poseKey(twin)}|${dress.cerberus ?? ''}`;
             if (key !== w.frame) {
-              w.el.innerHTML = petSvg('cerberus', twin);
+              w.el.innerHTML = petSvg('cerberus', twin, dress.cerberus);
               w.frame = key;
             }
             w.el.style.transformOrigin = '50% 100%';

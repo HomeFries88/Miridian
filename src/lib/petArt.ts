@@ -3150,11 +3150,70 @@ export function headTop(kind: PetKind, pose: Pose['pose'], scale: number, tall =
 
 const cache = new Map<string, string>();
 const poseKey = (s: Pose) => `${s.pose}|${s.step ?? 0}|${s.tail ?? 0}|${s.eyes ?? 'open'}|${s.ear ? 1 : 0}|${s.mouth ? 1 : 0}|${s.fire ? 1 : 0}|${s.solo ?? 0}|${s.neck ?? 0}|${s.down ?? 0}|${s.tails ?? 0}|${s.grow ?? '-'}|${s.tall ?? 0}|${s.hand ?? '-'}`;
-/** The SVG for one pose of one pet (drawn once, then cached). */
-export function petSvg(kind: PetKind, pose: Pose): string {
-  const key = `${kind}:${poseKey(pose)}`;
+// ── Looks: a new coat for each creature, earned (see lib/milestones). Each one is the same drawing in new colors. ──
+export interface Look {
+  id: string;
+  /** What it's called (whole, as in "the gold-hoard dragon"), and a line about it. */
+  name: string;
+  about: string;
+  /** Its colors: each of the creature's own, and what it becomes. */
+  swap: Record<string, string>;
+}
+export const LOOKS: Partial<Record<PetKind, Look>> = {
+  dragon: {
+    id: 'hoard', name: 'Gold-hoard dragon', about: 'It has slept on its treasure so long its scales have turned to gold.',
+    swap: { '#35ab9a': '#e6b83f', '#1d7173': '#b9852a', '#164f54': '#8c5d1d', '#0b2a2f': '#3d2508', '#0c1f22': '#2b1906', '#c9774a': '#f3d98a', '#8a4a30': '#a8762a', '#e9c07a': '#fff1b8', '#c99a52': '#e8c060' },
+  },
+  cerberus: {
+    id: 'underworld', name: 'Underworld cerberus', about: 'Fresh from the gates below: ash-black fur, and embers that glow blue.',
+    swap: { '#776680': '#3a4058', '#463a52': '#1d2133', '#63546c': '#30364d', '#5c4d64': '#2a3046', '#93809b': '#4f8fd6', '#1c1522': '#07080f', '#d3bfd0': '#bfe3ff', '#b99bb8': '#8fc7f0', '#a895a6': '#7fa0c8', '#9a7f9a': '#5d7aa6', '#917791': '#55709a', '#ffa63d': '#7fd6ff', '#ff6a2b': '#3d8bff', '#d9a441': '#9fe0ff' },
+  },
+  phoenix: {
+    id: 'whitehot', name: 'White-hot phoenix', about: 'Reborn so many times that it burns white, like the hottest part of a flame.',
+    swap: { '#5c1512': '#7a5418', '#f47a2f': '#fff1c2', '#cf3527': '#ffcf5a', '#ffc93d': '#ffffff', '#f2b01e': '#ffe9a0', '#fff0a8': '#ffffff', '#2a0d08': '#3d2a0c' },
+  },
+  raiju: {
+    id: 'storm', name: 'Storm raiju', about: 'Charged up with a whole thunderstorm: deep violet, crackling yellow.',
+    swap: { '#8a9fdc': '#a98be0', '#1f2648': '#2b1a4d', '#5d71b8': '#7350b8', '#4f61a4': '#5e3f9e', '#e8efff': '#f2e8ff', '#171d38': '#1c1033', '#232a4a': '#2e1f4f' },
+  },
+  bunny: {
+    id: 'moon', name: 'Moon rabbit', about: 'The rabbit in the moon, come down for a visit: silver fur, pale as moonlight.',
+    swap: { '#d6bf9e': '#e8ecf6', '#b0926c': '#b7bed6', '#4a3826': '#3d4362', '#2a1d12': '#1f2340', '#fffaf2': '#ffffff' },
+  },
+  redpanda: {
+    id: 'golden', name: 'Golden red panda', about: 'A rare golden coat, the color of honey.',
+    swap: { '#c8552a': '#e3a548', '#e8a066': '#f7d998', '#3b1d14': '#7a4c22', '#2a130c': '#4a2d14', '#24110b': '#3d2410', '#1a0f0a': '#2e1b0b' },
+  },
+  unicorn: {
+    id: 'rainbow', name: 'Rainbow unicorn', about: 'Every color there is, all down its mane and tail.',
+    swap: { '#ff9ecb': '#ff6f6f', '#ffc2d8': '#ffb05c', '#b69bff': '#5fd38a', '#8ed4ff': '#5aa8ff', '#a98bd0': '#b77cff' },
+  },
+  xiuhcoatl: {
+    id: 'obsidian', name: 'Obsidian xiuhcoatl', about: 'Scales of black volcanic glass, banded in turquoise.',
+    swap: { '#2fbcae': '#2c2d3c', '#1b8d8c': '#1b1c27', '#0d3639': '#09090f', '#0a2527': '#050508', '#f7e6bd': '#3fd8c6' },
+  },
+  baku: {
+    id: 'nightsky', name: 'Night-sky baku', about: 'Full of all the good dreams it has kept: deep blue, like the sky at night.',
+    swap: { '#8587c4': '#33407e', '#5a5c98': '#232c62', '#6f71ad': '#2a356f', '#b9baea': '#8fa2f0', '#2b2950': '#0d1031', '#1b1838': '#080a22', '#ffd6e8': '#ffe9a8', '#eaa3c8': '#f2c766' },
+  },
+  wendigo: {
+    id: 'frost', name: 'Frost wendigo', about: 'So long out in the cold that the frost has got right into it.',
+    swap: { '#262432': '#9fb4c6', '#33313f': '#8aa1b5', '#191722': '#6d859b', '#4d4a63': '#c9d9e6', '#676480': '#e4eff7', '#646887': '#3f566c', '#14121b': '#4b6176', '#a38f69': '#d6e4ec', '#7d6c50': '#a8bccb', '#c8b68c': '#eef6fa', '#9a8764': '#c0d2de' },
+  },
+  kitsune: {
+    id: 'celestial', name: 'Celestial kitsune', about: 'A fox that has lived a thousand years turns gold, say the old stories.',
+    swap: { '#f3ebe0': '#ffe7a3', '#c2ae99': '#d9a948', '#d3c3b1': '#ebc46c', '#ddd0c1': '#f4d684', '#5e2a34': '#6b3f10', '#3a1020': '#3d2208', '#d8434a': '#ffffff', '#a8485a': '#f6e2b0' },
+  },
+};
+/** A look's colors put onto a drawing. */
+const recolor = (svg: string, swap: Record<string, string>) => svg.replace(/fill="(#[0-9a-fA-F]{6})"/g, (all, c: string) => (swap[c.toLowerCase()] ? `fill="${swap[c.toLowerCase()]}"` : all));
+
+/** The SVG for one pose of one pet (drawn once, then cached), in its own colors or in `look`'s (by id). */
+export function petSvg(kind: PetKind, pose: Pose, look?: string): string {
+  const swap = look && LOOKS[kind]?.id === look ? LOOKS[kind]!.swap : null;
+  const key = `${kind}:${poseKey(pose)}${swap ? `:${look}` : ''}`;
   let svg = cache.get(key);
-  if (!svg) cache.set(key, (svg = toSvg(draw(kind, pose))));
+  if (!svg) cache.set(key, (svg = swap ? recolor(petSvg(kind, pose), swap) : toSvg(draw(kind, pose))));
   return svg;
 }
 export { poseKey };

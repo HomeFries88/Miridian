@@ -10,6 +10,7 @@
  * devices can never bounce changes back and forth.
  */
 import type { Assignment, PersistedState, Tombstone } from '../types';
+import { mergeProgress } from './milestones';
 
 /** JSON with sorted keys — the server (Postgres jsonb) reorders object keys, so plain JSON.stringify can't compare. */
 export const stable = (v: unknown): string =>
@@ -75,7 +76,10 @@ export function merge(local: PersistedState, remote: PersistedState, now = Date.
 
   const lt = local.settingsAt ?? 0;
   const rt = remote.settingsAt ?? 0;
-  const settings = newer(local.settings, lt, remote.settings, rt);
+  const won = newer(local.settings, lt, remote.settings, rt);
+  // (Progress toward the pets' new looks is kept from both: whatever either device counted.)
+  const petProgress = mergeProgress(local.settings.petProgress, remote.settings.petProgress);
+  const settings = petProgress ? { ...won, petProgress } : won;
 
   return { schemaVersion: 1, assignments, settings, settingsAt: Math.max(lt, rt), deleted, plan: local.plan };
 }
