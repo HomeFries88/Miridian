@@ -3314,10 +3314,18 @@ function seatOf(kind: PetKind, s: Pose): { eye: XY | null; at: XY | null } {
       }
       if (best) {
         let [x, y] = best;
+        // A head's row is mostly head, not outline (a row of spines, a bakunawa's, is mostly outline between them).
+        const solid = (yy: number, xx: number) => {
+          const [a1, b1] = run(yy, xx);
+          let ink = 0;
+          for (let i = a1; i <= b1; i++) if (g[yy][i]?.startsWith('#') && toHsl(g[yy][i]!)[2] < 0.16) ink++;
+          return ink * 2 < b1 - a1 + 1;
+        };
+        const head = (yy: number, xx: number) => wide(yy, xx) && wide(yy + 1, xx) && solid(yy, xx);
         // (down to a head: wide two rows running, which an antler's branches aren't)
-        while (!(wide(y, x) && wide(y + 1, x)) && y < g.length - 2 && g[y + 1][x]) y++;
+        while (!head(y, x) && y < g.length - 2 && g[y + 1][x]) y++;
         // Still up in its antlers (gaps and all): the first row down that's broad enough for a skull, over its front half.
-        if (!(wide(y, x) && wide(y + 1, x)))
+        if (!head(y, x))
           scan: for (let r = 0; r < g.length - 1; r++)
             for (let c = Math.floor((lo + hi) / 2); c <= hi; c++) {
               const [a1, b1] = run(r, c);
@@ -3353,15 +3361,76 @@ function seatFromEye(kind: PetKind): XY | null {
   seats.set(kind, off);
   return off;
 }
+/** A shut eye: its color, how long a line it is, and where the open eye is (front, top) from the line's front end. */
+interface Lid {
+  color: string;
+  len: number;
+  to: XY;
+}
+const lids = new Map<PetKind, Lid | null>();
+/** How a creature's eye looks shut, learnt from it blinking in its everyday poses (so it can be found asleep). */
+function lidOf(kind: PetKind): Lid | null {
+  if (lids.has(kind)) return lids.get(kind)!;
+  let lid: Lid | null = null;
+  for (const pose of SEAT_POSES) {
+    const open = draw(kind, { ...pose, eyes: 'open' });
+    const shut = draw(kind, { ...pose, eyes: 'blink' });
+    const diff: XY[] = [];
+    open.g.forEach((row, y) => row.forEach((c, x) => c !== shut.g[y]?.[x] && diff.push([x, y])));
+    if (!diff.length || diff.length >= 40) continue;
+    const front = Math.max(...diff.map((d) => d[0]));
+    const eye = diff.filter((d) => d[0] >= front - 3);
+    const top = Math.min(...eye.map((d) => d[1]));
+    // The line it shuts to: the darkest of what blinking draws over its front eye (the rest is just fur where the open
+    // eye was), and the run of that color it's part of.
+    const ink = (c: string | null | undefined) => (c && c.startsWith('#') ? toHsl(c)[2] : 2);
+    const lined = eye.filter(([x, y]) => shut.g[y][x]).sort((p, q) => ink(shut.g[p[1]][p[0]]) - ink(shut.g[q[1]][q[0]]) || q[0] - p[0])[0];
+    if (!lined) continue;
+    const [lx, ly] = lined;
+    const color = shut.g[ly][lx]!;
+    let [a, b] = [lx, lx];
+    while (shut.g[ly][a - 1] === color) a--;
+    while (shut.g[ly][b + 1] === color) b++;
+    // (Not a lid: an outline it's part of, or fur drawn over the eye, the same as the fur round it, a kitsune's.)
+    if (b - a + 1 > 6 || shut.g[ly - 1]?.[lx] === color || shut.g[ly + 1]?.[lx] === color) continue;
+    lid = { color, len: b - a + 1, to: [front - b, top - ly] };
+    break;
+  }
+  lids.set(kind, lid);
+  return lid;
+}
+/**
+ * Where its (front) eye would be, asleep: found by its shut eye, a short line (or dot) in its lid color with its face
+ * above and below it (so not a bit of outline). Null if it can't be found (its face tucked away).
+ */
+function sleepingEye(kind: PetKind, s: Pose): XY | null {
+  const lid = lidOf(kind);
+  if (!lid) return null;
+  const { g, pad, over } = draw(kind, { ...s, wear: undefined });
+  let best: XY | null = null;
+  g.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] !== lid.color || row[x - 1] === lid.color) continue;
+      let b = x;
+      while (row[b + 1] === lid.color) b++;
+      const face = (yy: number) => [...Array(b - x + 1).keys()].every((i) => g[yy]?.[x + i] && g[yy][x + i] !== lid.color);
+      if (b - x + 1 <= lid.len && face(y - 1) && face(y + 1) && (!best || b > best[0])) best = [b, y]; // (a line, or shut to a dot, a bunny's)
+      x = b;
+    }
+  });
+  return best && [best[0] + lid.to[0] - pad, best[1] + lid.to[1] - over];
+}
+
 /**
  * The top of its head in a pose, where its hat goes (picture px, facing right): pinned to its eye, so the hat moves just
  * as its head does, and a wing raised beside its head, or an ear, can't nudge it about from one frame to the next.
- * Asleep (eyes shut, so no eye to go by), it's worked out from the shape of its head.
+ * Asleep, it goes by its shut eye the same way; if that's hidden, it's worked out from the shape of its head.
  */
 function headAt(kind: PetKind, s: Pose): XY | null {
   const key = `${kind}:${poseKey({ ...s, eyes: undefined, wear: undefined })}`;
   if (heads.has(key)) return heads.get(key)!;
-  const { eye, at } = seatOf(kind, s);
+  const { eye: open, at } = seatOf(kind, s);
+  const eye = open ?? sleepingEye(kind, s);
   const off = eye && seatFromEye(kind);
   const got: XY | null = eye && off ? [eye[0] + off[0], eye[1] + off[1]] : at;
   heads.set(key, got);
