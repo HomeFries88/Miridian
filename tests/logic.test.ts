@@ -1080,5 +1080,13 @@ console.log('tour: every step has something to point at');
         const resting = row.filter(([x, y]) => plain.has(`${x},${y}`) || plain.has(`${x},${y + 1}`)).length;
         assert.ok(resting * 2 >= row.length, `${p.id} ${f.pose}${f.step ?? ''}: its ${wear} hat floats above its head`);
       }
-  console.log('seasons: outfits for everyone, hats that stand out and sit on their heads, coats the same in every pose, and only while the season lasts');
+  // Worn, not perched: the near ear stands in front of the hat (some of the beanie's 23 pixels are behind it), and the
+  // round top of a small head that isn't an ear, a duck's, is all under it.
+  const beanie = (id: PetKind) => {
+    const plain = pixels(petSvg(id, { pose: 'sit' }));
+    return [...pixels(petSvg(id, { pose: 'sit', wear: 'winter' }))].filter(([at, c]) => c !== '#241c2c' && plain.get(at) !== c).length;
+  };
+  for (const id of ['fox', 'cat', 'raccoon'] as PetKind[]) assert.ok(beanie(id) < 23, `${id}: its near ear is behind its hat`);
+  for (const id of ['duck', 'bird'] as PetKind[]) assert.equal(beanie(id), 23, `${id}: part of its head shows through its hat`);
+  console.log('seasons: outfits for everyone, hats that stand out and are worn on their heads, coats the same in every pose, and only while the season lasts');
 }

@@ -996,14 +996,15 @@ function bunny(s: Pose): Pix {
     return p.outline(k);
   }
   if (s.pose === 'sleep') {
-    // Flopped out: hind feet kicked back, ears flat along its back.
-    p.ell(7.6, 17.4, 1.8, 1.8, w); // cotton tail
-    p.rect(3, 21, 8, 2, d).rect(2, 22, 6, 1, o); // long hind feet, out behind
-    p.ell(14.4, 19.4, 6.4, 3.2, o).ell(11, 18.8, 3.8, 3.8, o).pts([[13, 20], [13, 19], [12, 21], [12, 18]], d); // thigh
-    p.rect(21, 21, 6, 2, o).rect(25, 22, 2, 1, w); // front paws
-    p.ell(21.6, 17.8, 3.6, 3.1, o).ell(23.4, 19.2, 1.7, 1.3, w); // head down on them
-    p.thick([[19, 14], [17, 13], [15, 13], [13, 13]], d).thick([[20, 15], [18, 15], [16, 14], [14, 14], [12, 15]], o).pts([[18, 15], [17, 15], [16, 15], [15, 15], [14, 15]], pk);
-    p.pts([[21, 17], [22, 18], [23, 17]], e).px(25, 18, n);
+    // Curled up in a loaf: its long hind feet tucked under it, pointing forward like its front paws, its head down on
+    // them and its ears laid flat along its back.
+    p.ell(8.6, 18.2, 1.8, 1.8, w); // cotton tail
+    p.ell(14.2, 18.6, 5.8, 3.8, o).ell(11.6, 19, 3.2, 3.2, o).pts([[11, 19], [12, 20], [11, 20], [12, 18]], d); // round back, and its thigh
+    p.rect(10, 21, 7, 2, d).rect(15, 22, 2, 1, w); // hind foot, tucked forward under it
+    p.rect(18, 21, 6, 2, o).rect(22, 22, 2, 1, w); // front paws
+    p.ell(20.6, 17.6, 3.5, 3, o).ell(22.4, 19, 1.7, 1.3, w); // head down on them
+    p.thick([[18, 14], [16, 13], [14, 13], [12, 14]], d).thick([[19, 15], [17, 15], [15, 14], [13, 14], [11, 15]], o).pts([[17, 15], [16, 15], [15, 15], [14, 15]], pk); // ears laid back
+    p.pts([[20, 17], [21, 18], [22, 17]], e).px(24, 18, n);
     return p.outline(k);
   }
   if (s.pose === 'run') {
@@ -3255,13 +3256,15 @@ export function hatSvg(s: Season): string {
 }
 
 const heads = new Map<string, XY | null>();
+/** Which way it's looking in a pose, as far as its hat goes (1 right, -1 left): the ear on that side is the near one. */
+const facing = new Map<string, 1 | -1>();
 /**
  * The top of its head in a pose (picture px, facing right). Eyes are drawn differently open and shut, so the pixels that
  * change find its eye (the front one, if it has more than one head), and up from there is the top of its skull: the
  * highest row that's still head-wide, under its ears or horns (so a hat sits down on its head and they poke out round
  * it, not perched up on their tips). Asleep (or seen from behind), its eyes don't show: then it's its front half.
  */
-function seatOf(kind: PetKind, s: Pose): { eye: XY | null; at: XY | null } {
+function seatOf(kind: PetKind, s: Pose, asleep?: XY): { eye: XY | null; at: XY | null } {
   const open = draw(kind, { ...s, eyes: 'open', wear: undefined });
   const shut = draw(kind, { ...s, eyes: 'blink', wear: undefined });
   const { g, pad, over } = open;
@@ -3287,12 +3290,16 @@ function seatOf(kind: PetKind, s: Pose): { eye: XY | null; at: XY | null } {
   g.forEach((row, y) => row.forEach((c, x) => c !== shut.g[y]?.[x] && diff.push([x, y])));
   let at: XY | null = null;
   let eyeAt: XY | null = null;
+  let found: { x: number; top: number } | null = null;
   if (diff.length && diff.length < 40) {
     const front = Math.max(...diff.map((d) => d[0]));
     const eye = diff.filter((d) => d[0] >= front - 3);
-    const x = Math.round(eye.reduce((n, d) => n + d[0], 0) / eye.length);
     const top = Math.min(...eye.map((d) => d[1]));
     eyeAt = [front - pad, top - over]; // (its front eye's front edge: steady, even when its far eye's hidden)
+    found = { x: Math.round(eye.reduce((n, d) => n + d[0], 0) / eye.length), top };
+  } else if (asleep) found = { x: asleep[0] + pad, top: asleep[1] + over }; // (its shut eye, found for it)
+  if (found) {
+    const { x, top } = found;
     let y = top;
     while (y > 0 && g[y - 1][x]) y--; // (up through its head…)
     while (!wide(y, x) && y < g.length - 1 && g[y + 1][x]) y++; // (…and back down off the tips of its ears)
@@ -3335,7 +3342,9 @@ function seatOf(kind: PetKind, s: Pose): { eye: XY | null; at: XY | null } {
                 break scan;
               }
             }
-        at = seat(x, y);
+        // Down over the top of its skull, the way a hat's worn, not perched on it.
+        const [hx, hy] = seat(x, y);
+        at = [hx, hy + 2];
       }
     }
   }
@@ -3424,16 +3433,27 @@ function sleepingEye(kind: PetKind, s: Pose): XY | null {
 /**
  * The top of its head in a pose, where its hat goes (picture px, facing right): pinned to its eye, so the hat moves just
  * as its head does, and a wing raised beside its head, or an ear, can't nudge it about from one frame to the next.
- * Asleep, it goes by its shut eye the same way; if that's hidden, it's worked out from the shape of its head.
+ * Asleep, its head's turned and tucked differently, so it goes by the shape of its head over its shut eye; if that's
+ * hidden, by the shape of its head alone.
  */
 function headAt(kind: PetKind, s: Pose): XY | null {
   const key = `${kind}:${poseKey({ ...s, eyes: undefined, wear: undefined })}`;
   if (heads.has(key)) return heads.get(key)!;
   const { eye: open, at } = seatOf(kind, s);
-  const eye = open ?? sleepingEye(kind, s);
-  const off = eye && seatFromEye(kind);
-  const got: XY | null = eye && off ? [eye[0] + off[0], eye[1] + off[1]] : at;
+  let got = at;
+  let face: 1 | -1 = 1;
+  const off = open && seatFromEye(kind);
+  if (open && off) got = [open[0] + off[0], open[1] + off[1]];
+  else if (!open) {
+    const shut = sleepingEye(kind, s);
+    const by = shut && seatOf(kind, s, shut).at;
+    if (shut && by) {
+      got = by;
+      face = shut[0] >= by[0] ? 1 : -1; // (curled up, it may be looking back the other way)
+    }
+  }
   heads.set(key, got);
+  facing.set(key, face);
   return got;
 }
 /** Its outfit, added to the picture: on top of everything, in its own colors. */
@@ -3520,11 +3540,57 @@ function dress(svg: string, kind: PetKind, s: Pose, look?: string, coat?: Season
   const [x0, y0] = at;
   const pix = pixelsOf(svg);
   const { pal } = hatFor(kind, s.wear, look, coat);
+  // Worn, not perched: whatever pokes up off its skull under the hat (its ears, horns) is behind the hat on the far
+  // side, and in front of it on the side it's looking, the near ear standing up in front of the hat.
+  const span = (x: number, y: number): [number, number] => {
+    if (!pix.has(`${x},${y}`)) return [x, x - 1];
+    let [a, b] = [x, x];
+    while (pix.has(`${a - 1},${y}`)) a--;
+    while (pix.has(`${b + 1},${y}`)) b++;
+    return [a, b];
+  };
+  const across = (x: number, y: number) => span(x, y)[1] - span(x, y)[0] + 1;
+  const cx = x0 + Math.floor(Math.max(...rows.map((r) => r.length)) / 2);
+  let skull = y0 + rows.length - 1; // (up from the brim, while it's still the width of a head)
+  if (across(cx, skull) >= 5) while (skull > y0 && across(cx, skull - 1) >= 5) skull--;
+  else skull = -Infinity; // (no head under its middle: nothing to tell)
+  const face = facing.get(`${kind}:${poseKey({ ...s, eyes: undefined, wear: undefined })}`) ?? 1;
+  // An ear (or horn) is apart from the middle of its head, or sticks up out of the top of the hat: not just the round
+  // top of a small head, a duck's, which the hat covers.
+  const ears: XY[][] = [];
+  const seen = new Set<string>();
+  for (let y = y0; y < skull; y++)
+    for (let x = x0; x < x0 + 2 * (cx - x0) + 1; x++) {
+      if (seen.has(`${x},${y}`) || !pix.has(`${x},${y}`)) continue;
+      const part: XY[] = [];
+      let apart = true, tall = false;
+      const todo: XY[] = [[x, y]];
+      seen.add(`${x},${y}`);
+      while (todo.length) {
+        const [px, py] = todo.pop()!;
+        part.push([px, py]);
+        const [a, b] = span(px, py);
+        if (a <= cx && cx <= b) apart = false;
+        if (py < y0) tall = true;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const k = `${px + dx},${py + dy}`;
+          if (py + dy < skull && pix.has(k) && !seen.has(k)) (seen.add(k), todo.push([px + dx, py + dy]));
+        }
+      }
+      if (apart || tall) ears.push(part);
+    }
+  // The near one's in front: the one furthest the way it's looking. One on its own (a unicorn's horn) is in front if
+  // it's on that side of its head; behind (a dragon's horn, swept back), the hat's over it.
+  const fore = new Set<string>();
+  const mid = (part: XY[]) => part.reduce((n, [x]) => n + x, 0) / part.length;
+  const front = ears.sort((p, q) => (mid(q) - mid(p)) * face)[0];
+  if (front && (ears.length > 1 || (mid(front) - cx) * face > 0)) for (const [x, y] of front) fore.add(`${x},${y}`);
+  const near = (x: number, y: number) => fore.has(`${x},${y}`);
   const byColor = new Map<string, string[]>();
   const hat = new Set<string>();
   rows.forEach((row, j) =>
     [...row].forEach((ch, i) => {
-      if (!pal[ch]) return;
+      if (!pal[ch] || near(x0 + i, y0 + j)) return;
       byColor.set(pal[ch], [...(byColor.get(pal[ch]) ?? []), `M${x0 + i} ${y0 + j}h1v1h-1z`]);
       hat.add(`${x0 + i},${y0 + j}`);
     }),
